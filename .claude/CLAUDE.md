@@ -12,7 +12,7 @@ Solid is an open source, native, 3D model viewer powered by libf3d, a C++17 libr
 
 # Architecture
 The application consists of three components:
-- The **Solid 3D engine** core library (libsolid), written in C, using libf3d 4.0 for loading and rendering 3D objects.
+- The **Solid 3D engine** core library (libsolid), written in C++, using libf3d 4.0 for loading and rendering 3D objects.
 - The **"GTK4 + libadwaita" graphical user interface** designed for the GNOME desktop environment, written in Python and leveraging the features exposed by the C core engine.
 - The **"Qt6 + Kirigami" graphical user interface** designed for the KDE desktop environment, which also utilizes the core engine.
 
