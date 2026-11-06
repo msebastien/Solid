@@ -103,7 +103,7 @@ Never hardcode user interface definitions and layouts directly into the python s
 # Python
 - Use `Python 3.14`.
 - Check at least one `pyproject.toml` file exists.
-- Always create and activate a virtual environment. (`./venv` relative to the project's root).
+- Always create and activate a virtual environment. (`./venv/` relative to the project's root).
 - Use `flake8` as a linter.
 - Use `black` for formatting code.
 
@@ -118,9 +118,9 @@ Do not, under any circumstances, ever:
 - Write commit messages, PR descriptions, or issues on behalf of the user.
 
 # Permission
-Do not read or write outside the current project directory! Certain exceptions applicable to specific directories can be specified. Only the read-only system directory `/usr/share/doc` can be accessed outside the project directory.
+Do not read or write outside the current project directory! Certain exceptions applicable to specific directories can be specified. Only the read-only system directory `/usr/share/doc/` can be accessed outside the project directory.
 
-Documentation directories—including the system directory `/usr/share/doc`—are read-only. For purposes other than documentation, read and write access to system directories (i.e., any location outside the current project directory) is strictly prohibited.
+Documentation directories—including the system directory `/usr/share/doc/`—are read-only. For purposes other than documentation, read and write access to system directories (i.e., any location outside the current project directory) is strictly prohibited.
 
 # Persistence
 Only use this when needed.
