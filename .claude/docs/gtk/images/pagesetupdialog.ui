@@ -1,0 +1,5 @@
+<interface>
+  <object class="GtkPageSetupUnixDialog">
+    <property name="title">Page Setup Dialog</property>
+  </object>
+</interface>
