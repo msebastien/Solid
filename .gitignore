@@ -1,3 +1,8 @@
+# Python
+*.pyc
+.*__pycache__/
+.venv/
+
 # C++ objects and libs
 *.slo
 *.lo
