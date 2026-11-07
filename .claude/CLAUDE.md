@@ -118,9 +118,12 @@ Do not, under any circumstances, ever:
 - Write commit messages, PR descriptions, or issues on behalf of the user.
 
 # Permission
-Do not read or write outside the current project directory! Certain exceptions applicable to specific directories can be specified. Only the read-only system directory `/usr/share/doc/` can be accessed outside the project directory.
+Do not read or write outside the current project directory! Certain exceptions applicable to specific directories can be specified.
+Whitelisted directories:
+- Documentation: `/usr/share/doc/` (read-only).
+- Library headers: `/usr/include/` (read-only).
 
-Documentation directories—including the system directory `/usr/share/doc/`—are read-only. For purposes other than documentation, read and write access to system directories (i.e., any location outside the current project directory) is strictly prohibited.
+Documentation directories are read-only. For purposes other than documentation, read and write access to system directories (i.e., any location outside the current project directory) is strictly prohibited.
 
 # Persistence
 Only use this when needed.
