@@ -5,16 +5,16 @@ Solid is an open source, native, 3D model viewer powered by libf3d, a C++17 libr
 
 # Overview of some features (not exhaustive)
 - Switch between the 3D models located in the same directory using arrow buttons, like in a standard image viewer, if the format is supported.
-- Apply HDRI backgrounds
-- Adjust scene lighting
+- Apply HDRI backgrounds.
+- Adjust scene lighting.
 - Rotate around the 3D model with mouse and touch.
 - PBR rendering.
 
 # Architecture
 The application consists of three components:
-- The **Solid 3D engine** core library (libsolid), written in C++, using libf3d 4.0 for loading and rendering 3D objects. Source code path: `libsolid/`
-- The **"GTK4 + libadwaita" graphical user interface** designed for the GNOME desktop environment, written in Python and leveraging the features exposed by the C++ core engine. Source code path: `src/gtk/`
-- The **"Qt6 + Kirigami" graphical user interface** designed for the KDE desktop environment, which also utilizes the core engine. Source code path: `src/qt/`
+- The **Solid 3D engine** core library (libsolid), written in C++, using libf3d 4.0 for loading and rendering 3D objects. Source code path: `libsolid/`.
+- The **"GTK4 + libadwaita" graphical user interface** designed for the GNOME desktop environment, written in Python and leveraging the features exposed by the C++ core engine. Source code path: `src/gtk/`.
+- The **"Qt6 + Kirigami" graphical user interface** designed for the KDE desktop environment, which also utilizes the core engine. Source code path: `src/qt/`.
 
 The graphical interface/frontend is selected at build time. This makes it possible to isolate dependencies, ensuring that the GTK4 graphical interface does not depend on Qt6 or Kirigami.
 
@@ -42,7 +42,7 @@ Do NOT eager-load or read these files at session startup.
 ### API Index
 libf3d's C++ API index files are located in `.claude/docs/api-libf3d/` relative to the project's root.
 | File | Description |
-|---|---|
+|------|-------------|
 | `index.md` | Root index: Lists other more specific indexes and content pages. This is the base index. |
 | `struct_index.md` | Index of all C++ structs |
 | `class_index.md` | Index of all C++ classes |
@@ -55,7 +55,7 @@ KDE is a full-featured, highly customizable desktop environment for GNU/Linux sy
 KDE's main local documentation Markdown files exist in subdirectories located in `.claude/docs/kde/` relative to the project's root. Do NOT eager-load or read these files at session startup.
 
 | Directory | Description |
-|---|---|
+|-----------|-------------|
 | `building/` | How to build/compile KDE software using Qt in multiple ways. |
 | `kirigami/` | How to create Qt applications using Kirigami for KDE. |
 | `python/` | How to create KDE applications written in the Python language using KDE’s Kirigami graphical framework. |
@@ -86,7 +86,7 @@ Never hardcode user interface definitions and layouts directly into the python s
 5. Debug by calling the @debugger agent.
 6. Implement the necessary fixes by calling the @cpp-pro agent for C++ or the @python-pro for Python.
 7. Validate the fixes.
-8. Format the code with `clang-tidy` for C++ or `black` using the `Bash` tool.
+8. Format the code with `clang-tidy` for C++ or `black` for Python using the `Bash` tool.
 9. Review the final implementation.
 
 # C++
@@ -118,12 +118,12 @@ Do not, under any circumstances, ever:
 - Write commit messages, PR descriptions, or issues on behalf of the user.
 
 # Permission
-Do not read or write outside the current project directory! Certain exceptions applicable to specific directories can be specified.
+**Do NOT read or write outside the current project directory!** Certain exceptions applicable to specific directories can be specified.
 Whitelisted directories:
 - Documentation: `/usr/share/doc/` (read-only).
 - Library headers: `/usr/include/` (read-only).
 
-Documentation directories are read-only. For purposes other than documentation, read and write access to system directories (i.e., any location outside the current project directory) is strictly prohibited.
+Documentation directories are **read-only**. **For purposes other than documentation, read and write access to system directories** *(i.e., any location outside the current project directory)* is **strictly prohibited**.
 
 # Persistence
 Only use this when needed.
