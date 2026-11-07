@@ -129,6 +129,6 @@ Documentation directories are **read-only**. **For purposes other than documenta
 
 # Persistence
 Only use this when needed.
-- Update and Edit `MEMORY.md` to write a concise summary of all useful and critical information for AI agents about the application codebase to save context between sessions: architecture, design, implemented features, how it works (implementation), build instructions and many other things. Read `MEMORY.md` when starting a new clean session from scratch.
+- Update and Edit `MEMORY.md` to write a concise summary of all useful and critical information for AI agents about the application codebase to save context between sessions: architecture, design, implemented features, how it works (implementation), how to build it (build instructions), errors/failures to avoid that happened so as not to repeat them, and many other relevant things. Read `MEMORY.md` when starting a new clean session from scratch.
 - Update `TODO.md` when planning to remember new promising features to implement later.
 - Update `ROADMAP.md` to remember in which order new features should be implemented for the app.
