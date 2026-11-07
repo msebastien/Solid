@@ -1,2 +1,2 @@
-Solid app: GTK4 & libadwaita GUI/Frontend
+# Solid app: GTK4 & libadwaita GUI/Frontend
 

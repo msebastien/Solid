@@ -1,2 +1,2 @@
-Solid app: Qt & Kirigami GUI/Frontend
+# Solid app: Qt & Kirigami GUI/Frontend
 
