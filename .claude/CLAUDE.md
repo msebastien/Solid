@@ -63,7 +63,7 @@ KDE's main local documentation Markdown files exist in subdirectories located in
 | `api/kirigami/` | Kirigami API Reference |
 
 ## Local Documentation: GTK, libadwaita
-The documentation files are in Markdown (`.md`) format.
+The documentation files are in Markdown (`.md`) format. Do NOT eager-load or read these files at session startup.
 - **GTK** is a toolkit for creating GUIs used by the GNOME desktop environment for GNU/Linux systems.
 Location: `.claude/docs/gtk/`.
 - **GDK** is a library integrated into the GTK graphical toolkit that handles the rendering of graphical primitives and input events (keyboard, mouse).
