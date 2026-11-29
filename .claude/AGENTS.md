@@ -1,4 +1,4 @@
-# CLAUDE.md: Guide for AI agents
+# AGENTS.md: Guide for AI agents
 
 # About the project
 Solid is an open source, native, 3D model viewer powered by libf3d, a C++17 library to open and render 3D meshes. This application is used to load and render 3D models in real time, allowing a user to view them from any angle. It is designed to integrate seamlessly and transparently into the GNOME and KDE desktop environments.
