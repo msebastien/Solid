@@ -79,7 +79,7 @@ Never hardcode user interface definitions and layouts directly into the python s
 **The GTK4 and Qt graphical interfaces must offer the same functionality. Any new feature must be added to both graphical interfaces, while taking into account the implementation requirements specific to each technology.**
 
 # Workflow: Feature Development
-1. Plan, by calling the @plan agent.
+1. Plan the implementation of the feature.
 2. Review the plan before proceeding, by calling the @critic agent.
 3. Validate the plan.
 4. Implement the new feature by calling the @cpp-pro agent for C++ or the @python-pro for Python.
