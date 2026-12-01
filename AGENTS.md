@@ -63,7 +63,7 @@ The graphical interface/frontend is selected at build time. This makes it possib
 - Use `clang`.
 - Use `gdb` for debugging.
 - Use `std::print` and `std::println` for logging and printing text in the console.
-- Use smart pointers like `unique_ptr` and `shared_ptr` to avoid memory leaks.
+- Use smart pointers like `std::unique_ptr` and `std::shared_ptr` to avoid memory leaks.
 - Do not use C++ modules. Use standard header files.
 - Use C++ modern features introduced in `C++17` as much as possible, when it makes sense.
 - `constexpr` where possible.
@@ -120,7 +120,7 @@ Never hardcode user interface definitions and layouts directly into the python s
 5. Debug by calling the @debugger agent.
 6. Implement the necessary fixes by calling the @cpp-pro agent for C++ or the @python-pro for Python.
 7. Validate the fixes.
-8. Format the code with `clang-tidy` for C++ or `black` for Python using the `Bash` tool.
+8. Format the code with `clang-tidy` for C++ or `black` for Python.
 9. Review the final implementation.
 
 ---
@@ -156,16 +156,18 @@ Whitelisted directories:
 
 Documentation directories are **read-only**. **For purposes other than documentation, read and write access to system directories** _(i.e., any location outside the current project directory)_ is **strictly prohibited**.
 
-## 7. Developer Documentation
+---
+
+## 8. Developer Documentation
 
 Adhere to the following strictly on-demand documentation retrieval workflow:
 
-1. When available, always prefer to use the `find-docs` skill to use context7. Else, search in the local documentation located in `.claude/docs/` relative to the project's root. As a last resort, the documentation system directory `/usr/share/doc/` can be browsed and only read.
+1. When available, always prefer to use the `find-docs` skill to use context7. Else, search in the local documentation located in `.agents/docs/` relative to the project's root. As a last resort, the documentation system directory `/usr/share/doc/` can be browsed and only read.
 2. When reading local documentation, files matching the classes, structs, types can be found by reading the API documentation's index files. Also, their name cane be found in the markdown documentation file itself.
 3. **On-Demand Search:** When processing a user query about a specific API type, function, or macro:
    - Check if the `find-docs` skill and the context7 CLI tool are available on the current local machine to retrieve documentation online.
    - Else, check if a specific matching file exists using filesystem tools in the local documentation directory.
-   - If looking for a function or macro definition across the local documentation, run `grep_search` within `.claude/docs/` (or `/usr/share/doc/`) to find the exact file.
+   - If looking for a function or macro definition across the local documentation, run `grep_search` within `.agents/docs/` (or `/usr/share/doc/`) to find the exact file.
    - Use `view_file` to read the specific documentation file.
    - Do not ingest documentation that is irrelevant to the active task.
 4. **Lazy Inspection:** Use the `view_file` tool _only_ on the specific file containing the relevant definition.
@@ -175,13 +177,13 @@ Adhere to the following strictly on-demand documentation retrieval workflow:
 
 ### Local Documentation: libf3d C++ API Reference
 
-A complete set of API markdown files (generated via Doxygen) is stored in `.claude/docs/api-libf3d/`.
+A complete set of API markdown files (generated via Doxygen) is stored in `.agents/docs/api-libf3d/`.
 Do NOT eager-load or read these files at session startup.
 
-**Naming Convention:** Files name starts with `structf3d_1_1`, `classf3d_1_1` for classes and structs (e.g., `.claude/docs/api-libf3d/classf3d_1_1camera.md`). Files name ends with `_8h.md` for headers.
+**Naming Convention:** Files name starts with `structf3d_1_1`, `classf3d_1_1` for classes and structs (e.g., `.agents/docs/api-libf3d/classf3d_1_1camera.md`). Files name ends with `_8h.md` for headers.
 
 - API Index
-  libf3d's C++ API index files are located in `.claude/docs/api-libf3d/` relative to the project's root.
+  libf3d's C++ API index files are located in `.agents/docs/api-libf3d/` relative to the project's root.
   | File | Description |
   |------|-------------|
   | `index.md` | Root index: Lists other more specific indexes and content pages. This is the base index. |
@@ -194,7 +196,7 @@ Do NOT eager-load or read these files at session startup.
 
 KDE is a full-featured, highly customizable desktop environment for GNU/Linux systems. KDE and its own frameworks all rely on the Qt application framework. Kirigami, part of the KDE project, is a graphical framework built on top of QML and Qt Quick. Kirigami is designed specifically for convergent KDE applications that work seamlessly across desktop and mobile platforms.
 
-KDE's main local documentation Markdown files exist in subdirectories located in `.claude/docs/kde/` relative to the project's root. Do NOT eager-load or read these files at session startup.
+KDE's main local documentation Markdown files exist in subdirectories located in `.agents/docs/kde/` relative to the project's root. Do NOT eager-load or read these files at session startup.
 
 | Directory                      | Description                                                                                             |
 | ------------------------------ | ------------------------------------------------------------------------------------------------------- |
@@ -209,8 +211,8 @@ KDE's main local documentation Markdown files exist in subdirectories located in
 The documentation files are in Markdown (`.md`) format. Do NOT eager-load or read these files at session startup.
 
 - **GTK** is a toolkit for creating GUIs used by the GNOME desktop environment for GNU/Linux systems.
-  Location: `.claude/docs/gtk/`.
+  Location: `.agents/docs/gtk/`.
 - **GDK** is a library integrated into the GTK graphical toolkit that handles the rendering of graphical primitives and input events (keyboard, mouse).
-  Location: `.claude/docs/gdk/`.
+  Location: `.agents/docs/gdk/`.
 - **Libadwaita** is a library built on GTK 4 that provides the visual components and interface patterns needed to design applications tailored for the GNOME environment.
-  Location: `.claude/docs/libadwaita/`.
+  Location: `.agents/docs/libadwaita/`.
