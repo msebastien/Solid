@@ -1,0 +1,309 @@
+// SolidView without a window and without OpenGL: the item is created from QML, the Viewer it
+// owns gets a headless engine, and the notifications reach the GUI thread through the event
+// loop. Rendering itself is covered by the window tests (tests/window).
+#include "solid_graphics.hpp"
+#include "solid_view.hpp"
+
+#include "solid/engine.hpp"
+#include "solid/viewer.hpp"
+
+#include <gtest/gtest.h>
+
+#include <QtCore/QCoreApplication>
+#include <QtCore/QEventLoop>
+#include <QtCore/QMetaEnum>
+#include <QtCore/QMetaMethod>
+#include <QtCore/QPointer>
+#include <QtCore/QThread>
+#include <QtCore/QTimer>
+#include <QtGui/QSurfaceFormat>
+#include <QtQml/QQmlComponent>
+#include <QtQml/QQmlEngine>
+#include <atomic>
+#include <chrono>
+#include <cstdlib>
+#include <filesystem>
+#include <memory>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <thread>
+#include <utility>
+#include <vector>
+
+namespace {
+
+using solid::qt::SolidView;
+
+std::filesystem::path model() {
+    return std::filesystem::path{SOLID_TEST_DATA_DIR} / "asym.obj";
+}
+
+/// Runs the event loop until @p done is true or two seconds passed.
+template <typename Predicate> bool waitFor(Predicate done) {
+    QEventLoop loop;
+    QTimer poll;
+    QTimer timeout;
+    timeout.setSingleShot(true);
+    QObject::connect(&poll, &QTimer::timeout, &loop, [&] {
+        if (done()) {
+            loop.quit();
+        }
+    });
+    QObject::connect(&timeout, &QTimer::timeout, &loop, &QEventLoop::quit);
+    poll.start(5);
+    timeout.start(2000);
+    loop.exec();
+    return done();
+}
+
+/// Creates a SolidView the way a QML file does, through the plugin of the build tree.
+class QmlFixture : public ::testing::Test {
+protected:
+    void SetUp() override {
+        engine_.addImportPath(QString::fromUtf8(SOLID_QML_IMPORT_PATH));
+        QQmlComponent component(&engine_);
+        component.setData(R"(
+            import QtQuick
+            import Solid.Viewer
+            SolidView {
+                width: 100
+                height: 80
+                property int topView: SolidView.StandardView.Top
+                property int dollyKind: SolidView.GestureKind.Dolly
+                property int clearedKind: SolidView.LoadErrorKind.ModelCleared
+                property int sceneLight: SolidView.LightType.SceneLight
+            }
+        )",
+                          QUrl{});
+        ASSERT_FALSE(component.isError()) << component.errorString().toStdString();
+        object_.reset(component.create());
+        ASSERT_NE(object_, nullptr) << component.errorString().toStdString();
+        view_ = qobject_cast<SolidView*>(object_.get());
+        ASSERT_NE(view_, nullptr);
+    }
+
+    /// A headless engine plays the render thread (renderFrame applies the requests).
+    void attachHeadless() {
+        view_->viewer()->attachEngine(solid::Engine::createHeadless());
+    }
+
+    // NOLINTBEGIN(cppcoreguidelines-non-private-member-variables-in-classes): GoogleTest fixture
+    QQmlEngine engine_;
+    std::unique_ptr<QObject> object_;
+    SolidView* view_ = nullptr;
+    // NOLINTEND(cppcoreguidelines-non-private-member-variables-in-classes)
+};
+
+TEST_F(QmlFixture, TheModuleExposesTheTypeItsEnumsAndItsInvokables) {
+    const QMetaObject* meta = view_->metaObject();
+    // QML instantiates a dynamic subclass of the type (it declares properties).
+    EXPECT_TRUE(meta->inherits(&SolidView::staticMetaObject));
+    for (const char* name : {"GestureKind", "StandardView", "LoadErrorKind", "LightType"}) {
+        EXPECT_GE(meta->indexOfEnumerator(name), 0) << name;
+    }
+    const QMetaEnum views = meta->enumerator(meta->indexOfEnumerator("StandardView"));
+    EXPECT_EQ(views.keyCount(), 7);
+    EXPECT_EQ(object_->property("topView").toInt(), static_cast<int>(SolidView::StandardView::Top));
+    EXPECT_EQ(object_->property("dollyKind").toInt(),
+              static_cast<int>(SolidView::GestureKind::Dolly));
+    EXPECT_EQ(object_->property("clearedKind").toInt(),
+              static_cast<int>(SolidView::LoadErrorKind::ModelCleared));
+    EXPECT_EQ(object_->property("sceneLight").toInt(),
+              static_cast<int>(SolidView::LightType::SceneLight));
+
+    for (const char* method :
+         {"open(QString)", "next()", "previous()", "beginGesture(int,double,double)",
+          "updateGesture(double,double)", "endGesture()", "scroll(double)",
+          "pinch(double,double,double)", "rotate(double)", "resetView()", "setStandardView(int)",
+          "setOrthographic(bool)", "setOption(QString,QVariant)",
+          "setOptionString(QString,QString)", "addLight(QVariantMap)", "diagnostics()",
+          "updateLight(uint,QVariantMap)", "removeLight(uint)", "removeAllLights()"}) {
+        EXPECT_GE(meta->indexOfMethod(method), 0) << method;
+    }
+    for (const char* property : {"navigatorIndex", "navigatorCount", "currentPath", "hasModel",
+                                 "hasGraphics", "renderOnGuiThread", "mirrorVertically"}) {
+        EXPECT_GE(meta->indexOfProperty(property), 0) << property;
+    }
+    EXPECT_TRUE(view_->mirrorVertically());
+}
+
+TEST_F(QmlFixture, InitialState) {
+    EXPECT_EQ(view_->navigatorIndex(), 0);
+    EXPECT_EQ(view_->navigatorCount(), 0);
+    EXPECT_TRUE(view_->currentPath().isEmpty());
+    EXPECT_FALSE(view_->hasModel());
+    EXPECT_FALSE(view_->hasGraphics());
+    EXPECT_FALSE(view_->renderOnGuiThread());
+    const QVariantMap diagnostics = view_->diagnostics();
+    EXPECT_EQ(diagnostics.value("frames").toULongLong(), 0U);
+    EXPECT_EQ(diagnostics.value("renderers").toInt(), 0);
+    EXPECT_EQ(diagnostics.value("firstContext").toString(), QStringLiteral("none"));
+    EXPECT_EQ(diagnostics.value("releasesOnGuiThread").toInt(), 0);
+    EXPECT_EQ(diagnostics.size(), 9);
+}
+
+TEST_F(QmlFixture, ModelLoadedReachesTheGuiThreadAsSignalsAndProperties) {
+    attachHeadless();
+    std::vector<QVariantMap> loaded;
+    std::vector<bool> onGuiThread;
+    int navigatorSignals = 0;
+    QObject::connect(view_, &SolidView::modelLoaded, view_, [&](const QVariantMap& info) {
+        loaded.push_back(info);
+        onGuiThread.push_back(QThread::isMainThread());
+    });
+    QObject::connect(view_, &SolidView::navigatorChanged, view_,
+                     [&](int, int, const QString&) { ++navigatorSignals; });
+
+    ASSERT_TRUE(QMetaObject::invokeMethod(
+        view_, "open", Q_ARG(QString, QString::fromStdString(model().string()))));
+    EXPECT_TRUE(view_->viewer()->needsRedraw());
+    // The render thread: applies the request and notifies from its own thread.
+    std::thread renderThread{[viewer = view_->viewer()] { (void)viewer->renderFrame(); }};
+    renderThread.join();
+
+    ASSERT_TRUE(waitFor([&] { return !loaded.empty() && navigatorSignals > 0; }));
+    EXPECT_EQ(loaded.size(), 1U);
+    EXPECT_TRUE(onGuiThread.front());
+    EXPECT_EQ(loaded.front().value("path").toString(), QString::fromStdString(model().string()));
+    EXPECT_GT(loaded.front().value("numberOfPoints").toLongLong(), 0);
+    EXPECT_TRUE(view_->hasModel());
+    EXPECT_TRUE(view_->hasGraphics());
+    EXPECT_EQ(view_->currentPath(), QString::fromStdString(model().string()));
+    EXPECT_EQ(view_->navigatorIndex(), 0);
+    EXPECT_GE(view_->navigatorCount(), 1);
+}
+
+TEST_F(QmlFixture, LoadFailuresAreSignalsWithTheKind) {
+    attachHeadless();
+    std::vector<std::pair<QString, int>> failures;
+    QObject::connect(view_, &SolidView::loadFailed, view_,
+                     [&](const QString& path, int kind, const QString& message) {
+                         EXPECT_FALSE(message.isEmpty());
+                         failures.emplace_back(path, kind);
+                     });
+    view_->open(QStringLiteral("/nonexistent/model.obj"));
+    (void)view_->viewer()->renderFrame();
+    ASSERT_TRUE(waitFor([&] { return !failures.empty(); }));
+    EXPECT_EQ(failures.front().second, static_cast<int>(SolidView::LoadErrorKind::NotFound));
+    EXPECT_FALSE(view_->hasModel());
+}
+
+TEST_F(QmlFixture, InvalidArgumentsAreReportedNotThrown) {
+    std::vector<QString> failures;
+    QObject::connect(view_, &SolidView::operationFailed, view_,
+                     [&](const QString& message) { failures.push_back(message); });
+    EXPECT_FALSE(view_->setOption(QStringLiteral("render.background.color"),
+                                  QVariantMap{{QStringLiteral("a"), 1}}));
+    EXPECT_EQ(view_->addLight({{QStringLiteral("bogus"), 1}}), 0U);
+    EXPECT_FALSE(view_->updateLight(1, {{QStringLiteral("color"), 1}}));
+    EXPECT_EQ(failures.size(), 3U);
+}
+
+TEST_F(QmlFixture, EngineSideErrorsComeBackAsOperationFailed) {
+    attachHeadless();
+    std::vector<QString> failures;
+    QObject::connect(view_, &SolidView::operationFailed, view_,
+                     [&](const QString& message) { failures.push_back(message); });
+    EXPECT_TRUE(view_->setOption(QStringLiteral("no.such.option"), true));
+    view_->removeLight(12345);
+    (void)view_->viewer()->renderFrame();
+    ASSERT_TRUE(waitFor([&] { return failures.size() >= 2; }));
+}
+
+TEST_F(QmlFixture, OptionsAndLightsAreQueuedInTheViewer) {
+    EXPECT_TRUE(view_->setOption(QStringLiteral("render.effect.tone_mapping"), true));
+    EXPECT_TRUE(
+        view_->setOption(QStringLiteral("render.background.color"), QVariantList{0.1, 0.2, 0.3}));
+    EXPECT_TRUE(view_->setOption(QStringLiteral("render.show_edges"), QVariant{}));
+    view_->setOptionString(QStringLiteral("render.light.intensity"), QStringLiteral("1.5"));
+    const unsigned first =
+        view_->addLight({{QStringLiteral("type"), QStringLiteral("SceneLight")}});
+    const unsigned second = view_->addLight({});
+    EXPECT_NE(first, 0U);
+    EXPECT_NE(second, first);
+    EXPECT_TRUE(view_->updateLight(first, {{QStringLiteral("intensity"), 0.5}}));
+    view_->removeLight(second);
+    view_->removeAllLights();
+    EXPECT_TRUE(view_->viewer()->needsRedraw());
+}
+
+TEST_F(QmlFixture, GesturesNavigationAndViewsNeverThrowWithoutGraphics) {
+    view_->beginGesture(static_cast<int>(SolidView::GestureKind::Orbit), 10, 10);
+    view_->updateGesture(20, 20);
+    view_->endGesture();
+    view_->scroll(1);
+    view_->pinch(1.1, 5, 5);
+    view_->rotate(15);
+    view_->resetView();
+    view_->setStandardView(static_cast<int>(SolidView::StandardView::Top));
+    view_->setOrthographic(true);
+    std::vector<QString> failures;
+    QObject::connect(view_, &SolidView::operationFailed, view_,
+                     [&](const QString& message) { failures.push_back(message); });
+    view_->beginGesture(99, 0, 0);
+    view_->setStandardView(-1);
+    EXPECT_EQ(failures.size(), 2U);
+    EXPECT_FALSE(view_->next());
+    EXPECT_FALSE(view_->previous());
+}
+
+TEST_F(QmlFixture, DestroyingTheItemWithQueuedNotificationsIsSafe) {
+    attachHeadless();
+    auto viewer = view_->viewer();
+    view_->open(QString::fromStdString(model().string()));
+    (void)viewer->renderFrame(); // queues a wake-up for the item
+    object_.reset();             // the item dies before the function runs
+    view_ = nullptr;
+    QCoreApplication::processEvents();
+    QCoreApplication::processEvents();
+    // The Viewer outlives the item (the renderer would still own it) and stays usable.
+    viewer->requestOpen(model());
+    (void)viewer->renderFrame();
+    viewer->releaseGraphics();
+    EXPECT_FALSE(viewer->hasGraphics());
+    QCoreApplication::processEvents();
+}
+
+TEST(SolidViewFailures, AnExceptionOfTheViewerNeverLeavesAnInvokable) {
+    // A filter that throws makes every request that lists the directory throw: an exception
+    // escaping an invokable would terminate the program through Qt's meta-call machinery.
+    auto viewer = std::make_shared<solid::Viewer>(
+        [](std::string_view) -> bool { throw std::runtime_error("the filter exploded"); });
+    SolidView view{viewer};
+    std::vector<QString> failures;
+    QObject::connect(&view, &SolidView::operationFailed, &view,
+                     [&](const QString& message) { failures.push_back(message); });
+
+    EXPECT_NO_THROW(view.open(QString::fromStdString(model().string())));
+    ASSERT_EQ(failures.size(), 1U);
+    EXPECT_TRUE(failures.front().contains(QStringLiteral("the filter exploded")))
+        << failures.front().toStdString();
+    EXPECT_NO_THROW(EXPECT_FALSE(view.next()));
+    EXPECT_NO_THROW(EXPECT_FALSE(view.previous()));
+    EXPECT_EQ(failures.size(), 3U);
+
+    // Through the meta-object system, as QML calls them.
+    EXPECT_TRUE(QMetaObject::invokeMethod(
+        &view, "open", Q_ARG(QString, QString::fromStdString(model().string()))));
+    EXPECT_EQ(failures.size(), 4U);
+    // The item stays usable for what does not list a directory.
+    view.scroll(1.0);
+    view.setOrthographic(true);
+    EXPECT_EQ(failures.size(), 4U);
+}
+
+TEST(SolidGraphics, SelectsDesktopOpenGLBeforeAnyWindowExists) {
+    EXPECT_TRUE(solid::qt::SolidGraphics::configureGraphics());
+    EXPECT_TRUE(solid::qt::SolidGraphics::configureGraphics()); // idempotent
+    const QSurfaceFormat format = QSurfaceFormat::defaultFormat();
+    EXPECT_EQ(format.profile(), QSurfaceFormat::CoreProfile);
+    EXPECT_EQ(format.majorVersion(), 3);
+    EXPECT_EQ(format.minorVersion(), 2);
+    EXPECT_GE(format.depthBufferSize(), 24);
+    EXPECT_GE(format.stencilBufferSize(), 8);
+    const solid::qt::SolidGraphics singleton;
+    EXPECT_TRUE(singleton.configure());
+}
+
+} // namespace
