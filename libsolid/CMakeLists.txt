@@ -32,6 +32,7 @@ set(SOLID_F3D_PLUGIN_DIR "${_solid_f3d_plugin_dir}" CACHE PATH
 add_library(solid SHARED
     src/camera_controller.cpp
     src/engine.cpp
+    src/internal/f3d_lock.cpp
     src/internal/gl_context.cpp
     src/model_navigator.cpp
     src/render_settings.cpp

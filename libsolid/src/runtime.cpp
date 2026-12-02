@@ -3,7 +3,10 @@
 //
 // All state is process-wide and function-local static, so it is created on first use and
 // shared by every module that loads libsolid. Thread safe: initialization is guarded by a
-// std::once_flag, and the format lists are immutable once built.
+// std::once_flag, and the format lists are immutable once built. The f3d calls here do not take
+// the f3d lock of the engines (callF3dUnlocked): they run before any engine exists, or only
+// read tables that are immutable afterwards, so a GUI thread asking for the formats never waits
+// for a frame.
 
 #include "solid/runtime.hpp"
 
@@ -159,7 +162,7 @@ static void loadDynamicPlugins(const std::filesystem::path& directory,
 
 /// Reads the readers of f3d, which must be initialized. Plugins loaded later are not seen.
 static std::vector<FormatInfo> readFormats() {
-    return internal::callF3d("list formats", [] {
+    return internal::callF3dUnlocked("list formats", [] {
         std::vector<FormatInfo> formats;
         for (auto& reader : f3d::engine::getReadersInfo()) {
             formats.push_back({std::move(reader.Name), std::move(reader.Description),
@@ -187,7 +190,7 @@ void Runtime::initialize(const RuntimeConfig& config) {
     std::call_once(runtimeState().once, [&config] {
         // A failure of the static plugins is fatal. Dynamic plugins only appear in
         // failedPlugins().
-        internal::callF3d("initialize f3d", [&config] {
+        internal::callF3dUnlocked("initialize f3d", [&config] {
             f3d::log::setVerboseLevel(
                 toF3dLevel(config.logLevel ? *config.logLevel : logLevelFromEnvironment()));
             f3d::engine::autoloadPlugins();
@@ -236,7 +239,7 @@ bool Runtime::isNavigableFileName(std::string_view fileName) {
 
 LibraryInfo Runtime::libraryInfo() {
     initialize();
-    return internal::callF3d("library information", [] {
+    return internal::callF3dUnlocked("library information", [] {
         const f3d::engine::libInformation library = f3d::engine::getLibInfo();
         std::set<std::string> plugins;
         for (const auto& reader : f3d::engine::getReadersInfo()) {

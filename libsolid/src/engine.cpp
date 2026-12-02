@@ -3,13 +3,16 @@
 //
 // An Engine is confined to the thread owning its OpenGL context. Every call that formats or
 // parses numbers in f3d runs under a CNumericLocale, and every f3d call that can throw runs
-// under callF3d().
+// under callF3d(), which also serializes it with the engines of the other threads (the f3d
+// lock, see f3d_lock.hpp). The calls that do not go through it take an F3dLock themselves:
+// loading a file, testing a file name and destroying the f3d engine.
 
 #include "solid/engine.hpp"
 
 #include "internal/c_numeric_locale.hpp"
 #include "internal/engine_core.hpp"
 #include "internal/f3d_boundary.hpp"
+#include "internal/f3d_lock.hpp"
 
 #include "solid/runtime.hpp"
 
@@ -30,6 +33,14 @@
 namespace solid {
 
 // --- EngineCore: rendering and scene ---
+
+internal::EngineCore::~EngineCore() {
+    // Destroying an f3d engine creates, binds and destroys Dear ImGui contexts, which are
+    // process-wide: another engine must not be drawing meanwhile. The members that follow
+    // never reach f3d.
+    const internal::F3dLock lock;
+    engine.reset();
+}
 
 f3d::window& internal::EngineCore::window() const {
     if (headless) {
@@ -63,6 +74,9 @@ void internal::EngineCore::loadFile(const std::filesystem::path& path) {
     // scene.add() skips a file that is already in the scene, hence the unconditional clear.
     clearScene();
     const internal::CNumericLocale locale;
+    // A raw f3d call: open() reports its exceptions as a reader failure, so it is not wrapped
+    // by callF3d(), which would change their type.
+    const internal::F3dLock lock;
     scene().add(path);
     const f3d::scene_info_t info = scene().getSceneInfo();
     model = ModelInfo{path, info.numberOfFiles, info.numberOfActors, info.numberOfPoints,
@@ -222,6 +236,7 @@ Result<ModelInfo> Engine::open(const std::filesystem::path& path) {
     f3d::file_availability availability{};
     try {
         const internal::CNumericLocale locale;
+        const internal::F3dLock lock;
         availability = core_->scene().supports(file);
     } catch (const std::exception& exception) {
         return loadError(LoadErrorKind::ReaderFailed, exception.what());

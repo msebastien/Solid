@@ -81,7 +81,12 @@ using ViewerEvent = std::variant<ModelLoaded, LoadFailed, NavigatorChanged, Oper
 /// - request, input, event and query functions may be called from any thread;
 /// - attachGraphics(), attachEngine(), renderFrame() and releaseGraphics() must be called
 ///   from the GL thread, with the context current;
-/// - the destructor must not run concurrently with any other call.
+/// - the destructor must not run concurrently with any other call;
+/// - several viewers may be used at once from different threads, each with its own GL thread
+///   (for example one window per render thread). The f3d work of all of them is serialized by
+///   one process-wide lock, see Engine: attachGraphics(), renderFrame() and releaseGraphics()
+///   can wait for a frame or a load of another viewer. The other functions never take that
+///   lock, so a GUI thread that only queues requests and drains events never waits for a frame.
 /// @warning Call releaseGraphics() on the GL thread before destroying the viewer (GTK: in
 ///          "unrealize" after make_current(); Qt: in the renderer destructor). Otherwise an
 ///          external engine without its context current is leaked.

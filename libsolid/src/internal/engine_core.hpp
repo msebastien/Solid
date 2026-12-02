@@ -8,7 +8,9 @@
 /// Architecture: EngineCore is the only place that owns f3d objects. The public headers only
 /// forward-declare it, so no f3d type leaks into the installed API. An Engine owns one core
 /// and hands a reference to its RenderSettings and CameraController, which therefore must not
-/// outlive it. The core is confined to the thread of its Engine and has no lock.
+/// outlive it. The core is confined to the thread of its Engine and has no lock of its own: the
+/// work of every engine of the process is serialized by the f3d lock (f3d_lock.hpp), which
+/// callF3d() takes, and the destructor of the core for the destruction of the f3d engine.
 ///
 /// Maintenance: the member functions are defined in the .cpp file named by each section below,
 /// grouped by what they act on rather than by class. Whoever changes `pose`, `overrides` or
@@ -60,6 +62,15 @@ inline constexpr std::string_view orthographicOption = "scene.camera.orthographi
 /// - `hasPose` is false until a model is framed or a pose is set, and `pose` is then the
 ///   latest pose pushed to, or read from, the f3d camera.
 struct EngineCore {
+    EngineCore() = default;
+    /// @brief Destroys the f3d engine under the f3d lock, whichever path drops the core
+    ///        (Engine destructor, failed creation).
+    ~EngineCore();
+    EngineCore(const EngineCore&) = delete;
+    EngineCore& operator=(const EngineCore&) = delete;
+    EngineCore(EngineCore&&) = delete;
+    EngineCore& operator=(EngineCore&&) = delete;
+
     std::unique_ptr<f3d::engine>
         engine; ///< Owned f3d engine; leaked on purpose, see Engine::~Engine().
     std::optional<GlContext> externalContext; ///< Set for external engines only.

@@ -14,6 +14,16 @@
 /// - any thread: the notifier of the Viewer, which libsolid calls from the thread producing
 ///   the events (the render thread for the results of renderFrame()).
 ///
+/// Every window has its own render thread, so two windows that show a model render at the same
+/// time. f3d keeps process-wide state (the current Dear ImGui context, among others), which two
+/// concurrent frames would corrupt: libsolid serializes the f3d work of all the Viewers of the
+/// process with one lock (see solid::Engine), taken inside attachGraphics(), renderFrame() and
+/// releaseGraphics(). The renderer needs nothing for it: the context of its window is already
+/// current when it calls them, and stays current while it waits. The GUI thread never takes
+/// that lock, since it only queues requests; it can wait for a render thread only through the
+/// synchronization of the scene graph, as before. A long load in one window delays the frames of
+/// the other windows.
+///
 /// The item and the renderer share one solid::Viewer through a std::shared_ptr. The Viewer is
 /// thread-safe for everything except the graphics functions, and only the renderer calls those
 /// (attachGraphics() in the first render() of a renderer without graphics, renderFrame() in
