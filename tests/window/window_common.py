@@ -10,8 +10,10 @@ from __future__ import annotations
 import ctypes
 import json
 import os
+import re
 import sys
 import time
+import traceback
 from collections.abc import Callable, Generator
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -33,6 +35,47 @@ OTHER_BACKGROUND = (0.3, 0.1, 0.2)
 """Background of the settings step: different from BACKGROUND, so that the change shows."""
 MARKER_BYTES = (255, 0, 255)
 """Color of the native overlay widget, absent from the 3D scene."""
+
+QT_STDERR_ALLOWED: tuple[tuple[str, str], ...] = (
+    (
+        r"^qt\.qpa\.services: Failed to register with host portal",
+        "The xdg-desktop-portal does not know the application ID (there is no installed desktop "
+        "file for a build tree); the registration is only used for portal permissions.",
+    ),
+    (
+        r"^qt\.qpa\.wayland\.textinput: .*disableSurface",
+        "Qt Wayland asks the compositor to disable text input on a surface that was never "
+        "focused (a window closed or activated in the same instant); no effect.",
+    ),
+    (
+        r"Calling closeDialog is deprecated",
+        "Kirigami Addons' own pages (the About page) call a deprecated function of Kirigami.",
+    ),
+    (
+        r'^""$',
+        "libformcardplugin prints an empty qDebug line when the About page is built.",
+    ),
+)
+"""The only lines the Qt frontend may print on stderr, each with why (see qt_stderr_problems)."""
+
+
+QT_SOCKET_NAME = "io.github.msebastien.Solid.sock"
+"""File name of the single instance socket of the Qt application (``<app id>.sock``)."""
+
+
+def qt_stderr_problems(stderr: str) -> list[str]:
+    """Return the lines of a Qt application's stderr that are not in QT_STDERR_ALLOWED.
+
+    The apps run with ``QT_FORCE_STDERR_LOGGING=1`` so that Qt's messages come here and not to the
+    journal. Anything else a run prints (a QML warning, a Qt warning, a traceback) is a problem.
+    """
+    allowed = [re.compile(pattern) for pattern, _why in QT_STDERR_ALLOWED]
+    return [
+        line
+        for line in stderr.splitlines()
+        if line.strip() and not any(pattern.search(line) for pattern in allowed)
+    ]
+
 
 LEAK_WARNING = "libsolid: warning"
 """Prefix of what libsolid prints to stderr when it has to leak an engine."""
@@ -240,6 +283,7 @@ class Script:
         except StopIteration:
             return False
         except Exception as error:  # a failing assertion must still close the window
+            traceback.print_exc()
             self._report.step("script", False, error=repr(error))
             return False
         return True
