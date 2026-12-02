@@ -1,9 +1,13 @@
-// Private: the only place where f3d exceptions are translated into libsolid ones.
-//
-// Every call into f3d that can throw must go through callF3d(), so that callers never see an
-// f3d exception and the public API throws Error, OptionError or ContextError only.
-
 #pragma once
+
+/// @cond INTERNAL
+/// @file f3d_boundary.hpp
+/// @brief Private: the only place where f3d exceptions are translated into libsolid ones.
+/// @internal
+///
+/// Maintenance contract: every call into f3d that can throw must go through callF3d(), so that
+/// callers never see an f3d exception and the public API throws Error, OptionError or
+/// ContextError only. A new f3d exception type is mapped here, and nowhere else.
 
 #include "solid/errors.hpp"
 
@@ -19,11 +23,19 @@
 
 namespace solid::internal {
 
-/// Runs @p function and translates every f3d exception into a libsolid one.
+/// @brief Runs @p function and translates every f3d exception into a libsolid one.
+/// @internal
 ///
-/// The message is prefixed with @p operation. The mapping is: option errors to OptionError,
-/// graphics library and window errors to ContextError, any other f3d::exception to Error.
+/// The mapping is: option errors to OptionError, graphics library and window errors to
+/// ContextError, any other f3d::exception to Error. An exception that is not an
+/// f3d::exception, for example std::bad_alloc, passes through unchanged. Nothing is caught
+/// when @p function returns normally, so the cost on the success path is nil.
+/// @tparam Function Callable taking no argument. Its return type is forwarded as is.
+/// @param[in] operation Short description of the step, which prefixes the message ("render").
+///            It is only read during the call.
+/// @param[in] function The code calling into f3d.
 /// @return The result of @p function.
+/// @throws OptionError, ContextError, Error as described above.
 template <typename Function>
 decltype(auto) callF3d(std::string_view operation, Function&& function) {
     const auto describe = [operation](const f3d::exception& error) {
@@ -53,3 +65,5 @@ decltype(auto) callF3d(std::string_view operation, Function&& function) {
 }
 
 } // namespace solid::internal
+
+/// @endcond
