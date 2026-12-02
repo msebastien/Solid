@@ -1,0 +1,4 @@
+# ThreadSanitizer suppressions for third-party libraries used by the tsan preset.
+# Never add libsolid frames here.
+# oneTBB (VTK's thread pool) is not instrumented: TSan cannot see its synchronization.
+race:libtbb.so

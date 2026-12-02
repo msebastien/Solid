@@ -1,0 +1,9 @@
+# Self-made, deliberately asymmetric model: a large triangle on top, a tiny one at the bottom.
+v -1 0.2 0
+v 1 0.2 0
+v 0 1.2 0
+v -0.05 -1 0
+v 0.05 -1 0
+v 0 -0.9 0
+f 1 2 3
+f 4 5 6
