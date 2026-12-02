@@ -36,9 +36,17 @@
 /// saves the scene). Showing the window again creates a new renderer, possibly on a new render
 /// thread, whose first render() attaches graphics again: the Viewer restores the scene and
 /// reports ModelLoaded again. Attaching is decided by Viewer::hasGraphics(), not by a flag of
-/// the renderer, so it works whatever happened to the previous renderer. Unsupported: moving an
+/// the renderer, so it works whatever happened to the previous renderer (except a failed attach,
+/// see below). Unsupported: moving an
 /// item to another window while both windows render, since two render threads could then use
 /// the Viewer's graphics at once.
+///
+/// A failure to attach the graphics (no usable OpenGL, for instance) is not an operation
+/// failure: the renderer reports it to the ViewerLink with reportGraphicsFailure(), which
+/// latches it for the item. Every later renderer sees ViewerLink::graphicsFailed() and does not
+/// try again, so a hide/show cycle cannot retry. The GUI thread takes the message once in
+/// serviceViewer(), stores it in graphicsError() and emits graphicsFailed(); operationFailed()
+/// is not emitted for it, so a frontend that shows an error page does not get a toast too.
 ///
 /// No Python is run by this plugin and the GIL is never taken: the item is plain C++.
 
@@ -75,6 +83,9 @@ class SolidView : public QQuickFramebufferObject {
     Q_PROPERTY(bool hasModel READ hasModel NOTIFY hasModelChanged)
     /// Whether OpenGL graphics are attached (false while the window is hidden).
     Q_PROPERTY(bool hasGraphics READ hasGraphics NOTIFY hasGraphicsChanged)
+    /// Why the graphics could not be attached, empty if they could (or no attempt failed yet).
+    /// Set once and never cleared: the failure is latched for the life of the item.
+    Q_PROPERTY(QString graphicsError READ graphicsError NOTIFY graphicsErrorChanged)
     /// Diagnostics: whether the last frame was drawn on the GUI thread. Must stay false.
     Q_PROPERTY(bool renderOnGuiThread READ renderOnGuiThread NOTIFY renderOnGuiThreadChanged)
 
@@ -138,6 +149,7 @@ public:
     [[nodiscard]] int navigatorIndex() const noexcept;
     [[nodiscard]] int navigatorCount() const noexcept;
     [[nodiscard]] QString currentPath() const;
+    [[nodiscard]] QString graphicsError() const;
     [[nodiscard]] bool hasModel() const noexcept;
     [[nodiscard]] bool hasGraphics() const noexcept;
     [[nodiscard]] bool renderOnGuiThread() const noexcept;
@@ -157,11 +169,15 @@ public:
     /// @name Models
     /// @{
 
-    /// @brief Loads a model. The result is reported by modelLoaded() or loadFailed().
+    /// @brief Requests the loading of a model. The result is reported by modelLoaded() or
+    ///        loadFailed().
     ///
     /// Also makes the file the position of next() and previous().
     /// @param[in] path A path, or a `file:` URL.
-    Q_INVOKABLE void open(const QString& path);
+    /// @return true if the request was queued (the load itself may still fail later, and is then
+    ///         reported by loadFailed()); false if the request could not be queued because of an
+    ///         exception, in which case operationFailed() is emitted and nothing was requested.
+    Q_INVOKABLE bool open(const QString& path);
     /// @brief Shows the next model of the directory.
     /// @return false if there is no other one.
     Q_INVOKABLE bool next();
@@ -252,20 +268,29 @@ Q_SIGNALS:
     /// @param[in] count Number of models in the directory.
     /// @param[in] current Path of the current model, empty if none.
     void navigatorChanged(int index, int count, const QString& current);
-    /// @brief A request or a frame failed, or graphics could not be attached.
+    /// @brief A request or a frame failed. Not emitted when the graphics cannot be attached: see
+    ///        graphicsFailed().
     /// @param[in] message Details, for the user or the log.
     void operationFailed(const QString& message);
+    /// @brief The graphics could not be attached; the item will not try again.
+    ///
+    /// Emitted at most once per item, after graphicsErrorChanged() (graphicsError() already
+    /// holds @p message). The view stays blank: the frontend should show an error page.
+    /// @param[in] message Details, for the user or the log.
+    void graphicsFailed(const QString& message);
 
     void navigatorIndexChanged();
     void navigatorCountChanged();
     void currentPathChanged();
     void hasModelChanged();
     void hasGraphicsChanged();
+    void graphicsErrorChanged();
     void renderOnGuiThreadChanged();
 
 private:
     /// @cond INTERNAL
     friend class ViewerLink;
+    friend struct SolidViewTestAccess; ///< Lets tests reach link_; defined by the tests only.
 
     [[nodiscard]] QVariantMap collectDiagnostics() const;
 
@@ -282,6 +307,7 @@ private:
     int navigatorIndex_ = 0;
     int navigatorCount_ = 0;
     QString currentPath_;
+    QString graphicsError_;
     bool hasModel_ = false;
     bool hasGraphics_ = false;
     bool renderOnGui_ = false;

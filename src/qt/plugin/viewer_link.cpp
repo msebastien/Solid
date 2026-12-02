@@ -59,6 +59,30 @@ std::vector<QString> ViewerLink::takeFailures() {
     return std::exchange(failures_, {});
 }
 
+void ViewerLink::reportGraphicsFailure(const QString& message) noexcept {
+    // The latch comes first: only the first report is stored, and even if storing it fails (out
+    // of memory) no renderer will retry.
+    if (graphicsFailed_.exchange(true, std::memory_order_relaxed)) {
+        return;
+    }
+    try {
+        const std::scoped_lock lock{mutex_};
+        graphicsFailure_ = message;
+    } catch (const std::exception&) {
+        return; // out of memory: the message is lost, the latch holds
+    }
+    wake();
+}
+
+bool ViewerLink::graphicsFailed() const noexcept {
+    return graphicsFailed_.load(std::memory_order_relaxed);
+}
+
+std::optional<QString> ViewerLink::takeGraphicsFailure() {
+    const std::scoped_lock lock{mutex_};
+    return std::exchange(graphicsFailure_, std::nullopt);
+}
+
 bool ViewerLink::setRenderedOnGuiThread(bool onGuiThread) noexcept {
     return renderedOnGui_.exchange(onGuiThread) != onGuiThread;
 }
