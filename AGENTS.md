@@ -44,7 +44,7 @@ The graphical interface/frontend is selected at build time. This makes it possib
 
 - **Sync Environment:** `uv sync`
 - **Test & Coverage:** `GLIBC_TUNABLES=glibc.rtld.optional_static_tls=4096 uv run pytest --cov --cov-report=term-missing`
-- **Runtime note:** `import f3d` (and therefore libsolid) fails with `libjemalloc.so.2: cannot allocate memory in static TLS block`, because OpenUSD pulls in jemalloc. Every Python run (tests, launcher, `.desktop` file) must start with `GLIBC_TUNABLES=glibc.rtld.optional_static_tls=4096` set in the environment *before* the interpreter starts. Never work around it with `LD_PRELOAD`.
+- **Runtime note:** `import f3d` (and therefore libsolid) fails with `libjemalloc.so.2: cannot allocate memory in static TLS block`, because OpenUSD pulls in jemalloc. Every Python run (tests, launcher, `.desktop` file) must start with `GLIBC_TUNABLES=glibc.rtld.optional_static_tls=4096` set in the environment _before_ the interpreter starts. Never work around it with `LD_PRELOAD`.
 - **Type Check:** `uv run mypy --strict .` _(or `uv run pyright`)_
 - **Format & Lint:** `uv run ruff format --check . && uv run ruff check .` _(or `uv run black --check . && uv run flake8`)_
 
@@ -89,11 +89,17 @@ The graphical interface/frontend is selected at build time. This makes it possib
 - Zero UB.
 - Use `clang-tidy` as a linter.
 - Use `clang-format` for formatting code.
+- **Documentation Comments:** Comments explain intent, contracts (threading, ownership, units, failure behavior) and non-obvious facts, not what the code does. Public and private headers use Doxygen-style `///` comments with relevant tags: `@brief`, `@param[in|out]`, `@tparam`, `@return`, `@throws`, `@note`, `@warning`, `@see`. Wrap internal blocks in `/// @cond INTERNAL` and `/// @endcond` (or tag classes with `@internal`) so Doxygen hides them unless `INTERNAL_DOCS = YES` is explicitly enabled for developer builds. Private headers should be commented with a focus on internal architecture, invariants, and maintenance rather than user-facing API tutorials.
+- **Libraries:** Private headers must not be exported.
 - **libsolid code organization:**
   - All `libsolid` code (core and Python binding) lives directly in the namespace `solid`. Nothing is declared in the global namespace, except what a library forces (the `NB_MODULE` entry point, nanobind `type_caster` specializations).
   - Do not use unnamed namespaces, and do not create sub-namespaces. Use `static` for file-local functions and constants, and give file-local types names that are unique across the whole process.
-  - Headers and sources share one directory, `libsolid/solid/`. There is no separate `include/` directory. Public headers must not expose f3d types; the private headers (`engine_core.hpp`, `f3d_boundary.hpp`, `gl_context.hpp`, `c_numeric_locale.hpp`) are not installed.
-  - Comments explain intent, contracts (threading, ownership, units, failure behavior) and non-obvious facts, not what the code does. Public headers use Doxygen `///` comments.
+  - **Public headers** are located in `libsolid/include/`. Public headers must not expose f3d types; the private headers (`engine_core.hpp`, `f3d_boundary.hpp`, `gl_context.hpp`, `c_numeric_locale.hpp`) are not installed.
+  - **Private headers** should be located in the `libsolid/src/internal` directory.
+  - For each nested namespace, a dedicated subdirectory is created in `libsolid/include/` (public headers) and `libsolid/src/` (source files).
+  - The `solid::qt` namespace is dedicated to the C++ QML Plugin for the Qt6 + Kirigami frontend.
+  - The `solid::internal` namespace is dedicated to private headers (not exported).
+  - The `solid::utils` namespace is dedicated to utility classes, structs and functions (header + source files). They should be located in the `libsolid/solid/utils` directory.
 
 ### Python
 
@@ -103,9 +109,9 @@ The graphical interface/frontend is selected at build time. This makes it possib
 - Use `PySide` python bindings for Qt.
 - Use `PyGObject` python bindings for GTK.
 - Complete type annotations (`mypy --strict` / `pyright`)
-- `async`/`await` for I/O-bound paths
-- Pydantic v2 validation
-- Google-style docstrings.
+- `async`/`await` for I/O-bound paths.
+- Pydantic v2 validation.
+- **Documentation Comments:** Google-style docstrings.
 - Use `flake8` as a linter.
 - Use `black` for formatting code.
 
@@ -137,6 +143,7 @@ Never hardcode user interface definitions and layouts directly into the python s
 ## 5. Persistence
 
 Only use this when planning.
+
 - Update `TODO.md` when planning to remember new promising features to implement later.
 - Update `ROADMAP.md` to remember in which order new features should be implemented for the app.
 
@@ -145,10 +152,12 @@ Only use this when planning.
 ## 6. Permission
 
 **Do NOT read or write outside the current project directory!** Certain exceptions applicable to specific directories can be specified.
-Whitelisted directories:
+
+### Whitelisted directories
 
 - Documentation: `/usr/share/doc/` (read-only).
 - Library headers: `/usr/include/` (read-only).
+- Cache: `~/.cache/` (read-only).
 
 Documentation directories are **read-only**. **For purposes other than documentation, read and write access to system directories** _(i.e., any location outside the current project directory)_ is **strictly prohibited**.
 
