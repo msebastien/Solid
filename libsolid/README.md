@@ -57,9 +57,11 @@ render thread (the default threaded render loop). f3d shares state between all t
 process: the current Dear ImGui context is a plain global of libf3d, which the creation and the
 destruction of an engine and its frames create, bind or destroy. Two engines on two threads therefore abort
 in `ImGui::NewFrame` (assertions of Dear ImGui) or corrupt each other. libsolid serializes the f3d
-work of all engines with one process-wide recursive lock (`src/internal/f3d_lock.hpp`), taken by every
-call into f3d that touches an engine: creation, `resize`, `render`, snapshots, option and camera
-changes, model loading and the destruction of the engine.
+work of all engines with one process-wide recursive lock (`src/internal/f3d_lock.hpp`), taken by the
+calls that can reach that state: creation, `resize`, `render`, snapshots, option and camera
+changes, model loading and the destruction of the engine. A few reads of one engine's own state
+(camera coordinate conversions, option queries) run without it; they are not known to touch
+anything shared between engines.
 
 - A frame is atomic with respect to the other engines. The lock is held for one f3d call, never
   across a toolkit call, a notifier call or a Viewer mutex, so it cannot take part in a deadlock.
@@ -86,6 +88,7 @@ changes, model loading and the destruction of the engine.
 | libf3d 4.0+ | **Install your distribution's `f3d` package first.** It provides the headers and the CMake config (`find_package(f3d 4.0 COMPONENTS library)`). Without it, configuration stops with `libf3d >= 4.0 was not found`. Verified with f3d 4.0.1. |
 | EGL development files (`EGL/egl.h`, `EGL/eglext.h`) | **Required to build libsolid** (the context probe includes `<EGL/egl.h>`); libEGL itself is only loaded at run time. Configuration stops with a clear error if the headers are missing. |
 | Qt 6.8+ | Only for `SOLID_FRONTEND=qt` (Core, Gui, Qml, Quick, OpenGL). |
+| PySide6, Kirigami, Kirigami Addons, KI18n, KCoreAddons | Only for the Qt application (`SOLID_FRONTEND=qt` with the Python binding; see [src/qt/README.md](../src/qt/README.md)). `qqc2-desktop-style` is recommended for the Breeze look. |
 | GTK 4.14+, libadwaita 1.8+, PyGObject | Only for `SOLID_FRONTEND=gtk` (introspection data; see [src/gtk/README.md](../src/gtk/README.md)). |
 | uv, Python 3.12+ | Only for the Python binding and its tests. The project develops on Python 3.14. |
 
@@ -506,8 +509,11 @@ rendering and release stay off the GUI thread.
 - **TSan on Qt:** the `tsan` preset runs only the `viewer` suite. The Qt plugin is not run under TSan.
 - **Sanitizers and Python:** the Python and window tests are not registered under ASan or TSan.
 - **Plugin install:** `src/qt/plugin` has no install rules. Use the build tree (`SOLID_QML_IMPORT_PATH`).
-- **Qt window cells:** the Qt cells of the `window` label are registered even without
-  `SOLID_FRONTEND=qt`. They skip with the reason. Check the summary.
+- **Qt window cells:** they are registered only when the build has what they run. The bare view
+  cells (`window.qt.*`) need `TARGET solid_qt_viewer` (`SOLID_FRONTEND=qt`); the cells of the real
+  application (`window.qt_app.*`) also need `TARGET solid_qt_package` (the Python binding:
+  `-DSOLID_BUILD_PYTHON=ON`). A build without them lists no Qt cell at all; a registered cell that
+  finds no display or no PySide6 is skipped with the reason. Check the summary.
 - **Blocking load:** a model load blocks one frame on the GL thread (TODO.md: asynchronous loading).
 - **Tested versions:** f3d 4.0.1, VTK 9.7.2, Mesa 26.2 only.
 - **Several windows:** the f3d work of the windows is serialized by a process-wide lock, so they do
