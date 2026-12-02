@@ -17,53 +17,72 @@
 
 namespace solid {
 
-/// Options of Runtime::initialize.
+/// @brief Options of Runtime::initialize.
 struct RuntimeConfig {
-    /// Extra directories searched for dynamic f3d plugins. Absent directories are skipped.
-    /// The SOLID_PLUGIN_PATH environment variable (colon separated) is searched as well.
+    /// @brief Extra directories searched for dynamic f3d plugins.
+    ///
+    /// Absent directories are skipped. The SOLID_PLUGIN_PATH environment variable (colon
+    /// separated) is searched as well.
     std::vector<std::filesystem::path> pluginDirectories;
 
-    /// f3d log level. When unset, the SOLID_LOG_LEVEL environment variable (debug, info,
-    /// warning, error or quiet, case-insensitive) is used, else LogLevel::Warning.
+    /// @brief f3d log level.
+    ///
+    /// When unset, the SOLID_LOG_LEVEL environment variable (debug, info, warning, error or
+    /// quiet, case-insensitive) is used, else LogLevel::Warning.
     std::optional<LogLevel> logLevel;
 };
 
-/// Process-wide state of libsolid: f3d plugins, log level and the supported formats.
+/// @brief Process-wide state of libsolid: f3d plugins, log level and the supported formats.
 ///
-/// Thread safety: every function may be called from any thread. Initialization runs once, and
-/// concurrent callers wait for it to complete.
+/// @note Thread safety: every function may be called from any thread. Initialization runs
+///       once, and concurrent callers wait for it to complete.
+/// @note The state lives in the shared library: all the modules of a process share one copy.
 class SOLID_EXPORT Runtime {
 public:
     Runtime() = delete;
 
-    /// Loads the f3d plugins and sets the log level.
+    /// @brief Loads the f3d plugins and sets the log level.
     ///
     /// Only the first successful call has an effect; later calls return immediately. Every
-    /// other libsolid entry point calls it with a default configuration.
-    /// @param config Plugin directories and log level.
+    /// other libsolid entry point calls it with a default configuration, so an application that
+    /// wants its own configuration must call this function first.
+    /// @param[in] config Plugin directories and log level.
     /// @throws Error if f3d cannot be initialized. Dynamic plugins that fail to load are
     ///         reported by failedPlugins() instead.
+    /// @see failedPlugins()
     static void initialize(const RuntimeConfig& config = {});
 
-    /// Whether initialization has completed.
+    /// @brief Whether initialization has completed.
     [[nodiscard]] static bool isInitialized() noexcept;
 
-    /// All formats that can be loaded. Initializes the runtime if needed.
-    /// @return A list that stays valid until the process exits.
+    /// @brief All formats that can be loaded. Initializes the runtime if needed.
+    /// @return A list that stays valid, and unchanged, until the process exits.
+    /// @throws Error if the runtime cannot be initialized.
     [[nodiscard]] static const std::vector<FormatInfo>& supportedFormats();
 
-    /// Whether @p fileName ends with a supported extension (ASCII case-insensitive).
+    /// @brief Whether @p fileName ends with a supported extension (ASCII case-insensitive).
+    ///
     /// A name made of an extension only (".obj") is a hidden file and does not match.
+    /// @param[in] fileName A file name, without its directory. No file system access is made.
+    /// @throws Error if the runtime cannot be initialized.
     [[nodiscard]] static bool isSupportedFileName(std::string_view fileName);
 
-    /// Like isSupportedFileName(), but excluding raster image formats (textures, HDRIs), which
-    /// must not appear while browsing the models of a directory.
+    /// @brief Like isSupportedFileName(), but excluding raster image formats.
+    ///
+    /// Textures and HDRIs must not appear while browsing the models of a directory.
+    /// @param[in] fileName A file name, without its directory.
+    /// @throws Error if the runtime cannot be initialized.
     [[nodiscard]] static bool isNavigableFileName(std::string_view fileName);
 
-    /// Versions of the libraries and names of the plugins providing readers.
+    /// @brief Versions of the libraries and names of the plugins providing readers.
+    /// @throws Error if the runtime cannot be initialized.
     [[nodiscard]] static LibraryInfo libraryInfo();
 
-    /// Dynamic plugins that were found but could not be loaded.
+    /// @brief Dynamic plugins that were found but could not be loaded.
+    ///
+    /// Each failure was also reported on stderr. Initializes the runtime if needed.
+    /// @return Plugin names, in the order the loads failed.
+    /// @throws Error if the runtime cannot be initialized.
     [[nodiscard]] static std::vector<std::string> failedPlugins();
 };
 

@@ -26,7 +26,7 @@ struct EngineCore;
 /// @endcond
 } // namespace internal
 
-/// A scene, its settings and, unless headless, a camera and a rendering window.
+/// @brief A scene, its settings and, unless headless, a camera and a rendering window.
 ///
 /// There are three kinds of engines:
 /// - external: draws into the framebuffer of an OpenGL context owned by a GUI toolkit;
@@ -34,27 +34,42 @@ struct EngineCore;
 /// - headless: has no window and so no camera nor rendering, only a scene for metadata and
 ///   options.
 ///
-/// Thread safety: not thread-safe. An Engine is confined to the thread that owns its OpenGL
-/// context. For an external engine, that context must be current for every call, destruction
-/// included. An external engine destroyed without its context current is deliberately leaked,
-/// with a warning on stderr, because releasing GL resources then would be undefined behavior.
+/// Every engine starts with libsolid's presets, which differ from the f3d defaults: tone
+/// mapping on and FXAA anti-aliasing. The f3d caches (HDRI) live in `$XDG_CACHE_HOME/solid/f3d`,
+/// or `~/.cache/solid/f3d`.
+///
+/// @note Thread safety: not thread-safe. An Engine is confined to the thread that owns its
+///       OpenGL context. For an external engine, that context must be current for every call,
+///       destruction included.
+/// @warning An external engine destroyed without its context current is deliberately leaked,
+///          with a warning on stderr, because releasing GL resources then would be undefined
+///          behavior.
+/// @note Failures of f3d never escape as f3d exceptions: they are reported as Error,
+///       ContextError or OptionError.
 class SOLID_EXPORT Engine {
 public:
-    /// Creates an engine drawing into the framebuffer bound in the current, toolkit owned,
-    /// OpenGL context of the calling thread.
-    /// @param backend The kind of context to look for; Auto probes EGL, then GLX.
+    /// @brief Creates an engine drawing into the framebuffer bound in the current, toolkit
+    ///        owned, OpenGL context of the calling thread.
+    ///
+    /// The toolkit keeps the ownership of the context, which must outlive the engine.
+    /// @param[in] backend The kind of context to look for; Auto probes EGL, then GLX.
+    /// @return The engine, which must be used and destroyed on the calling thread.
     /// @throws ContextError if no context of the requested kind is current.
+    /// @throws Error if f3d cannot create the engine.
     [[nodiscard]] static std::unique_ptr<Engine>
     createExternal(GlBackend backend = GlBackend::Auto);
 
-    /// Creates an engine with its own offscreen EGL context.
-    /// @param width Initial width in pixels, positive.
-    /// @param height Initial height in pixels, positive.
-    /// @throws ContextError if no EGL device is usable.
+    /// @brief Creates an engine with its own offscreen EGL context.
+    /// @param[in] width Initial width in pixels, positive.
+    /// @param[in] height Initial height in pixels, positive.
     /// @throws Error if a dimension is not positive.
+    /// @throws ContextError if no EGL device is usable, or if the window cannot be created.
     [[nodiscard]] static std::unique_ptr<Engine> createOffscreen(int width, int height);
 
-    /// Creates an engine without window nor camera, for metadata and options.
+    /// @brief Creates an engine without window nor camera, for metadata and options.
+    ///
+    /// No OpenGL context is needed.
+    /// @throws Error if f3d cannot create the engine.
     [[nodiscard]] static std::unique_ptr<Engine> createHeadless();
 
     Engine(const Engine&) = delete;
@@ -63,52 +78,72 @@ public:
     Engine& operator=(Engine&&) = delete;
     ~Engine();
 
-    /// Whether the engine has no window (and so no camera, rendering or snapshot).
+    /// @brief Whether the engine has no window (and so no camera, rendering or snapshot).
     [[nodiscard]] bool isHeadless() const noexcept;
 
     /// @name Model and scene
     /// @{
 
-    /// Loads a model, replacing the current one, and shows it from the front.
+    /// @brief Loads a model, replacing the current one, and shows it from the front.
     ///
     /// On failure, the scene and camera are untouched for NotFound, UnsupportedFormat and
     /// UnsupportedContent. For ReaderFailed the previous model and camera are restored.
-    /// After ModelCleared, the engine holds no model.
+    /// After ModelCleared, the engine holds no model. A headless engine has no camera, so
+    /// nothing is framed.
+    /// @param[in] path The model file. A relative path is resolved against the current
+    ///            directory, and ModelInfo::path is absolute.
     /// @return The loaded model, or the reason why it could not be loaded.
+    /// @throws Error if f3d fails in a way that is not a reader failure.
     [[nodiscard]] Result<ModelInfo> open(const std::filesystem::path& path);
 
-    /// The loaded model, if any.
+    /// @brief The loaded model, if any.
     [[nodiscard]] std::optional<ModelInfo> modelInfo() const;
 
-    /// Description of the current scene: model, options set through libsolid, camera, lights.
+    /// @brief Description of the current scene: model, options set through libsolid, camera,
+    ///        lights.
+    /// @see restore()
     [[nodiscard]] SceneModel sceneModel() const;
 
-    /// Replaces the whole state with @p model.
+    /// @brief Replaces the whole state with @p model.
     ///
-    /// The options, lights and camera are restored even if the model file cannot be loaded.
-    /// Options that can no longer be set are skipped with a warning on stderr.
+    /// The engine first goes back to the state of a new one: no model, no light and the
+    /// options set through libsolid reset to their defaults. The options, lights and camera
+    /// are restored even if the model file cannot be loaded. Options that can no longer be set
+    /// are skipped with a warning on stderr. A headless engine ignores the camera.
+    /// @param[in] model A scene, typically obtained from sceneModel().
     /// @return Success, or the error of loading the model file.
+    /// @throws Error if a light identifier is zero or duplicated, or if the camera pose is
+    ///         invalid.
+    /// @throws OptionError if a light of @p model has an invalid value.
     [[nodiscard]] Result<void> restore(const SceneModel& model);
     /// @}
 
     /// @name Rendering
     /// @{
 
-    /// Sets the framebuffer size in device pixels.
+    /// @brief Sets the framebuffer size in device pixels.
+    /// @param[in] widthPx Width, positive.
+    /// @param[in] heightPx Height, positive.
     /// @throws Error if the engine is headless or if a dimension is not positive.
     void resize(int widthPx, int heightPx);
 
-    /// Draws a frame into the bound framebuffer.
+    /// @brief Draws a frame into the bound framebuffer.
+    ///
+    /// The OpenGL context of an external engine must be current.
     /// @throws Error if the engine is headless or if rendering fails.
     void render();
 
-    /// Renders the scene to memory.
-    /// @param transparentBackground Leaves the background transparent instead of drawing it.
+    /// @brief Renders the scene to memory.
+    /// @param[in] transparentBackground Leaves the background transparent instead of drawing
+    ///            it.
     /// @return An RGBA image whose first row is the top of the picture.
     /// @throws Error if the engine is headless or if rendering fails.
     [[nodiscard]] Image snapshot(bool transparentBackground = false);
 
-    /// Renders the scene and writes it as a PNG file.
+    /// @brief Renders the scene and writes it as a PNG file.
+    /// @param[in] path Destination file, overwritten if it exists.
+    /// @param[in] transparentBackground Leaves the background transparent instead of drawing
+    ///            it.
     /// @throws Error if the engine is headless, or on rendering or write failure.
     void saveSnapshot(const std::filesystem::path& path, bool transparentBackground = false);
     /// @}
@@ -116,22 +151,28 @@ public:
     /// @name Camera and settings
     /// @{
 
-    /// The camera, which stays valid as long as the engine.
+    /// @brief The camera, which stays valid as long as the engine.
     /// @throws Error if the engine is headless.
     [[nodiscard]] CameraController& camera();
 
-    /// Rendering options and lights.
+    /// @brief Rendering options and lights, which stay valid as long as the engine.
     [[nodiscard]] RenderSettings& settings() noexcept;
     /// @copydoc settings()
     [[nodiscard]] const RenderSettings& settings() const noexcept;
     /// @}
 
 private:
+    /// Wraps an engine state made by one of the factories (the constructor is private so that
+    /// they are the only way to create an Engine).
+    /// @param[in] core The state, not null.
     explicit Engine(std::unique_ptr<internal::EngineCore> core) noexcept;
 
-    std::unique_ptr<internal::EngineCore> core_; ///< Defined in the private header engine_core.hpp.
-    RenderSettings settings_;
-    CameraController camera_;
+    /// @cond INTERNAL
+    /// Declared before its two views, which keep a reference to it (see internal/engine_core.hpp).
+    std::unique_ptr<internal::EngineCore> core_;
+    RenderSettings settings_; ///< View on core_.
+    CameraController camera_; ///< View on core_.
+    /// @endcond
 };
 
 } // namespace solid

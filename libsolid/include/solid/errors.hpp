@@ -16,25 +16,30 @@
 
 namespace solid {
 
-/// Base class of every exception thrown by libsolid.
+/// @brief Base class of every exception thrown by libsolid.
+///
+/// Reserved for programming and environment errors. Expected outcomes, such as a model that
+/// cannot be read, are returned as a Result instead.
 class SOLID_EXPORT Error : public std::runtime_error {
 public:
     using std::runtime_error::runtime_error;
 };
 
-/// No usable OpenGL context exists, or the rendering context could not be created.
+/// @brief No usable OpenGL context exists, or the rendering context could not be created.
 class SOLID_EXPORT ContextError : public Error {
 public:
     using Error::Error;
 };
 
-/// An option is unknown, or its value has the wrong type or lies outside its domain.
+/// @brief An option is unknown, or its value has the wrong type or lies outside its domain.
 class SOLID_EXPORT OptionError : public Error {
 public:
     using Error::Error;
 };
 
-/// Reason why a model could not be loaded.
+/// @brief Reason why a model could not be loaded.
+///
+/// The enumerator tells what state the scene is left in, which the caller can rely on.
 enum class LoadErrorKind : std::uint8_t {
     NotFound,           ///< The path is not a readable regular file. The scene is untouched.
     UnsupportedFormat,  ///< Unknown extension. The scene is untouched.
@@ -43,7 +48,9 @@ enum class LoadErrorKind : std::uint8_t {
     ModelCleared        ///< The reader failed and the previous model could not be reloaded.
 };
 
-/// Name of an enumerator, for logs and messages ("Unknown" for an out-of-range value).
+/// @brief Name of an enumerator, for logs and messages.
+/// @param[in] kind The enumerator.
+/// @return The enumerator name, or "Unknown" for an out-of-range value.
 [[nodiscard]] constexpr std::string_view toString(LoadErrorKind kind) noexcept {
     switch (kind) {
     case LoadErrorKind::NotFound:
@@ -60,16 +67,17 @@ enum class LoadErrorKind : std::uint8_t {
     return "Unknown";
 }
 
-/// A model loading failure, returned by value inside a Result.
+/// @brief A model loading failure, returned by value inside a Result.
 struct LoadError {
     LoadErrorKind kind = LoadErrorKind::ReaderFailed; ///< Failure category.
     std::string message;                              ///< Details for the user or the log.
 
-    /// Member-wise comparison.
+    /// @brief Member-wise comparison.
     bool operator==(const LoadError&) const = default;
 };
 
-/// Either a value of type @p T or a LoadError.
+/// @brief Either a value of type @p T or a LoadError.
+/// @tparam T Type of the value returned on success; `void` when there is none.
 template <typename T> using Result = std::expected<T, LoadError>;
 
 } // namespace solid
