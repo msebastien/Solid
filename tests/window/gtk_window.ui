@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Layout of the GTK4 window test: a GLArea with a native overlay widget on top of it.
+     The GLArea is built a second time, from
+     "spare_view", when the test recreates the view. -->
+<interface>
+  <requires lib="gtk" version="4.0"/>
+  <object class="GtkWindow" id="window">
+    <property name="title">Solid window test (GTK4)</property>
+    <property name="default-width">400</property>
+    <property name="default-height">300</property>
+    <child>
+      <object class="GtkOverlay" id="overlay">
+        <property name="child">
+          <object class="SolidGLArea" id="gl_area">
+            <property name="hexpand">True</property>
+            <property name="vexpand">True</property>
+            <property name="has-depth-buffer">True</property>
+            <property name="allowed-apis">gl</property>
+          </object>
+        </property>
+        <child type="overlay">
+          <object class="GtkBox" id="marker">
+            <property name="halign">start</property>
+            <property name="valign">start</property>
+            <property name="margin-start">10</property>
+            <property name="margin-top">10</property>
+            <property name="width-request">64</property>
+            <property name="height-request">40</property>
+            <style>
+              <class name="solid-marker"/>
+            </style>
+          </object>
+        </child>
+      </object>
+    </child>
+  </object>
+  <object class="SolidGLArea" id="spare_view">
+    <property name="hexpand">True</property>
+    <property name="vexpand">True</property>
+    <property name="has-depth-buffer">True</property>
+    <property name="allowed-apis">gl</property>
+  </object>
+</interface>
