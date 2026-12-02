@@ -1,4 +1,8 @@
-"""File dialog filters of the Qt frontend, free of Qt.
+"""Files of the Qt frontend, free of Qt: the command line, and the filters of the file dialog.
+
+The command line is read as GLib reads it (``g_file_new_for_commandline_arg``), which is what the
+GTK frontend gets: a relative path is relative to the working directory and is not resolved
+through symbolic links, and ``file:`` URIs are accepted.
 
 The file dialog of a desktop portal matches globs with case, so ``*.glb`` would hide
 ``MODEL.GLB``. Every letter of an extension is written as a character class (``[gG][lL][bB]``),
@@ -7,9 +11,93 @@ which every dialog (portal, KDE, Qt's own) understands.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
+import os
+import re
+from collections.abc import Callable, Iterable, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from urllib.parse import unquote_to_bytes
 
-__all__ = ["case_insensitive_glob", "hdri_name_filters", "name_filters"]
+__all__ = [
+    "CommandLineFiles",
+    "case_insensitive_glob",
+    "command_line_files",
+    "command_line_path",
+    "hdri_name_filters",
+    "name_filters",
+]
+
+LOCAL_HOSTS = ("", "localhost")
+"""Hosts of a ``file:`` URI that name this computer."""
+
+_SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*:")
+"""What GLib takes for the start of a URI (an absolute path is tested before)."""
+
+
+@dataclass(frozen=True)
+class CommandLineFiles:
+    """The files that the command line asks to open.
+
+    Attributes:
+        paths: Absolute paths of the models on this computer (the first one is shown). Empty if
+            the first argument is not on this computer.
+        not_local: The first argument is a URI of another computer (or of a scheme that is no
+            file on this one): nothing is opened and the user is told so, as the GTK frontend
+            does.
+    """
+
+    paths: tuple[Path, ...] = ()
+    not_local: bool = False
+
+
+def command_line_path(argument: str, cwd: str | None = None) -> Path | None:
+    """Return the local path that a command line argument names.
+
+    Args:
+        argument: A path (absolute, or relative to ``cwd``) or a ``file:`` URI. A path is made
+            absolute and normalised (``.``, ``..``, ``//``) without looking at the file system,
+            so a symbolic link is kept, as ``os.path.abspath`` does.
+        cwd: The working directory; the current one by default.
+
+    Returns:
+        The absolute path, or ``None`` if the argument does not name a file of this computer: a
+        URI whose host is another computer, a scheme other than ``file``, or an invalid URI.
+    """
+    if os.path.isabs(argument) or not _SCHEME.match(argument):
+        return Path(
+            os.path.normpath(os.path.join(cwd if cwd is not None else os.getcwd(), argument))
+        )
+    return _file_uri_path(argument)
+
+
+def _file_uri_path(uri: str) -> Path | None:
+    if uri[:5].lower() != "file:":
+        return None
+    rest = uri[5:]
+    host = ""
+    if rest.startswith("//"):
+        host, slash, tail = rest[2:].partition("/")
+        rest = slash + tail
+    if host.lower() not in LOCAL_HOSTS or not rest.startswith("/"):
+        return None
+    data = unquote_to_bytes(rest)
+    if b"\0" in data:
+        return None
+    return Path(os.path.normpath(os.fsdecode(data)))
+
+
+def command_line_files(arguments: Sequence[str], cwd: str | None = None) -> CommandLineFiles:
+    """Return what the command line asks to open.
+
+    Args:
+        arguments: The ``FILE`` arguments, in order. Only the first one is shown, as in the GTK
+            frontend; the others are carried along.
+        cwd: The working directory; the current one by default.
+    """
+    converted = [command_line_path(argument, cwd) for argument in arguments]
+    if converted and converted[0] is None:
+        return CommandLineFiles(not_local=True)
+    return CommandLineFiles(tuple(path for path in converted if path is not None))
 
 
 def case_insensitive_glob(extension: str) -> str:

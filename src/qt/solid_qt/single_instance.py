@@ -2,8 +2,11 @@
 
 The running instance listens on a local socket (``QLocalServer``, owner only). A second launch
 connects to it, sends one line (``instance_message.encode``) and waits for the acknowledgement;
-if it got one, it is done and exits with status 0. Without a server, the new process becomes the
-server. A socket file left by a crashed instance (nobody answers on it) is removed.
+if it got one, it confirms (``instance_message.COMMIT``), is done and exits with status 0. The
+running instance acts on a request only after the confirmation, so a launch that gave up waiting
+(the instance was busy starting, and answers late) never has its files opened twice. Without a
+server, the new process becomes the server. A socket file left by a crashed instance (nobody
+answers on it) is removed.
 
 Everything read from the socket is untrusted: the message size is capped, a connection that is
 slow or sends garbage is dropped after a short time, and nothing is done for an invalid message.
@@ -62,7 +65,8 @@ class Delivery(enum.Enum):
 
 
 class _Peer(QObject):
-    """One connection to the server: reads one message, answers it, closes."""
+    """One connection to the server: reads one message, acknowledges it, waits for the sender's
+    confirmation, then reports it and closes. Anything else drops the connection."""
 
     received = Signal(object)
 
@@ -70,9 +74,11 @@ class _Peer(QObject):
         super().__init__(socket)  # dies with the socket, which the server owns
         self._socket = socket
         self._buffer = bytearray()
+        self._request: message.Request | None = None  # set once acknowledged
         self._done = False
         socket.readyRead.connect(self._on_ready_read)
         socket.disconnected.connect(socket.deleteLater)
+        socket.disconnected.connect(self._on_disconnected)
         socket.errorOccurred.connect(lambda _error: self._drop())
         timer = QTimer(self)
         timer.setSingleShot(True)
@@ -82,29 +88,50 @@ class _Peer(QObject):
             self._on_ready_read()
 
     def _drop(self) -> None:
-        """Close the connection without an answer (garbage, too big, too slow)."""
+        """Close the connection without acting on it (garbage, too big, too slow, abandoned)."""
         if not self._done:
             self._done = True
             self._socket.abort()
+
+    def _on_disconnected(self) -> None:
+        """The sender left. Before its confirmation that means it gave up: the request is void.
+
+        Also runs while the socket is being destroyed: it must not touch it.
+        """
+        self._done = True
 
     def _on_ready_read(self) -> None:
         if self._done:
             return
         self._buffer += bytes(self._socket.readAll().data())
+        if self._request is None:
+            self._read_request()
+        if self._request is not None and not self._done:
+            self._read_commit()
+
+    def _read_request(self) -> None:
         newline = self._buffer.find(b"\n")
         if newline < 0:
             if len(self._buffer) > message.MAX_MESSAGE_BYTES:
                 self._drop()
             return
         line = bytes(self._buffer[:newline])
-        self._done = True
+        del self._buffer[: newline + 1]
         request = message.decode(line)
         if request is None:
-            self._socket.abort()
+            self._drop()
             return
+        self._request = request
         self._socket.write(message.ACK)
-        self._socket.disconnectFromServer()
-        self.received.emit(request)
+
+    def _read_commit(self) -> None:
+        data = bytes(self._buffer)
+        if not message.COMMIT.startswith(data):
+            self._drop()  # not the confirmation
+        elif data == message.COMMIT:
+            self._done = True
+            self._socket.disconnectFromServer()
+            self.received.emit(self._request)
 
 
 class SingleInstance(QObject):
@@ -144,14 +171,16 @@ class SingleInstance(QObject):
 
         Returns:
             Whether an instance took it, nobody listens, or somebody listens but did not answer
-            (busy, or it refused the message).
+            (busy, or it refused the message). In the last case nothing is opened for this
+            request: the instance acts only on a request that it acknowledged and that was
+            confirmed in time, so the caller may carry on with its files.
         """
         socket = QLocalSocket()
         try:
             socket.connectToServer(self._name)
             if not socket.waitForConnected(CONNECT_TIMEOUT_MS):
                 return Delivery.NO_SERVER
-            socket.write(message.encode(request.files, request.activation_token))
+            socket.write(message.encode(request.files, request.activation_token, request.not_local))
             if not socket.waitForBytesWritten(CONNECT_TIMEOUT_MS):
                 return Delivery.NO_ANSWER
             answer = bytearray()
@@ -159,9 +188,14 @@ class SingleInstance(QObject):
                 if not socket.waitForReadyRead(ACK_TIMEOUT_MS):
                     return Delivery.NO_ANSWER
                 answer += bytes(socket.readAll().data())
-            if bytes(answer).startswith(message.ACK):
-                return Delivery.DELIVERED
-            return Delivery.NO_ANSWER
+            if not bytes(answer).startswith(message.ACK):
+                return Delivery.NO_ANSWER
+            # Without the confirmation the instance drops the request: it is what keeps a late
+            # acknowledgement of a launch that gave up from opening the files a second time.
+            socket.write(message.COMMIT)
+            if not socket.waitForBytesWritten(CONNECT_TIMEOUT_MS):
+                return Delivery.NO_ANSWER
+            return Delivery.DELIVERED
         finally:
             socket.abort()
 
@@ -217,10 +251,19 @@ class SingleInstance(QObject):
         while server is not None and server.hasPendingConnections():
             socket = cast(QLocalSocket, server.nextPendingConnection())
             peer = _Peer(socket)
-            peer.received.connect(self.requested)
+            peer.received.connect(self._on_received)
+
+    def _on_received(self, request: message.Request) -> None:
+        if self._server is not None:  # not after close(): the application is quitting
+            self.requested.emit(request)
 
     def close(self) -> None:
-        """Stop serving and remove the socket file (also on a normal quit)."""
+        """Stop serving and remove the socket file; requests that arrive later are not reported.
+
+        Called as soon as the application starts to quit (a launch after that becomes the new
+        running instance instead of handing its files to a process that is going away), and
+        again at the end; it can be called any number of times.
+        """
         server, self._server = self._server, None
         if server is not None:
             server.close()

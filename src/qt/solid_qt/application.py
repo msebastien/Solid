@@ -36,11 +36,14 @@ class LaunchOptions:
 
     Attributes:
         files: Models to open (the first one is shown).
+        not_local: The first file given is not on this computer: nothing is opened, the first
+            window says so.
         instance: The server that the next launches talk to (``None`` with
             ``--no-single-instance``, or when it could not be started).
     """
 
     files: tuple[Path, ...] = ()
+    not_local: bool = False
     instance: SingleInstance | None = None
 
 
@@ -86,9 +89,9 @@ class SolidApplication(QObject):
         self._backend: Backend | None = None
         self._engine: QQmlApplicationEngine | None = None
         self._quitting = False
+        self._quit_requested = False
         self._status = 0
         self._interrupted = False
-        self._previous_sigint: object = None
         self._sigint_timer: QTimer | None = None
 
     @property
@@ -109,22 +112,32 @@ class SolidApplication(QObject):
         Returns:
             The exit status.
         """
-        libsolid.Runtime.initialize()
-        self._file_filter = build_file_filter(
-            libsolid.Runtime.supported_formats(),
-            lambda extension: libsolid.Runtime.is_navigable_file_name(f"model.{extension}"),
-        )
-        self._state.load()
         try:
+            libsolid.Runtime.initialize()
+            self._file_filter = build_file_filter(
+                libsolid.Runtime.supported_formats(),
+                lambda extension: libsolid.Runtime.is_navigable_file_name(f"model.{extension}"),
+            )
+            self._state.load()
             if not self._start_engine():
                 return 1
             status = int(self._app.exec())
         finally:
-            if self._options.instance is not None:
-                self._options.instance.close()  # also removes the socket file
-        self._restore_sigint_handler()
+            # Whatever happened, the socket file must not outlive the process.
+            self._close_instance()
+            self._stop_sigint_polling()
         self._state.flush()
         return self._status or status
+
+    def _close_instance(self) -> None:
+        """Stop serving the next launches and remove the socket file (any number of times).
+
+        Done as soon as the application starts to quit: a launch after that finds nobody and
+        becomes the running instance, instead of handing its files to a process that is going
+        away and would drop them.
+        """
+        if self._options.instance is not None:
+            self._options.instance.close()
 
     def _start_engine(self) -> bool:
         """Create the engine and load ``Main.qml``. The graphics API is chosen first."""
@@ -140,8 +153,10 @@ class SolidApplication(QObject):
             self._on_windows_closed,
             self._on_fatal,
             str(first) if first else "",
+            self._options.not_local,
         )
         register(backend)
+        backend.quitRequested.connect(self._close_instance)  # Ctrl+Q, Ctrl+C, a fatal error
         self._backend = backend
         engine = QQmlApplicationEngine()
         self._engine = engine
@@ -190,6 +205,7 @@ class SolidApplication(QObject):
         if self._status:
             return
         self._status = 1
+        self._close_instance()  # the dialog below runs its own event loop
         text = f"{_('OpenGL 3.2 Is Required')}\n\n{message}"
         print(f"solid: {text}", file=sys.stderr)
         QMessageBox.critical(None, "Solid", text)
@@ -197,7 +213,8 @@ class SolidApplication(QObject):
 
     def request_quit(self) -> None:
         """Close every window and quit, as the Quit action does."""
-        if self._backend is not None and not self._quitting:
+        if self._backend is not None and not self._quitting and not self._quit_requested:
+            self._quit_requested = True
             self._backend.requestQuit()
 
     def _install_sigint_handler(self) -> None:
@@ -206,7 +223,7 @@ class SolidApplication(QObject):
         Python runs a signal handler only when the interpreter executes bytecode, which does not
         happen while the Qt event loop sits in C++: a timer gives it the chance.
         """
-        self._previous_sigint = signal.signal(signal.SIGINT, self._on_sigint)
+        signal.signal(signal.SIGINT, self._on_sigint)
         timer = QTimer(self)
         timer.setInterval(SIGINT_POLL_MS)
         timer.timeout.connect(self._poll_sigint)
@@ -214,21 +231,23 @@ class SolidApplication(QObject):
         self._sigint_timer = timer
 
     def _on_sigint(self, signum: int, frame: object) -> None:
+        # Only a flag: a handler that raised (``KeyboardInterrupt`` of a second Ctrl+C) would do it
+        # inside whatever slot runs, and could leave the application alive without a window. The
+        # quit that the first one started is not started again.
         self._interrupted = True
-        # A second Ctrl+C while the first is still being served is not swallowed.
-        signal.signal(signal.SIGINT, signal.default_int_handler)
 
     def _poll_sigint(self) -> None:
         if self._interrupted:
             self._interrupted = False
             self.request_quit()
 
-    def _restore_sigint_handler(self) -> None:
+    def _stop_sigint_polling(self) -> None:
+        """Stop looking at the flag. The handler stays: the process ends within moments, and a
+        Ctrl+C then (the state is written, Qt is torn down) must not raise ``KeyboardInterrupt``
+        in the middle of it."""
         if self._sigint_timer is not None:
             self._sigint_timer.stop()
             self._sigint_timer = None
-        if self._previous_sigint is not None:
-            signal.signal(signal.SIGINT, self._previous_sigint)  # type: ignore[arg-type]
 
     # -- life cycle -------------------------------------------------------------------------
 
@@ -237,6 +256,7 @@ class SolidApplication(QObject):
         if self._quitting:
             return
         self._quitting = True
+        self._close_instance()
         engine = self._engine
         if engine is None:
             self._app.quit()

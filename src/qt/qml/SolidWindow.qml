@@ -19,6 +19,8 @@ Kirigami.ApplicationWindow {
     id: window
 
     property string initialPath: ""
+    // The command line gave a file that is not on this computer: say so once the window is up.
+    property bool initialNotLocal: false
     // Counts the polls of Main.qml while this window waits to be destroyed.
     property int closingTicks: 0
     readonly property var view: viewArea.view
@@ -109,10 +111,14 @@ Kirigami.ApplicationWindow {
         pushed = true;
     }
 
+    function showNotLocal() {
+        window.showToast(Tr.i18n("Only files on this computer can be opened."));
+    }
+
     function openUrl(url) {
         const path = Backend.localPath(url);
         if (path === "") {
-            window.showToast(Tr.i18n("Only files on this computer can be opened."));
+            window.showNotLocal();
         } else {
             window.openPath(path);
         }
@@ -597,6 +603,9 @@ Kirigami.ApplicationWindow {
         const startupError = Backend.takeStartupError();
         if (startupError !== "") {
             window.showToast(startupError);
+        }
+        if (window.initialNotLocal) {
+            window.showNotLocal();
         }
         if (window.initialPath !== "") {
             window.openPath(window.initialPath);

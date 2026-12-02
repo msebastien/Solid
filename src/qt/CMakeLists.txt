@@ -24,7 +24,7 @@ include(SolidTranslations)
 # binding, then the system one. libsolid's extension is a stable-ABI module and loads in any
 # Python >= 3.12.
 set(SOLID_QT_PYTHON "" CACHE FILEPATH
-    "Python interpreter with PySide6 (Qt Quick, Widgets), numpy and pydantic")
+    "Python interpreter with PySide6 (Qt Quick, Widgets, Network), numpy and pydantic")
 set(_qt_qml_modules
     org/kde/kirigami
     org/kde/kirigamiaddons/formcard
@@ -35,7 +35,7 @@ set(_qt_probe [=[
 import os, sys
 from pathlib import Path
 import numpy, pydantic
-from PySide6 import QtCore, QtGui, QtOpenGL, QtQml, QtQuick, QtQuickControls2, QtWidgets
+from PySide6 import QtCore, QtGui, QtNetwork, QtOpenGL, QtQml, QtQuick, QtQuickControls2, QtWidgets
 from PySide6.QtCore import QLibraryInfo
 bases = [Path(QLibraryInfo.path(QLibraryInfo.LibraryPath.QmlImportsPath))]
 bases += [Path(p) for p in os.environ.get("QML_IMPORT_PATH", "").split(os.pathsep) if p]
@@ -67,8 +67,8 @@ endforeach()
 if(NOT _qt_python)
     string(REPLACE ";" "\n  " _qt_problems_text "${_qt_problems}")
     message(FATAL_ERROR
-        "No Python interpreter provides what the Qt frontend needs: PySide6 (Core, Gui, Qml, "
-        "Quick, QuickControls2, Widgets, OpenGL), numpy, pydantic, and the QML modules "
+        "No Python interpreter provides what the Qt frontend needs: PySide6 (Core, Gui, Network, "
+        "Qml, Quick, QuickControls2, Widgets, OpenGL), numpy, pydantic, and the QML modules "
         "${_qt_qml_modules} (Kirigami, Kirigami Addons, KI18n, KCoreAddons).\n"
         "Tried:\n  ${_qt_problems_text}\n"
         "Install the missing packages or pass -DSOLID_QT_PYTHON=<interpreter>.")
