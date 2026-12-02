@@ -22,7 +22,9 @@ from solid_common import AppState, FileFilter, build_file_filter
 from solid_common.i18n import dgettext as _
 
 from . import _config
+from . import instance_message
 from .backend import Backend, register
+from .single_instance import SingleInstance
 
 SIGINT_POLL_MS = 200
 """How often the event loop gives Python the chance to run the SIGINT handler."""
@@ -34,9 +36,12 @@ class LaunchOptions:
 
     Attributes:
         files: Models to open (the first one is shown).
+        instance: The server that the next launches talk to (``None`` with
+            ``--no-single-instance``, or when it could not be started).
     """
 
     files: tuple[Path, ...] = ()
+    instance: SingleInstance | None = None
 
 
 class QtScheduler(QObject):
@@ -110,9 +115,13 @@ class SolidApplication(QObject):
             lambda extension: libsolid.Runtime.is_navigable_file_name(f"model.{extension}"),
         )
         self._state.load()
-        if not self._start_engine():
-            return 1
-        status = int(self._app.exec())
+        try:
+            if not self._start_engine():
+                return 1
+            status = int(self._app.exec())
+        finally:
+            if self._options.instance is not None:
+                self._options.instance.close()  # also removes the socket file
         self._restore_sigint_handler()
         self._state.flush()
         return self._status or status
@@ -149,7 +158,15 @@ class SolidApplication(QObject):
             print("solid: cannot load the interface.", file=sys.stderr)
             return False
         self._install_sigint_handler()
+        if self._options.instance is not None:
+            # Requests wait in the socket until the event loop runs, that is, until now.
+            self._options.instance.requested.connect(self._on_remote_request)
         return True
+
+    def _on_remote_request(self, request: instance_message.Request) -> None:
+        """A second launch handed its files over: show them in the active window."""
+        if self._backend is not None and not self._quitting:
+            self._backend.handle_remote(request)
 
     def _on_warnings(self, warnings: list[object]) -> None:
         for warning in warnings:

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable
 
-__all__ = ["case_insensitive_glob", "name_filters"]
+__all__ = ["case_insensitive_glob", "hdri_name_filters", "name_filters"]
 
 
 def case_insensitive_glob(extension: str) -> str:
@@ -44,3 +44,19 @@ def name_filters(
     globs = " ".join(case_insensitive_glob(extension) for extension in extensions) or "*"
     models = f"{translate('3D Models')} ({globs})"
     return [models, f"{translate('All Files')} (*)"]
+
+
+def hdri_name_filters(
+    suffixes: Iterable[str], translate: Callable[[str], str] = lambda text: text
+) -> list[str]:
+    """Return the name filters of the dialog that picks an HDRI image (images only, as GTK).
+
+    Args:
+        suffixes: Extensions of the images, without the dot.
+        translate: The gettext function; it is applied to the fixed text only.
+
+    Returns:
+        One filter, ``"HDRI Images (*.[hH][dD][rR] ...)"``.
+    """
+    globs = " ".join(case_insensitive_glob(suffix) for suffix in suffixes)
+    return [f"{translate('HDRI Images')} ({globs})"]

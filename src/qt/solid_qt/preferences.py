@@ -8,6 +8,7 @@ in an invalid state. The behaviour is the one of ``solid_gtk/preferences.py``.
 from __future__ import annotations
 
 import math
+from dataclasses import dataclass
 from pathlib import Path
 
 import libsolid
@@ -33,6 +34,8 @@ ANTIALIASING = (
 HDRI_SUFFIXES = ("hdr", "exr", "png", "jpg", "jpeg")
 LIGHT_INTENSITY_MAX = 5.0
 """Upper end of the slider. A stored value above it is kept until the user moves the slider."""
+LIGHT_INTENSITY_DIGITS = 1
+"""The slider moves by 0.1: a value it reports is rounded to this many decimals."""
 
 _COLOR_STEPS = 65535.0
 """``QColor`` keeps 16 bits per channel."""
@@ -48,6 +51,14 @@ def _replace(settings: ViewerSettings, **changes: object) -> ViewerSettings:
         return ViewerSettings.model_validate(values)
     except ValueError:
         return settings
+
+
+def index_of[T](items: tuple[T, ...], value: T) -> int:
+    """Return the row of ``value`` in ``items``, or -1 (a combo box then shows no selection)."""
+    try:
+        return items.index(value)
+    except ValueError:
+        return -1
 
 
 def up_axis_index(up: tuple[float, float, float]) -> int:
@@ -111,8 +122,8 @@ def with_up_axis(settings: ViewerSettings, index: int) -> ViewerSettings:
 
 
 def with_light_intensity(settings: ViewerSettings, value: float) -> ViewerSettings:
-    """Set the light intensity (not negative, finite)."""
-    return _replace(settings, light_intensity=value)
+    """Set the light intensity (not negative, finite), rounded to the step of the slider."""
+    return _replace(settings, light_intensity=round(value, LIGHT_INTENSITY_DIGITS))
 
 
 def with_hdri(settings: ViewerSettings, path: Path | None) -> ViewerSettings:
@@ -144,3 +155,50 @@ def with_edges(settings: ViewerSettings, shown: bool) -> ViewerSettings:
 def defaults_keeping_view(settings: ViewerSettings) -> ViewerSettings:
     """Return the default preferences, keeping the grid and the edges of the View menu."""
     return ViewerSettings(grid=settings.grid, edges=settings.edges)
+
+
+@dataclass(frozen=True)
+class Controls:
+    """What the controls of the preferences page show for some settings.
+
+    Attributes:
+        background: The background color (the controls round it to 16 bits per channel).
+        skybox: Row of the skybox combo box (-1: none).
+        antialiasing: Row of the anti-aliasing combo box (-1: none).
+        up_axis: Row of the up axis combo box (-1 for a vector that is on none of the six axes).
+        hdri_ambient: Whether the HDRI lights the model.
+        tone_mapping: Whether tone mapping is on.
+        ambient_occlusion: Whether ambient occlusion is on.
+        light_intensity: The stored intensity, possibly above ``LIGHT_INTENSITY_MAX``: the slider
+            shows its own maximum then, and the stored value stays until the slider is moved.
+        hdri_name: File name of the HDRI image, or an empty string.
+        hdri_path: Full path of the HDRI image, or an empty string.
+    """
+
+    background: Color
+    skybox: int
+    antialiasing: int
+    up_axis: int
+    hdri_ambient: bool
+    tone_mapping: bool
+    ambient_occlusion: bool
+    light_intensity: float
+    hdri_name: str
+    hdri_path: str
+
+
+def controls_for(settings: ViewerSettings) -> Controls:
+    """Return what the preferences page shows for ``settings``."""
+    hdri = settings.hdri_file
+    return Controls(
+        background=settings.background_color,
+        skybox=index_of(SKYBOXES, settings.skybox),
+        antialiasing=index_of(ANTIALIASING, settings.antialiasing),
+        up_axis=up_axis_index(settings.up_direction),
+        hdri_ambient=settings.hdri_ambient,
+        tone_mapping=settings.tone_mapping,
+        ambient_occlusion=settings.ambient_occlusion,
+        light_intensity=settings.light_intensity,
+        hdri_name="" if hdri is None else hdri.name,
+        hdri_path="" if hdri is None else str(hdri),
+    )

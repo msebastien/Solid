@@ -38,12 +38,21 @@ QtObject {
         return window;
     }
 
-    // An existing window shows the model, as an image viewer does. There is always one unless
-    // the application is quitting.
+    // Brings a window to the front, also when it was minimized.
+    function raise(target) {
+        if (target.visibility === Window.Minimized) {
+            target.showNormal();
+        }
+        target.raise();
+        target.requestActivate();
+    }
+
+    // An existing window shows the model, as an image viewer does (no path: it is only brought
+    // to the front). There is always one unless the application is quitting.
     function openInActive(path) {
         const target = root.lastActive;
         if (target !== null && target.visible) {
-            target.requestActivate();
+            root.raise(target);
             if (path !== "") {
                 target.openPath(path);
             }
@@ -90,6 +99,9 @@ QtObject {
         target: Backend
         function onOpenRequested(path) {
             root.openInActive(path);
+        }
+        function onActivateRequested() {
+            root.openInActive("");
         }
         function onNewWindowRequested() {
             if (!root.shuttingDown) {
