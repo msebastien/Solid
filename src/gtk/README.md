@@ -4,21 +4,104 @@ The GNOME frontend of Solid. It is written in Python (PyGObject) on top of the `
 binding. Layouts are defined in `.ui` files, never in Python source. The GTK frontend and the Qt
 frontend must offer the same features.
 
-## Integration
+## Building and running
 
-The frontend embeds libsolid in a `Gtk.GLArea` subclass, which is the reference pattern of the
-window test (`tests/window/gtk_window.py` and `gtk_window.ui`):
+The frontend is Python only: building it stages the packages, compiles the GResource bundle and
+generates the launcher and the desktop files in the build tree. There are no install rules yet.
 
-- Request a desktop OpenGL 3.2 context, with a depth buffer. Do not allow GLES.
-- Attach graphics in `realize` (after `make_current()`), render in `render`, and release them in
-  `unrealize` (after `make_current()`, because GTK destroys the context right after that handler).
-- The `resize` signal gives device pixels: pass them to `Viewer.request_resize()`.
-- Schedule the event drain with `GLib.idle_add` from the notifier, which can run on any thread.
-- On shutdown, clear the notifier and drop the viewer.
+```sh
+uv sync --no-install-project
+cmake --preset debug -DSOLID_BUILD_PYTHON=ON -DSOLID_FRONTEND=gtk \
+      -DPython_EXECUTABLE="$PWD/.venv/bin/python"
+cmake --build build -j
+build/bin/solid [MODEL]
+```
 
-The full recipe, with code, is in [libsolid/README.md](../../libsolid/README.md#gtk-recipe).
-The verified facts behind it (EGL on Wayland and X11, locale handling, headless limits, teardown)
-are in [Integration notes](../../libsolid/README.md#integration-notes).
+| Requirement | Notes |
+| --- | --- |
+| GTK >= 4.14, libadwaita >= 1.8 | `AdwShortcutsDialog` needs 1.8. Only the introspection data (`gir`) is needed, not the `-dev` packages. |
+| PyGObject, numpy, pydantic | For the interpreter that runs the app. The project `.venv` has no PyGObject (a system package), so CMake uses the first interpreter that has it: `-DSOLID_GTK_PYTHON`, then `Python_EXECUTABLE`, then `/usr/bin/python3`. |
+| `SOLID_APP_ID` | Reverse-DNS ID, `io.github.msebastien.Solid` by default. It names the resource prefix, the icon, the desktop file and the D-Bus service. |
 
-Run the GTK window test with `ctest --test-dir build -L window` on a graphical session. The
-`window.gtk.*` cells must run, not skip. See [Running the tests](../../libsolid/README.md#running-the-tests).
+The launcher `build/bin/solid` sets `GLIBC_TUNABLES=glibc.rtld.optional_static_tls=4096` before the
+interpreter starts (see [libsolid/README.md](../../libsolid/README.md#python-import-and-glibc_tunables))
+and the `PYTHONPATH` of the build tree. Do not run `python -m solid_gtk` by hand without them.
+
+## Features
+
+- Open a model: file dialog (Ctrl+O), command line, drag and drop. "Open With" is handled
+  (`HANDLES_OPEN`) but needs the desktop file to be installed, which has no rule yet. The file filter
+  lists the navigable formats of libsolid (raster images are left out).
+- Previous and next model of the same folder (arrow buttons over the view, Left/Right, Page
+  Up/Down), with the position `3 / 12` in the header bar.
+- Mouse: left drag orbits, middle drag or Shift+left pans, right drag or Ctrl+left dollies, wheel
+  zooms, double click resets the view. Touch: one finger orbits, pinch zooms, twist turns around
+  the vertical axis.
+- View menu: standard views, orthographic projection, reset view, grid, edges, fullscreen.
+- Model information popover (path, points, cells, objects, files).
+- Preferences, applied at once and kept in `$XDG_CONFIG_HOME/solid/settings.json` as
+  `libsolid.ViewerSettings`: background color, HDRI file, HDRI background (hidden, visible,
+  blurred), HDRI lighting, light intensity, tone mapping, anti-aliasing, ambient occlusion, up axis.
+  **Grid and edges are preferences too**: they live in `ViewerSettings`, so the View menu changes
+  them for every window, and they are saved. "Edges off" lets the model decide (it does not force
+  edges off).
+- Window size, maximized state and the last folder are kept in `$XDG_STATE_HOME/solid/state.json`.
+- A damaged or invalid preferences file gives the defaults and a toast. It is replaced at the next
+  change.
+- Keyboard shortcuts dialog (Ctrl+?), About dialog with the libsolid, f3d and VTK versions.
+
+A load blocks the interface for one frame (known limitation, see TODO.md): the GL area renders on
+the GUI thread.
+
+## Layout of the code
+
+| Path | Role |
+| --- | --- |
+| `solid_gtk/__main__.py`, `bootstrap.py` | Entry point. `bootstrap.prepare()` binds the translations and registers the GResource **before** any template module is imported. |
+| `solid_gtk/application.py` | `Adw.Application`: shared preferences, windows, app actions, saving (debounced). |
+| `solid_gtk/window.py` | `SolidWindow`: owns one `Viewer`, actions, event routing, drag and drop. |
+| `solid_gtk/view.py` | `SolidGLArea`: the GL lifecycle and the input controllers. |
+| `solid_gtk/gestures.py` | Input arithmetic (device pixels, scroll steps, pinch and twist increments). No GTK, unit-tested. |
+| `solid_gtk/preferences.py` | `SolidPreferencesDialog`. |
+| `data/ui/*.ui` | Every layout: window, preferences, shortcuts. |
+| `data/` | Icons, desktop and metainfo templates, launcher template, GResource manifest. |
+| `../common/solid_common/` | Toolkit-free code shared with the Qt frontend: preferences files, file filters, load error messages. |
+
+Lifecycle rules (they come from the GL recipe in
+[libsolid/README.md](../../libsolid/README.md#gtk-recipe)): graphics are attached in `realize`,
+drawn in `render` and released in `unrealize` with the context current; the notifier only schedules
+the event drain with `GLib.idle_add`. Two more rules learned here:
+
+- A hidden `GtkStack` page is never realized, so the window switches to the view page **before** it
+  requests a model.
+- The window closes its viewer with `connect_after("unrealize")`, after the GL area released its
+  graphics. `app.quit` destroys the windows first, otherwise `Gio.Application.quit()` would leave
+  every engine to be leaked.
+
+## Translations
+
+`translations/po/POTFILES.in` lists the files with translatable strings. `cmake --build build
+--target solid-pot` updates `translations/po/solid.pot`. A language is added with its
+`translations/po/<lang>.po` and one line in `translations/po/LINGUAS`; the build then compiles it
+into `build/share/locale`. No language is shipped yet. Strings of `.ui` files use the `solid`
+domain, which `i18n.py` binds in the C library as well as in Python.
+
+## Tests
+
+- `ctest --test-dir build -L gtk`: the desktop file, the metainfo, the resource bundle and the
+  translation file list.
+- `ctest --test-dir build -R python.test_gestures` and `python.test_solid_common`: input arithmetic
+  and preferences files, no display needed.
+- `ctest --test-dir build -R window.gtk`: `gtk_window` (the GL recipe) and `gtk_app` (the real
+  application, driven through its actions) on Wayland, X11 and X11 at scale 2. They need a graphical
+  session, and a skip is not a pass. The app test keeps its preferences in a temporary directory.
+  See [Running the tests](../../libsolid/README.md#running-the-tests).
+
+`gtk4-builder-tool` cannot validate the `.ui` files because it does not know the libadwaita types:
+the window test builds every template for real.
+
+## Known limitations
+
+- No install rules: the desktop file points at the launcher of the build tree.
+- The twist direction and the touch gestures are not verified on real touch hardware.
+- The desktop file and the metainfo are not translated yet (no language is shipped).
