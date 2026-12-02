@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Solid 0.1.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-02 16:52+0100\n"
+"POT-Creation-Date: 2026-12-02 22:15+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -17,76 +17,305 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
-#: src/gtk/solid_gtk/application.py:152
-#, python-brace-format
-msgid "Preferences could not be saved: {error}"
+#: src/common/data/app.metainfo.xml.in:4 src/gtk/data/app.desktop.in:3
+msgid "Solid"
 msgstr ""
 
-#: src/gtk/solid_gtk/application.py:264
-msgid "A native 3D model viewer"
+#: src/common/data/app.metainfo.xml.in:5 src/gtk/data/app.desktop.in:5
+msgid "View 3D models"
 msgstr ""
 
-#: src/gtk/solid_gtk/preferences.py:125 src/gtk/data/ui/preferences.ui:57
-#: src/gtk/data/ui/preferences.ui:124
-msgid "None"
+#: src/common/data/app.metainfo.xml.in:12
+msgid ""
+"Solid is a native 3D model viewer. Open a model, turn around it with the "
+"mouse or with touch, and browse the other models of the same folder like the "
+"pictures of an image viewer."
 msgstr ""
 
-#: src/gtk/solid_gtk/preferences.py:198
-msgid "Choose an HDRI Image"
+#: src/common/data/app.metainfo.xml.in:16
+msgid ""
+"Lighting, an HDRI environment and the rendering quality are set in the "
+"preferences."
 msgstr ""
 
-#: src/gtk/solid_gtk/preferences.py:200
-msgid "HDRI Images"
-msgstr ""
-
-#: src/gtk/solid_gtk/window.py:199 src/gtk/solid_gtk/window.py:274
-msgid "Loading…"
-msgstr ""
-
-#: src/gtk/solid_gtk/window.py:205
-msgid "Open 3D Model"
-msgstr ""
-
-#: src/gtk/solid_gtk/window.py:209
-msgid "3D Models"
-msgstr ""
-
-#: src/gtk/solid_gtk/window.py:213
-msgid "All Files"
-msgstr ""
-
-#: src/gtk/solid_gtk/window.py:241
-msgid "Only files on this computer can be opened."
-msgstr ""
-
-#: src/common/solid_common/load_errors.py:28
+#: src/common/solid_common/load_errors.py:58
 #, python-brace-format
 msgid "“{name}” was not found."
 msgstr ""
 
-#: src/common/solid_common/load_errors.py:30
+#: src/common/solid_common/load_errors.py:60
 #, python-brace-format
 msgid "“{name}” is not a supported 3D format."
 msgstr ""
 
-#: src/common/solid_common/load_errors.py:32
+#: src/common/solid_common/load_errors.py:62
 #, python-brace-format
 msgid "“{name}” has no content that can be displayed."
 msgstr ""
 
-#: src/common/solid_common/load_errors.py:34
+#: src/common/solid_common/load_errors.py:64
 #, python-brace-format
 msgid "“{name}” could not be read. The previous model is shown."
 msgstr ""
 
-#: src/common/solid_common/load_errors.py:36
+#: src/common/solid_common/load_errors.py:66
 #, python-brace-format
 msgid "“{name}” could not be read and nothing could be restored."
 msgstr ""
 
-#: src/common/solid_common/load_errors.py:38
+#: src/common/solid_common/load_errors.py:68
 #, python-brace-format
 msgid "“{name}” could not be loaded."
+msgstr ""
+
+#: src/gtk/data/app.desktop.in:4
+msgid "3D Model Viewer"
+msgstr ""
+
+#: src/gtk/data/app.desktop.in:11
+msgid "3D;model;mesh;viewer;glTF;OBJ;STL;"
+msgstr ""
+
+#: src/gtk/data/ui/preferences.ui:8 src/gtk/data/ui/shortcuts-dialog.ui:30
+#: src/qt/solid_qt/shortcuts.py:55
+msgid "Preferences"
+msgstr ""
+
+#: src/gtk/data/ui/preferences.ui:11
+msgid "Appearance"
+msgstr ""
+
+#: src/gtk/data/ui/preferences.ui:15
+msgid "Background"
+msgstr ""
+
+#: src/gtk/data/ui/preferences.ui:18
+msgid "Color"
+msgstr ""
+
+#: src/gtk/data/ui/preferences.ui:19
+msgid "Shown behind the model when no HDRI is drawn"
+msgstr ""
+
+#: src/gtk/data/ui/preferences.ui:35
+msgid "HDRI Background"
+msgstr ""
+
+#: src/gtk/data/ui/preferences.ui:36
+msgid "How the HDRI image is drawn behind the model"
+msgstr ""
+
+#: src/gtk/data/ui/preferences.ui:40
+msgid "Hidden"
+msgstr ""
+
+#: src/gtk/data/ui/preferences.ui:41
+msgid "Visible"
+msgstr ""
+
+#: src/gtk/data/ui/preferences.ui:42
+msgid "Blurred"
+msgstr ""
+
+#: src/gtk/data/ui/preferences.ui:53
+msgid "Environment"
+msgstr ""
+
+#: src/gtk/data/ui/preferences.ui:56
+msgid "HDRI Image"
+msgstr ""
+
+#: src/gtk/data/ui/preferences.ui:57 src/gtk/data/ui/preferences.ui:124
+#: src/gtk/solid_gtk/preferences.py:127
+msgid "None"
+msgstr ""
+
+#: src/gtk/data/ui/preferences.ui:62
+msgid "Remove the HDRI image"
+msgstr ""
+
+#: src/gtk/data/ui/preferences.ui:71
+msgid "Choose…"
+msgstr ""
+
+#: src/gtk/data/ui/preferences.ui:80
+msgid "Light the Model"
+msgstr ""
+
+#: src/gtk/data/ui/preferences.ui:81
+msgid "Use the HDRI image as ambient light"
+msgstr ""
+
+#: src/gtk/data/ui/preferences.ui:91
+msgid "Rendering"
+msgstr ""
+
+#: src/gtk/data/ui/preferences.ui:95
+msgid "Quality"
+msgstr ""
+
+#: src/gtk/data/ui/preferences.ui:98
+msgid "Light Intensity"
+msgstr ""
+
+#: src/gtk/data/ui/preferences.ui:114
+msgid "Tone Mapping"
+msgstr ""
+
+#: src/gtk/data/ui/preferences.ui:120
+msgid "Anti-aliasing"
+msgstr ""
+
+#: src/gtk/data/ui/preferences.ui:136
+msgid "Ambient Occlusion"
+msgstr ""
+
+#: src/gtk/data/ui/preferences.ui:137
+msgid "Darkens creases and contact areas"
+msgstr ""
+
+#: src/gtk/data/ui/preferences.ui:145
+msgid "Scene"
+msgstr ""
+
+#: src/gtk/data/ui/preferences.ui:148
+msgid "Up Axis"
+msgstr ""
+
+#: src/gtk/data/ui/preferences.ui:149
+msgid "The direction that points up in the model"
+msgstr ""
+
+#: src/gtk/data/ui/preferences.ui:171
+msgid "Restore Defaults"
+msgstr ""
+
+#: src/gtk/data/ui/shortcuts-dialog.ui:9 src/qt/solid_qt/shortcuts.py:46
+msgid "General"
+msgstr ""
+
+#: src/gtk/data/ui/shortcuts-dialog.ui:12 src/qt/solid_qt/shortcuts.py:52
+msgid "Open a Model"
+msgstr ""
+
+#: src/gtk/data/ui/shortcuts-dialog.ui:18 src/qt/solid_qt/shortcuts.py:53
+msgid "New Window"
+msgstr ""
+
+#: src/gtk/data/ui/shortcuts-dialog.ui:24 src/qt/solid_qt/shortcuts.py:54
+msgid "Close Window"
+msgstr ""
+
+#: src/gtk/data/ui/shortcuts-dialog.ui:36 src/qt/solid_qt/shortcuts.py:56
+msgid "Keyboard Shortcuts"
+msgstr ""
+
+#: src/gtk/data/ui/shortcuts-dialog.ui:42 src/qt/solid_qt/shortcuts.py:57
+msgid "Quit"
+msgstr ""
+
+#: src/gtk/data/ui/shortcuts-dialog.ui:50 src/qt/solid_qt/shortcuts.py:47
+msgid "Browsing"
+msgstr ""
+
+#: src/gtk/data/ui/shortcuts-dialog.ui:53 src/gtk/data/ui/window.ui:343
+#: src/qt/solid_qt/shortcuts.py:58
+msgid "Previous Model"
+msgstr ""
+
+#: src/gtk/data/ui/shortcuts-dialog.ui:59 src/gtk/data/ui/window.ui:362
+#: src/qt/solid_qt/shortcuts.py:59
+msgid "Next Model"
+msgstr ""
+
+#: src/gtk/data/ui/shortcuts-dialog.ui:65 src/gtk/data/ui/window.ui:224
+#: src/qt/solid_qt/shortcuts.py:60
+msgid "Model Information"
+msgstr ""
+
+#: src/gtk/data/ui/shortcuts-dialog.ui:71 src/qt/solid_qt/shortcuts.py:61
+msgid "Fullscreen"
+msgstr ""
+
+#: src/gtk/data/ui/shortcuts-dialog.ui:79 src/qt/solid_qt/shortcuts.py:48
+msgid "View"
+msgstr ""
+
+#: src/gtk/data/ui/shortcuts-dialog.ui:82
+#: src/gtk/data/ui/shortcuts-dialog.ui:159 src/qt/solid_qt/shortcuts.py:63
+#: src/qt/solid_qt/shortcuts.py:111
+msgid "Reset View"
+msgstr ""
+
+#: src/gtk/data/ui/shortcuts-dialog.ui:88 src/qt/solid_qt/shortcuts.py:64
+#: src/qt/solid_qt/shortcuts.py:66
+msgid "Front / Back View"
+msgstr ""
+
+#: src/gtk/data/ui/shortcuts-dialog.ui:94 src/qt/solid_qt/shortcuts.py:68
+#: src/qt/solid_qt/shortcuts.py:70
+msgid "Right / Left View"
+msgstr ""
+
+#: src/gtk/data/ui/shortcuts-dialog.ui:100 src/qt/solid_qt/shortcuts.py:72
+#: src/qt/solid_qt/shortcuts.py:78
+msgid "Top / Bottom View"
+msgstr ""
+
+#: src/gtk/data/ui/shortcuts-dialog.ui:106 src/qt/solid_qt/shortcuts.py:80
+msgid "Isometric View"
+msgstr ""
+
+#: src/gtk/data/ui/shortcuts-dialog.ui:112 src/qt/solid_qt/shortcuts.py:81
+msgid "Orthographic Projection"
+msgstr ""
+
+#: src/gtk/data/ui/shortcuts-dialog.ui:118 src/qt/solid_qt/shortcuts.py:82
+msgid "Show Grid"
+msgstr ""
+
+#: src/gtk/data/ui/shortcuts-dialog.ui:124 src/qt/solid_qt/shortcuts.py:83
+msgid "Show Edges"
+msgstr ""
+
+#: src/gtk/data/ui/shortcuts-dialog.ui:132 src/qt/solid_qt/shortcuts.py:49
+msgid "Mouse and Touch"
+msgstr ""
+
+#: src/gtk/data/ui/shortcuts-dialog.ui:135 src/qt/solid_qt/shortcuts.py:87
+msgid "Orbit"
+msgstr ""
+
+#: src/gtk/data/ui/shortcuts-dialog.ui:136 src/qt/solid_qt/shortcuts.py:88
+msgid "Drag with the left button or one finger"
+msgstr ""
+
+#: src/gtk/data/ui/shortcuts-dialog.ui:141 src/qt/solid_qt/shortcuts.py:93
+msgid "Pan"
+msgstr ""
+
+#: src/gtk/data/ui/shortcuts-dialog.ui:142 src/qt/solid_qt/shortcuts.py:94
+msgid "Drag with the middle button, or Shift and the left button"
+msgstr ""
+
+#: src/gtk/data/ui/shortcuts-dialog.ui:147 src/qt/solid_qt/shortcuts.py:99
+msgid "Zoom"
+msgstr ""
+
+#: src/gtk/data/ui/shortcuts-dialog.ui:148 src/qt/solid_qt/shortcuts.py:100
+msgid "Scroll, drag with the right button, or pinch"
+msgstr ""
+
+#: src/gtk/data/ui/shortcuts-dialog.ui:153 src/qt/solid_qt/shortcuts.py:105
+msgid "Turn Around the Vertical Axis"
+msgstr ""
+
+#: src/gtk/data/ui/shortcuts-dialog.ui:154 src/qt/solid_qt/shortcuts.py:106
+msgid "Twist two fingers"
+msgstr ""
+
+#: src/gtk/data/ui/shortcuts-dialog.ui:160 src/qt/solid_qt/shortcuts.py:112
+msgid "Double-click"
 msgstr ""
 
 #: src/gtk/data/ui/window.ui:11
@@ -157,316 +386,131 @@ msgstr ""
 msgid "_Fullscreen"
 msgstr ""
 
-#: src/gtk/data/ui/window.ui:116
+#: src/gtk/data/ui/window.ui:199
 msgid "_Open"
 msgstr ""
 
-#: src/gtk/data/ui/window.ui:119
+#: src/gtk/data/ui/window.ui:202
 msgid "Open a 3D model"
 msgstr ""
 
-#: src/gtk/data/ui/window.ui:127
+#: src/gtk/data/ui/window.ui:210
 msgid "Main Menu"
 msgstr ""
 
-#: src/gtk/data/ui/window.ui:134
+#: src/gtk/data/ui/window.ui:217
 msgid "View Options"
 msgstr ""
 
-#: src/gtk/data/ui/window.ui:141 src/gtk/data/ui/shortcuts-dialog.ui:65
-msgid "Model Information"
-msgstr ""
-
-#: src/gtk/data/ui/window.ui:153
+#: src/gtk/data/ui/window.ui:236
 msgid "File"
 msgstr ""
 
-#: src/gtk/data/ui/window.ui:162
+#: src/gtk/data/ui/window.ui:245
 msgid "Folder"
 msgstr ""
 
-#: src/gtk/data/ui/window.ui:171
+#: src/gtk/data/ui/window.ui:254
 msgid "Points"
 msgstr ""
 
-#: src/gtk/data/ui/window.ui:179
+#: src/gtk/data/ui/window.ui:262
 msgid "Cells"
 msgstr ""
 
-#: src/gtk/data/ui/window.ui:187
+#: src/gtk/data/ui/window.ui:270
 msgid "Objects"
 msgstr ""
 
-#: src/gtk/data/ui/window.ui:195
+#: src/gtk/data/ui/window.ui:278
 msgid "Files"
 msgstr ""
 
-#: src/gtk/data/ui/window.ui:218
+#: src/gtk/data/ui/window.ui:301
 msgid "Open a 3D Model"
 msgstr ""
 
-#: src/gtk/data/ui/window.ui:219
+#: src/gtk/data/ui/window.ui:302
 msgid "Drop a file here or choose one to view it."
 msgstr ""
 
-#: src/gtk/data/ui/window.ui:222
+#: src/gtk/data/ui/window.ui:305
 msgid "_Open…"
 msgstr ""
 
-#: src/gtk/data/ui/window.ui:260 src/gtk/data/ui/shortcuts-dialog.ui:53
-msgid "Previous Model"
-msgstr ""
-
-#: src/gtk/data/ui/window.ui:279 src/gtk/data/ui/shortcuts-dialog.ui:59
-msgid "Next Model"
-msgstr ""
-
-#: src/gtk/data/ui/window.ui:298
+#: src/gtk/data/ui/window.ui:381 src/qt/solid_qt/application.py:193
 msgid "OpenGL 3.2 Is Required"
 msgstr ""
 
-#: src/gtk/data/ui/preferences.ui:8 src/gtk/data/ui/shortcuts-dialog.ui:30
-msgid "Preferences"
+#: src/gtk/solid_gtk/application.py:116 src/qt/solid_qt/backend.py:250
+#, python-brace-format
+msgid "Preferences could not be saved: {error}"
 msgstr ""
 
-#: src/gtk/data/ui/preferences.ui:11
-msgid "Appearance"
+#: src/gtk/solid_gtk/application.py:226 src/qt/solid_qt/backend.py:267
+msgid "A native 3D model viewer"
 msgstr ""
 
-#: src/gtk/data/ui/preferences.ui:15
-msgid "Background"
+#: src/gtk/solid_gtk/preferences.py:208
+msgid "Choose an HDRI Image"
 msgstr ""
 
-#: src/gtk/data/ui/preferences.ui:18
-msgid "Color"
+#: src/gtk/solid_gtk/preferences.py:210
+msgid "HDRI Images"
 msgstr ""
 
-#: src/gtk/data/ui/preferences.ui:19
-msgid "Shown behind the model when no HDRI is drawn"
+#: src/gtk/solid_gtk/window.py:209
+msgid "Open 3D Model"
 msgstr ""
 
-#: src/gtk/data/ui/preferences.ui:35
-msgid "HDRI Background"
+#: src/gtk/solid_gtk/window.py:213
+msgid "3D Models"
 msgstr ""
 
-#: src/gtk/data/ui/preferences.ui:36
-msgid "How the HDRI image is drawn behind the model"
+#: src/gtk/solid_gtk/window.py:217
+msgid "All Files"
 msgstr ""
 
-#: src/gtk/data/ui/preferences.ui:40
-msgid "Hidden"
+#: src/gtk/solid_gtk/window.py:245
+msgid "Only files on this computer can be opened."
 msgstr ""
 
-#: src/gtk/data/ui/preferences.ui:41
-msgid "Visible"
+#: src/gtk/solid_gtk/window.py:284 src/gtk/solid_gtk/window.py:410
+msgid "Loading…"
 msgstr ""
 
-#: src/gtk/data/ui/preferences.ui:42
-msgid "Blurred"
+#: src/qt/qml/AboutSolidPage.qml:20 src/qt/qml/SolidWindow.qml:496
+msgid "About Solid"
 msgstr ""
 
-#: src/gtk/data/ui/preferences.ui:53
-msgid "Environment"
+#: src/qt/qml/AboutSolidPage.qml:66
+msgid "Debug Information"
 msgstr ""
 
-#: src/gtk/data/ui/preferences.ui:56
-msgid "HDRI Image"
+#: src/qt/solid_qt/shortcuts.py:62
+msgid "Leave Fullscreen"
 msgstr ""
 
-#: src/gtk/data/ui/preferences.ui:62
-msgid "Remove the HDRI image"
+#: src/qt/solid_qt/shortcuts.py:64
+msgid "Front View"
 msgstr ""
 
-#: src/gtk/data/ui/preferences.ui:71
-msgid "Choose…"
+#: src/qt/solid_qt/shortcuts.py:66
+msgid "Back View"
 msgstr ""
 
-#: src/gtk/data/ui/preferences.ui:80
-msgid "Light the Model"
+#: src/qt/solid_qt/shortcuts.py:68
+msgid "Right View"
 msgstr ""
 
-#: src/gtk/data/ui/preferences.ui:81
-msgid "Use the HDRI image as ambient light"
+#: src/qt/solid_qt/shortcuts.py:70
+msgid "Left View"
 msgstr ""
 
-#: src/gtk/data/ui/preferences.ui:91
-msgid "Rendering"
+#: src/qt/solid_qt/shortcuts.py:72
+msgid "Top View"
 msgstr ""
 
-#: src/gtk/data/ui/preferences.ui:95
-msgid "Quality"
-msgstr ""
-
-#: src/gtk/data/ui/preferences.ui:98
-msgid "Light Intensity"
-msgstr ""
-
-#: src/gtk/data/ui/preferences.ui:114
-msgid "Tone Mapping"
-msgstr ""
-
-#: src/gtk/data/ui/preferences.ui:120
-msgid "Anti-aliasing"
-msgstr ""
-
-#: src/gtk/data/ui/preferences.ui:136
-msgid "Ambient Occlusion"
-msgstr ""
-
-#: src/gtk/data/ui/preferences.ui:137
-msgid "Darkens creases and contact areas"
-msgstr ""
-
-#: src/gtk/data/ui/preferences.ui:145
-msgid "Scene"
-msgstr ""
-
-#: src/gtk/data/ui/preferences.ui:148
-msgid "Up Axis"
-msgstr ""
-
-#: src/gtk/data/ui/preferences.ui:149
-msgid "The direction that points up in the model"
-msgstr ""
-
-#: src/gtk/data/ui/preferences.ui:171
-msgid "Restore Defaults"
-msgstr ""
-
-#: src/gtk/data/ui/shortcuts-dialog.ui:9
-msgid "General"
-msgstr ""
-
-#: src/gtk/data/ui/shortcuts-dialog.ui:12
-msgid "Open a Model"
-msgstr ""
-
-#: src/gtk/data/ui/shortcuts-dialog.ui:18
-msgid "New Window"
-msgstr ""
-
-#: src/gtk/data/ui/shortcuts-dialog.ui:24
-msgid "Close Window"
-msgstr ""
-
-#: src/gtk/data/ui/shortcuts-dialog.ui:36
-msgid "Keyboard Shortcuts"
-msgstr ""
-
-#: src/gtk/data/ui/shortcuts-dialog.ui:42
-msgid "Quit"
-msgstr ""
-
-#: src/gtk/data/ui/shortcuts-dialog.ui:50
-msgid "Browsing"
-msgstr ""
-
-#: src/gtk/data/ui/shortcuts-dialog.ui:71
-msgid "Fullscreen"
-msgstr ""
-
-#: src/gtk/data/ui/shortcuts-dialog.ui:79
-msgid "View"
-msgstr ""
-
-#: src/gtk/data/ui/shortcuts-dialog.ui:82
-#: src/gtk/data/ui/shortcuts-dialog.ui:159
-msgid "Reset View"
-msgstr ""
-
-#: src/gtk/data/ui/shortcuts-dialog.ui:88
-msgid "Front / Back View"
-msgstr ""
-
-#: src/gtk/data/ui/shortcuts-dialog.ui:94
-msgid "Right / Left View"
-msgstr ""
-
-#: src/gtk/data/ui/shortcuts-dialog.ui:100
-msgid "Top / Bottom View"
-msgstr ""
-
-#: src/gtk/data/ui/shortcuts-dialog.ui:106
-msgid "Isometric View"
-msgstr ""
-
-#: src/gtk/data/ui/shortcuts-dialog.ui:112
-msgid "Orthographic Projection"
-msgstr ""
-
-#: src/gtk/data/ui/shortcuts-dialog.ui:118
-msgid "Show Grid"
-msgstr ""
-
-#: src/gtk/data/ui/shortcuts-dialog.ui:124
-msgid "Show Edges"
-msgstr ""
-
-#: src/gtk/data/ui/shortcuts-dialog.ui:132
-msgid "Mouse and Touch"
-msgstr ""
-
-#: src/gtk/data/ui/shortcuts-dialog.ui:135
-msgid "Orbit"
-msgstr ""
-
-#: src/gtk/data/ui/shortcuts-dialog.ui:136
-msgid "Drag with the left button or one finger"
-msgstr ""
-
-#: src/gtk/data/ui/shortcuts-dialog.ui:141
-msgid "Pan"
-msgstr ""
-
-#: src/gtk/data/ui/shortcuts-dialog.ui:142
-msgid "Drag with the middle button, or Shift and the left button"
-msgstr ""
-
-#: src/gtk/data/ui/shortcuts-dialog.ui:147
-msgid "Zoom"
-msgstr ""
-
-#: src/gtk/data/ui/shortcuts-dialog.ui:148
-msgid "Scroll, drag with the right button, or pinch"
-msgstr ""
-
-#: src/gtk/data/ui/shortcuts-dialog.ui:153
-msgid "Turn Around the Vertical Axis"
-msgstr ""
-
-#: src/gtk/data/ui/shortcuts-dialog.ui:154
-msgid "Twist two fingers"
-msgstr ""
-
-#: src/gtk/data/ui/shortcuts-dialog.ui:160
-msgid "Double-click"
-msgstr ""
-
-#: src/gtk/data/app.desktop.in:3 src/gtk/data/app.metainfo.xml.in:4
-msgid "Solid"
-msgstr ""
-
-#: src/gtk/data/app.desktop.in:4
-msgid "3D Model Viewer"
-msgstr ""
-
-#: src/gtk/data/app.desktop.in:5 src/gtk/data/app.metainfo.xml.in:5
-msgid "View 3D models"
-msgstr ""
-
-#: src/gtk/data/app.desktop.in:11
-msgid "3D;model;mesh;viewer;glTF;OBJ;STL;"
-msgstr ""
-
-#: src/gtk/data/app.metainfo.xml.in:12
-msgid ""
-"Solid is a native 3D model viewer. Open a model, turn around it with the "
-"mouse or with touch, and browse the other models of the same folder like the "
-"pictures of an image viewer."
-msgstr ""
-
-#: src/gtk/data/app.metainfo.xml.in:16
-msgid ""
-"Lighting, an HDRI environment and the rendering quality are set in the "
-"preferences."
+#: src/qt/solid_qt/shortcuts.py:76
+msgid "Bottom View"
 msgstr ""
