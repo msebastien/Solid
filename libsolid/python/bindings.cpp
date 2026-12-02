@@ -325,6 +325,7 @@ struct PyErrorClasses final {
     nb::handle load;
 };
 
+/// The Python exception classes, resolved once by initializeModule() and kept for the process.
 static PyErrorClasses& errorClasses() {
     static PyErrorClasses classes;
     return classes;
@@ -367,6 +368,7 @@ template <typename T> static T unwrap(Result<T>&& result) {
     return *std::move(result);
 }
 
+/// Throws PyLoadException if @p result holds a LoadError.
 static void unwrap(Result<void>&& result) {
     if (!result) {
         throw PyLoadException(std::move(result).error());
@@ -691,6 +693,7 @@ static std::string optionalQuote(const std::optional<std::filesystem::path>& pat
 
 // --- Registration ---
 
+/// Registers the enumerations (GlBackend, LogLevel, Skybox, ...) with their upper case members.
 static void bindEnums(nb::module_& m) {
     nb::enum_<GlBackend>(m, "GlBackend", "OpenGL context flavor of an externally owned context.")
         .value("AUTO", GlBackend::Auto)
@@ -748,6 +751,7 @@ static void bindEnums(nb::module_& m) {
         .value("ISOMETRIC", StandardView::Isometric);
 }
 
+/// Registers the plain value types: model, image, format and option descriptions, lights.
 static void bindValueTypes(nb::module_& m) {
     nb::class_<ModelInfo>(m, "ModelInfo", "Information about the loaded model.")
         .def_ro("path", &ModelInfo::path, "Absolute path of the model file.")
@@ -884,6 +888,7 @@ static void bindValueTypes(nb::module_& m) {
         });
 }
 
+/// Registers the viewer events, which are what Viewer.drain_events() returns.
 static void bindEvents(nb::module_& m) {
     nb::class_<ModelLoaded>(m, "ModelLoaded",
                             "A model was loaded (or reloaded after a graphics re-attach).")
@@ -934,6 +939,8 @@ static void primeFormats() {
     static_cast<void>(Runtime::supportedFormats());
 }
 
+/// Registers Runtime, a static facade over solid::Runtime: calls that can reach f3d run with the
+/// GIL released.
 static void bindRuntime(nb::module_& m) {
     nb::class_<Runtime>(m, "Runtime", "Process-wide initialization: plugins, logging, formats.")
         .def_static(
@@ -977,6 +984,7 @@ static void bindRuntime(nb::module_& m) {
         });
 }
 
+/// Registers ModelNavigator (default filter only: see the note on locks at the top of the file).
 static void bindNavigator(nb::module_& m) {
     nb::class_<ModelNavigator>(m, "ModelNavigator",
                                "Walks through the models of the directory of the current file.")
@@ -1013,6 +1021,7 @@ static void bindNavigator(nb::module_& m) {
         .def_prop_ro("count", &ModelNavigator::count);
 }
 
+/// Registers the camera proxy that Engine.camera returns.
 static void bindCamera(nb::module_& m) {
     using Camera = CameraController;
     nb::class_<PyCameraProxy>(m, "CameraController",
@@ -1033,6 +1042,7 @@ static void bindCamera(nb::module_& m) {
                      bound<PyCameraProxy, &Camera::setPose>());
 }
 
+/// Registers the settings proxy that Engine.settings returns.
 static void bindSettings(nb::module_& m) {
     using Settings = RenderSettings;
     using Proxy = PySettingsProxy;
@@ -1102,6 +1112,7 @@ static void bindSettings(nb::module_& m) {
         .def_prop_ro("lights", bound<Proxy, &Settings::lights>());
 }
 
+/// Registers Engine, whose state is shared with its proxies (see "Engine ownership" above).
 static void bindEngine(nb::module_& m) {
     using E = Engine;
     nb::class_<PyEngine>(
@@ -1206,6 +1217,7 @@ static void bindEngine(nb::module_& m) {
             "exc_type"_a.none(), "exc_value"_a.none(), "traceback"_a.none());
 }
 
+/// Registers Viewer and its notifier (see "Notifier" above).
 static void bindViewer(nb::module_& m) {
     using V = Viewer;
     using P = PyViewer;

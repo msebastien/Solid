@@ -38,6 +38,8 @@ struct RuntimeProcessState final {
     std::vector<std::string> failedPlugins; ///< Written inside `once` only, then read-only.
 };
 
+/// The process-wide state, created on first use (a function-local static, so thread-safe) and
+/// shared by every module that loads libsolid.
 static RuntimeProcessState& runtimeState() {
     static RuntimeProcessState instance;
     return instance;

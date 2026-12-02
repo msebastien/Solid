@@ -24,12 +24,16 @@ namespace solid {
 
 // --- Enumeration names (f3d option values) ---
 
+/// f3d string values of Skybox ("render.background.skybox"). Every enumerator must be listed:
+/// enumName() throws for a missing one.
 static constexpr std::array<std::pair<Skybox, std::string_view>, 3> skyboxNames{{
     {Skybox::Disabled, "disabled"},
     {Skybox::Enabled, "enabled"},
     {Skybox::Blurred, "blurred"},
 }};
 
+/// f3d string values of Antialiasing ("render.effect.antialiasing.mode"), listed like
+/// skyboxNames.
 static constexpr std::array<std::pair<Antialiasing, std::string_view>, 4> antialiasingNames{{
     {Antialiasing::None, "none"},
     {Antialiasing::Fxaa, "fxaa"},
@@ -170,6 +174,7 @@ static void validateLight(const LightState& state) {
     }
 }
 
+/// Maps the libsolid light type to the f3d one. @throws OptionError for an out-of-range value.
 static f3d::light_type toF3dLightType(LightType type) {
     switch (type) {
     case LightType::Headlight:
