@@ -57,6 +57,7 @@ disallow_any_generics = false
 # install (they are not dependencies of libsolid) and which are Any-typed or untyped.
 module = [
     "gi", "gi.*", "PySide6", "PySide6.*", "shiboken6", "shiboken6.*", "gtk_window", "qt_window",
+    "qt_app",
     "solid_gtk", "solid_gtk.*",
     # The modules of the Qt frontend that import PySide6 (the others stay fully checked).
     "solid_qt.application", "solid_qt.backend", "solid_qt.bootstrap", "solid_qt.shortcut_labels",

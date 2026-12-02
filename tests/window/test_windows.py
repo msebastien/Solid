@@ -21,13 +21,16 @@ import json
 import os
 import re
 import signal
+import shutil
 import socket
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 from typing import Any
 
 import pytest
+from window_common import qt_stderr_problems
 
 HERE = Path(__file__).resolve().parent
 HARD_TIMEOUT = 120.0
@@ -41,6 +44,12 @@ TOOLKIT_PROBES = {
         "from gi.repository import Gtk, Gdk, Graphene, Adw"
     ),
     "qt": "import shiboken6; from PySide6 import QtGui, QtQml, QtQuick, QtOpenGL",
+    # The real Qt application: also the modules it uses, and what the frontend imports.
+    "qt-app": (
+        "import shiboken6, numpy, pydantic; "
+        "from PySide6 import QtGui, QtQml, QtQuick, QtOpenGL, QtWidgets, QtTest, QtNetwork, "
+        "QtQuickControls2"
+    ),
 }
 
 # Messages that fail a run even if the app exited with status 0.
@@ -69,13 +78,22 @@ def _environment(extra: dict[str, str]) -> dict[str, str]:
     env["PYTHONUNBUFFERED"] = "1"
     stagings = [
         os.environ[name]
-        for name in ("SOLID_PYTHON_STAGING", "SOLID_COMMON_STAGING", "SOLID_GTK_STAGING")
+        for name in (
+            "SOLID_PYTHON_STAGING",
+            "SOLID_COMMON_STAGING",
+            "SOLID_GTK_STAGING",
+            "SOLID_QT_STAGING",
+        )
         if os.environ.get(name)
     ]
     if stagings:
         env["PYTHONPATH"] = os.pathsep.join(
             part for part in (*stagings, env.get("PYTHONPATH", "")) if part
         )
+    data_dir = os.environ.get("SOLID_QT_DATA_DIR")
+    if data_dir:  # the .mo catalogs and the icon of the build tree, then the system ones
+        system = env.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share"
+        env["XDG_DATA_DIRS"] = os.pathsep.join((data_dir, system))
     env.update(extra)
     return env
 
@@ -139,7 +157,12 @@ DISPLAY_CHECKS = {"wayland": _wayland_unavailable, "x11": _x11_unavailable}
 
 
 def _run_app(
-    toolkit: str, script: str, display: str, env: dict[str, str], extra: tuple[str, ...] = ()
+    toolkit: str,
+    script: str,
+    display: str,
+    env: dict[str, str],
+    extra: tuple[str, ...] = (),
+    app_timeout: float = APP_TIMEOUT,
 ) -> tuple[dict[str, Any], str, str, int]:
     """Run one app, or skip with the reason. Returns the result, stdout, stderr, status."""
     reason = DISPLAY_CHECKS[display]()
@@ -155,9 +178,10 @@ def _run_app(
         "faulthandler",
         str(HERE / script),
         "--timeout",
-        str(APP_TIMEOUT),
+        str(app_timeout),
         *extra,
     ]
+    hard_timeout = max(HARD_TIMEOUT, app_timeout + 30)
     process = subprocess.Popen(
         command,
         env=_environment(env),
@@ -167,12 +191,12 @@ def _run_app(
         start_new_session=True,  # the whole group is killed on timeout: no stray window
     )
     try:
-        stdout, stderr = process.communicate(timeout=HARD_TIMEOUT)
+        stdout, stderr = process.communicate(timeout=hard_timeout)
     except subprocess.TimeoutExpired:
         os.killpg(process.pid, signal.SIGKILL)
         stdout, stderr = process.communicate()
         pytest.fail(
-            f"{script} did not exit within {HARD_TIMEOUT:.0f} s (killed)\n"
+            f"{script} did not exit within {hard_timeout:.0f} s (killed)\n"
             f"stdout:\n{stdout}\nstderr:\n{stderr}"
         )
     finally:
@@ -351,3 +375,181 @@ def _gtk_app(display: str, env: dict[str, str], tmp_path: Path, exit_mode: str) 
         "gtk", "gtk_app.py", display, isolated, ("--exit", exit_mode)
     )
     _check(result, stdout, stderr, status, "gtk_app.py", GTK_APP_STEPS)
+
+
+QT_APP_STEPS = frozenset(
+    {
+        "app.window_created",
+        "open.model_loaded",
+        "open.remembered_folder",
+        "open.context",
+        "open.frame",
+        "open.background_color",
+        "navigate.broken_files_toast",
+        "navigate.frame",
+        "navigate.previous_past_broken_files",
+        "view.actions_change_the_picture",
+        "view.no_operation_failed",
+        "view.grid_toggle_reaches_every_window",
+        "view.edges_toggle_reaches_every_window",
+        "input.drag_left_orbits",
+        "input.drag_middle_pans",
+        "input.drag_shift_left_pans",
+        "input.drag_ctrl_left_dollies",
+        "input.drag_right_dollies",
+        "input.drag_shift_wins_over_ctrl",
+        "input.drag_button_wins_over_modifier",
+        "input.wheel_notch_up_changes_the_picture",
+        "input.wheel_notch_down_changes_the_picture",
+        "input.wheel_touchpad_changes_the_picture",
+        "input.double_click_resets",
+        "window.esc_is_harmless_when_windowed",
+        "window.fullscreen_and_esc",
+        "info.dialog_blocks_the_actions",
+        "info.esc_closes_the_dialog",
+        "windows.new_window_is_empty",
+        "windows.second_frame",
+        "windows.first_survives_closing_the_second",
+        "settings.dialog_opens_and_blocks",
+        "settings.background_color_is_visible.host",
+        "settings.background_color_is_visible.other",
+        "settings.saved",
+        "settings.skyboxCombo_reaches_the_settings",
+        "settings.antialiasingCombo_reaches_the_settings",
+        "settings.upAxisCombo_reaches_the_settings",
+        "settings.applied_to_every_window",
+        "settings.slider_reaches_the_settings",
+        "settings.a_click_on_a_switch_flips_it",
+        "settings.dialog_round_trip",
+        "settings.restore_defaults_keeps_grid_and_edges",
+        "settings.dialog_closes",
+        "settings.not_saved_before_quit",
+        "settings.flushed_at_quit",
+        "ui.shortcuts_page_opens_and_closes",
+        "ui.about_page_opens_and_closes",
+        "quit.windows_before",
+        "quit.exit_status",
+        "quit.no_window_left",
+        "quit.left_by_itself",
+    }
+)
+"""Steps of the real Qt frontend: a check that silently did not run must not read as a pass."""
+
+QT_APP_CLOSE_STEPS = frozenset(
+    {
+        "close.first_window_is_empty",
+        "close.window_closed_before_its_graphics",
+        "close.window_with_graphics_closed",
+        "quit.exit_status",
+        "quit.no_window_left",
+        "quit.left_by_itself",
+    }
+)
+
+QT_APP_PROCESS_STEPS = frozenset(
+    {
+        "instance.first_process_listens",
+        "instance.first_process_opened_its_file",
+        "instance.second_launch_exits_0",
+        "instance.second_launch_stderr_clean",
+        "instance.first_process_opened_the_file_of_the_second",
+        "instance.launch_without_file_exits_0",
+        "quit.sigint_exit_status",
+        "quit.sigint_stderr_clean",
+        "quit.sigint_stdout_empty",
+        "quit.sigint_removed_the_socket",
+        "quit.sigint_saved_the_state",
+    }
+)
+
+QT_APP_CELLS = [QT_CELLS[0], QT_CELLS[1], QT_CELLS[3]]
+"""wayland, xcb, xcb-scale2: as the GTK application (wayland-scale2 is the bare view's only)."""
+QT_APP_TIMEOUT = 170.0
+"""The scenario takes 55 to 100 s (the most at a scale of 2): steps wait for the picture."""
+
+
+@pytest.mark.window
+@pytest.mark.parametrize("display, env, scale", QT_APP_CELLS)
+def test_qt_app(display: str, env: dict[str, str], scale: int) -> None:
+    """The real Qt application: open, browse, view, input, preferences, two windows, Ctrl+Q."""
+    result, stdout, stderr = _qt_app(display, env, "app", QT_APP_STEPS)
+    context = result["details"]["open.context"]
+    expected = {"wayland": "egl", "xcb": "glx"}[env["QT_QPA_PLATFORM"]]
+    assert context["context"] == expected, f"Qt draws with {expected} on this platform: {context}"
+    assert context["device_pixel_ratio"] == scale, f"expected a scale of {scale}: {context}"
+
+
+@pytest.mark.window
+@pytest.mark.parametrize("display, env, scale", QT_CELLS[:1])
+def test_qt_app_close(display: str, env: dict[str, str], scale: int) -> None:
+    """Closing every window ends the application by itself, also a window that never drew."""
+    _qt_app(display, env, "close", QT_APP_CLOSE_STEPS)
+
+
+@pytest.mark.window
+@pytest.mark.parametrize("display, env, scale", QT_CELLS[:1])
+def test_qt_app_processes(display: str, env: dict[str, str], scale: int) -> None:
+    """Real processes: a second launch hands its file over, and SIGINT quits like Ctrl+Q."""
+    _qt_app(display, env, "processes", QT_APP_PROCESS_STEPS)
+
+
+def _private_runtime_dir(display: str) -> Path:
+    """A runtime directory of the test: the single instance socket must not meet the user's own.
+
+    The Wayland socket of the session is linked into it, because Qt looks for the (relative)
+    ``WAYLAND_DISPLAY`` there. The directory is short: a socket path is limited to about 100
+    bytes, and the application falls back to another place when it does not fit.
+    """
+    from window_common import QT_SOCKET_NAME
+
+    directory = Path(tempfile.mkdtemp(prefix="solid-run-"))
+    if len(str(directory / QT_SOCKET_NAME).encode()) > 100:
+        shutil.rmtree(directory)
+        directory = Path(tempfile.mkdtemp(prefix="solid-run-", dir="/tmp"))
+    name = os.environ.get("WAYLAND_DISPLAY", "")
+    if display == "wayland" and name and not name.startswith("/"):
+        session = Path(os.environ.get("XDG_RUNTIME_DIR", "")) / name
+        (directory / name).symlink_to(session)
+    return directory
+
+
+def _qt_app(
+    display: str, env: dict[str, str], scenario: str, expected: frozenset[str]
+) -> tuple[dict[str, Any], str, str]:
+    if not os.environ.get("SOLID_QT_STAGING"):
+        pytest.skip(
+            "SOLID_QT_STAGING is not set: the build has no Qt application "
+            "(SOLID_FRONTEND=qt with -DSOLID_BUILD_PYTHON=ON)"
+        )
+    runtime = _private_runtime_dir(display)
+    scratch = Path(tempfile.mkdtemp(prefix="solid-xdg-"))
+    try:
+        # The application keeps its preferences in the XDG directories: never the user's own.
+        isolated = {
+            **env,
+            "QT_FORCE_STDERR_LOGGING": "1",  # Qt's messages on stderr, not in the journal
+            "XDG_CONFIG_HOME": str(scratch / "config"),
+            "XDG_STATE_HOME": str(scratch / "state"),
+            # Qt, Mesa and Kirigami write caches and data: none of it goes to ~/.cache or
+            # ~/.local/share, whatever the caller exported.
+            "XDG_CACHE_HOME": str(scratch / "cache"),
+            "XDG_DATA_HOME": str(scratch / "data"),
+            "XDG_RUNTIME_DIR": str(runtime),
+        }
+        result, stdout, stderr, status = _run_app(
+            "qt-app",
+            "qt_app.py",
+            display,
+            isolated,
+            ("--scenario", scenario),
+            app_timeout=QT_APP_TIMEOUT,
+        )
+    finally:
+        shutil.rmtree(runtime, ignore_errors=True)
+        shutil.rmtree(scratch, ignore_errors=True)
+    problems = qt_stderr_problems(stderr)
+    # Only what the allow-list lets through is judged: see window_common.QT_STDERR_ALLOWED.
+    _check(result, stdout, "\n".join(problems), status, "qt_app.py", expected)
+    assert "qml:" not in "\n".join(problems), f"a QML warning was printed:\n{stderr}"
+    assert not problems, "unexpected output on stderr:\n" + "\n".join(problems)
+    return result, stdout, stderr

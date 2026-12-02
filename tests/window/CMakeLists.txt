@@ -37,11 +37,19 @@ set(_window_environment
     "TMPDIR=${_tmp_dir}"
     "PYTHONPYCACHEPREFIX=${_pycache_dir}")
 
-# The GTK frontend (SOLID_FRONTEND=gtk): its packages are imported from the build tree.
+# The frontends (SOLID_FRONTEND=gtk or qt): their packages are imported from the build tree.
 if(TARGET solid_gtk_package)
     list(APPEND _window_environment
         "SOLID_COMMON_STAGING=${SOLID_COMMON_STAGING}"
         "SOLID_GTK_STAGING=${SOLID_GTK_STAGING}")
+endif()
+# The Qt application also needs its catalogs and its icon: the build tree's share directory goes
+# in front of XDG_DATA_DIRS (test_windows.py does it, it cannot be written here).
+if(TARGET solid_qt_package)
+    list(APPEND _window_environment
+        "SOLID_COMMON_STAGING=${SOLID_COMMON_STAGING}"
+        "SOLID_QT_STAGING=${SOLID_QT_STAGING}"
+        "SOLID_QT_DATA_DIR=${CMAKE_BINARY_DIR}/share")
 endif()
 
 # The Qt plugin (SOLID_FRONTEND=qt) is imported from the build tree: the Qt app adds this
@@ -78,6 +86,15 @@ if(TARGET solid_qt_viewer)
         "qt_window|xcb"
         "qt_window|wayland-scale2"
         "qt_window|xcb-scale2")
+endif()
+# The real Qt application (needs the Python package, so not with -DSOLID_BUILD_PYTHON=OFF).
+if(TARGET solid_qt_package)
+    list(APPEND _cells
+        "qt_app|wayland"
+        "qt_app|xcb"
+        "qt_app|xcb-scale2"
+        "qt_app_close|wayland"
+        "qt_app_processes|wayland")
 endif()
 foreach(_cell IN LISTS _cells)
     string(REPLACE "|" ";" _parts "${_cell}")
