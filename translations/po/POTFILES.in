@@ -1,0 +1,10 @@
+# Files with translatable strings, relative to the project root.
+src/gtk/solid_gtk/application.py
+src/gtk/solid_gtk/preferences.py
+src/gtk/solid_gtk/window.py
+src/common/solid_common/load_errors.py
+src/gtk/data/ui/window.ui
+src/gtk/data/ui/preferences.ui
+src/gtk/data/ui/shortcuts-dialog.ui
+src/gtk/data/app.desktop.in
+src/gtk/data/app.metainfo.xml.in
