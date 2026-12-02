@@ -47,6 +47,12 @@ if(SOLID_BUILD_PYTHON)
     add_subdirectory(src/common)
 endif()
 
+# The GTK4 + libadwaita frontend is Python only: configuring it only probes the Python
+# interpreter for PyGObject (no -dev package). It never needs Qt.
+if(SOLID_FRONTEND STREQUAL "gtk")
+    add_subdirectory(src/gtk)
+endif()
+
 if(SOLID_BUILD_TESTS)
     enable_testing()
     add_subdirectory(tests/cpp)

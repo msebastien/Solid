@@ -1,0 +1,185 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Preferences of Solid. Every control reports to on_changed() (solid_gtk/preferences.py),
+     which rebuilds the ViewerSettings from the controls and applies them at once. -->
+<interface domain="solid">
+  <requires lib="gtk" version="4.0"/>
+  <requires lib="libadwaita" version="1.8"/>
+  <template class="SolidPreferencesDialog" parent="AdwPreferencesDialog">
+    <property name="title" translatable="yes">Preferences</property>
+    <child>
+      <object class="AdwPreferencesPage">
+        <property name="title" translatable="yes">Appearance</property>
+        <property name="icon-name">applications-graphics-symbolic</property>
+        <child>
+          <object class="AdwPreferencesGroup">
+            <property name="title" translatable="yes">Background</property>
+            <child>
+              <object class="AdwActionRow">
+                <property name="title" translatable="yes">Color</property>
+                <property name="subtitle" translatable="yes">Shown behind the model when no HDRI is drawn</property>
+                <child type="suffix">
+                  <object class="GtkColorDialogButton" id="background_color">
+                    <property name="valign">center</property>
+                    <property name="dialog">
+                      <object class="GtkColorDialog">
+                        <property name="with-alpha">False</property>
+                      </object>
+                    </property>
+                    <signal name="notify::rgba" handler="on_changed"/>
+                  </object>
+                </child>
+              </object>
+            </child>
+            <child>
+              <object class="AdwComboRow" id="skybox">
+                <property name="title" translatable="yes">HDRI Background</property>
+                <property name="subtitle" translatable="yes">How the HDRI image is drawn behind the model</property>
+                <property name="model">
+                  <object class="GtkStringList">
+                    <items>
+                      <item translatable="yes">Hidden</item>
+                      <item translatable="yes">Visible</item>
+                      <item translatable="yes">Blurred</item>
+                    </items>
+                  </object>
+                </property>
+                <signal name="notify::selected" handler="on_changed"/>
+              </object>
+            </child>
+          </object>
+        </child>
+        <child>
+          <object class="AdwPreferencesGroup">
+            <property name="title" translatable="yes">Environment</property>
+            <child>
+              <object class="AdwActionRow" id="hdri_row">
+                <property name="title" translatable="yes">HDRI Image</property>
+                <property name="subtitle" translatable="yes">None</property>
+                <child type="suffix">
+                  <object class="GtkButton" id="hdri_clear">
+                    <property name="icon-name">edit-clear-symbolic</property>
+                    <property name="valign">center</property>
+                    <property name="tooltip-text" translatable="yes">Remove the HDRI image</property>
+                    <signal name="clicked" handler="on_hdri_clear"/>
+                    <style>
+                      <class name="flat"/>
+                    </style>
+                  </object>
+                </child>
+                <child type="suffix">
+                  <object class="GtkButton">
+                    <property name="label" translatable="yes">Choose…</property>
+                    <property name="valign">center</property>
+                    <signal name="clicked" handler="on_hdri_choose"/>
+                  </object>
+                </child>
+              </object>
+            </child>
+            <child>
+              <object class="AdwSwitchRow" id="hdri_ambient">
+                <property name="title" translatable="yes">Light the Model</property>
+                <property name="subtitle" translatable="yes">Use the HDRI image as ambient light</property>
+                <signal name="notify::active" handler="on_changed"/>
+              </object>
+            </child>
+          </object>
+        </child>
+      </object>
+    </child>
+    <child>
+      <object class="AdwPreferencesPage">
+        <property name="title" translatable="yes">Rendering</property>
+        <property name="icon-name">preferences-system-symbolic</property>
+        <child>
+          <object class="AdwPreferencesGroup">
+            <property name="title" translatable="yes">Quality</property>
+            <child>
+              <object class="AdwSpinRow" id="light_intensity">
+                <property name="title" translatable="yes">Light Intensity</property>
+                <property name="digits">1</property>
+                <property name="adjustment">
+                  <object class="GtkAdjustment">
+                    <property name="lower">0</property>
+                    <property name="upper">5</property>
+                    <property name="value">1</property>
+                    <property name="step-increment">0.1</property>
+                    <property name="page-increment">0.5</property>
+                  </object>
+                </property>
+                <signal name="notify::value" handler="on_changed"/>
+              </object>
+            </child>
+            <child>
+              <object class="AdwSwitchRow" id="tone_mapping">
+                <property name="title" translatable="yes">Tone Mapping</property>
+                <signal name="notify::active" handler="on_changed"/>
+              </object>
+            </child>
+            <child>
+              <object class="AdwComboRow" id="antialiasing">
+                <property name="title" translatable="yes">Anti-aliasing</property>
+                <property name="model">
+                  <object class="GtkStringList">
+                    <items>
+                      <item translatable="yes">None</item>
+                      <item>FXAA</item>
+                      <item>SSAA</item>
+                      <item>TAA</item>
+                    </items>
+                  </object>
+                </property>
+                <signal name="notify::selected" handler="on_changed"/>
+              </object>
+            </child>
+            <child>
+              <object class="AdwSwitchRow" id="ambient_occlusion">
+                <property name="title" translatable="yes">Ambient Occlusion</property>
+                <property name="subtitle" translatable="yes">Darkens creases and contact areas</property>
+                <signal name="notify::active" handler="on_changed"/>
+              </object>
+            </child>
+          </object>
+        </child>
+        <child>
+          <object class="AdwPreferencesGroup">
+            <property name="title" translatable="yes">Scene</property>
+            <child>
+              <object class="AdwComboRow" id="up_direction">
+                <property name="title" translatable="yes">Up Axis</property>
+                <property name="subtitle" translatable="yes">The direction that points up in the model</property>
+                <property name="model">
+                  <object class="GtkStringList">
+                    <items>
+                      <item>+Y</item>
+                      <item>+Z</item>
+                      <item>−Y</item>
+                      <item>−Z</item>
+                      <item>+X</item>
+                      <item>−X</item>
+                    </items>
+                  </object>
+                </property>
+                <signal name="notify::selected" handler="on_up_selected"/>
+              </object>
+            </child>
+          </object>
+        </child>
+        <child>
+          <object class="AdwPreferencesGroup">
+            <child>
+              <object class="GtkButton">
+                <property name="label" translatable="yes">Restore Defaults</property>
+                <property name="halign">center</property>
+                <signal name="clicked" handler="on_restore_defaults"/>
+                <style>
+                  <class name="destructive-action"/>
+                  <class name="pill"/>
+                </style>
+              </object>
+            </child>
+          </object>
+        </child>
+      </object>
+    </child>
+  </template>
+</interface>

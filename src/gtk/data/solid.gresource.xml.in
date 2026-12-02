@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Resources of Solid, compiled by glib-compile-resources. The prefix is the application ID
+     as a path, which is also the resource base path of the Adw.Application: it finds the icons
+     under icons/ by itself. -->
+<gresources>
+  <gresource prefix="@SOLID_RESOURCE_PREFIX@">
+    <file>ui/window.ui</file>
+    <file>ui/preferences.ui</file>
+    <file>ui/shortcuts-dialog.ui</file>
+    <file alias="icons/hicolor/scalable/apps/@SOLID_APP_ID@.svg">icons/solid.svg</file>
+    <file alias="icons/hicolor/symbolic/apps/@SOLID_APP_ID@-symbolic.svg">icons/solid-symbolic.svg</file>
+  </gresource>
+</gresources>
