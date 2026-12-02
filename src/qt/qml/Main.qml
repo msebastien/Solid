@@ -1,5 +1,5 @@
-// The window manager. It makes the windows on request of Backend, remembers which one was
-// active last, and destroys each window once its 3D view released its graphics: a closed window
+// The window manager. It makes the windows on request of Backend, remembers in which order they
+// were active, and destroys each window once its 3D view released its graphics: a closed window
 // is only hidden, its scene graph and its renderer stay alive until it is destroyed.
 import QtQuick
 import Solid.Backend
@@ -11,6 +11,11 @@ QtObject {
     property var windows: []
     // The closed ones, polled until their view released its graphics.
     property var closing: []
+    // The open windows, the one that was active last at the end. A window that is closed leaves
+    // the list at once (it is only hidden until the reaper destroys it), so that the one before it
+    // takes over, as the active window of the GTK frontend does.
+    property var recent: []
+    // The window that requests of Backend (a file, a toast) go to: null if none is open.
     property var lastActive: null
     // Python writes a toast to the standard error unless a visible window can show it.
     onLastActiveChanged: Backend.setToastAvailable(root.lastActive !== null)
@@ -20,22 +25,40 @@ QtObject {
         SolidWindow {}
     }
 
-    function createWindow(path) {
-        const window = windowComponent.createObject(null, { "initialPath": path });
+    function createWindow(path, notLocal) {
+        const window = windowComponent.createObject(null, {
+                "initialPath": path,
+                "initialNotLocal": notLocal === true
+            });
         if (window === null) {
             console.error("Main: the window could not be created");
             root.finishIfEmpty();
             return null;
         }
         root.windows = root.windows.concat([window]);
-        root.lastActive = window;
+        root.touch(window);
         window.activeChanged.connect(() => {
-            if (window.active) {
-                root.lastActive = window;
+            if (window.active && !window.closed) {
+                root.touch(window);
             }
         });
-        window.closing.connect(() => root.closing = root.closing.concat([window]));
+        window.closing.connect(() => {
+            root.forget(window);
+            root.closing = root.closing.concat([window]);
+        });
         return window;
+    }
+
+    // The window is the most recently used one.
+    function touch(window) {
+        root.recent = root.recent.filter(other => other !== window).concat([window]);
+        root.lastActive = window;
+    }
+
+    // The window is closed: the one that was active before it is the active one again.
+    function forget(window) {
+        root.recent = root.recent.filter(other => other !== window);
+        root.lastActive = root.recent.length > 0 ? root.recent[root.recent.length - 1] : null;
     }
 
     // Brings a window to the front, also when it was minimized.
@@ -48,16 +71,19 @@ QtObject {
     }
 
     // An existing window shows the model, as an image viewer does (no path: it is only brought
-    // to the front). There is always one unless the application is quitting.
-    function openInActive(path) {
+    // to the front; notLocal: it tells that the file asked for cannot be opened). There is always
+    // one unless the application is quitting.
+    function openInActive(path, notLocal) {
         const target = root.lastActive;
         if (target !== null && target.visible) {
             root.raise(target);
-            if (path !== "") {
+            if (notLocal) {
+                target.showNotLocal();
+            } else if (path !== "") {
                 target.openPath(path);
             }
         } else if (!root.shuttingDown) {
-            root.createWindow(path);
+            root.createWindow(path, notLocal);
         }
     }
 
@@ -80,9 +106,7 @@ QtObject {
                 const view = window.view;
                 const released = view === null || !view.hasGraphics;
                 if (released || window.closingTicks > 100) {
-                    if (root.lastActive === window) {
-                        root.lastActive = null;
-                    }
+                    root.forget(window);
                     root.windows = root.windows.filter(other => other !== window);
                     window.destroy();
                 } else {
@@ -98,10 +122,13 @@ QtObject {
     readonly property Connections backend: Connections {
         target: Backend
         function onOpenRequested(path) {
-            root.openInActive(path);
+            root.openInActive(path, false);
+        }
+        function onNotLocalRequested() {
+            root.openInActive("", true);
         }
         function onActivateRequested() {
-            root.openInActive("");
+            root.openInActive("", false);
         }
         function onNewWindowRequested() {
             if (!root.shuttingDown) {
@@ -127,5 +154,5 @@ QtObject {
         }
     }
 
-    Component.onCompleted: root.createWindow(Backend.initialFile)
+    Component.onCompleted: root.createWindow(Backend.initialFile, Backend.initialNotLocal)
 }

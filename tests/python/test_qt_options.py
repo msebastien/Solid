@@ -5,6 +5,7 @@ shortcuts as the QML files use it."""
 from __future__ import annotations
 
 import json
+import os
 import re
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -101,6 +102,78 @@ def test_hdri_filter_lists_the_image_suffixes() -> None:
         assert files.case_insensitive_glob(suffix) in only
 
 
+# -- command line -------------------------------------------------------------------------
+
+
+def test_a_relative_path_is_made_absolute_without_following_links(tmp_path: Path) -> None:
+    real = tmp_path / "real"
+    real.mkdir()
+    (real / "m.obj").write_bytes(b"")
+    (tmp_path / "link").symlink_to(real)
+    assert files.command_line_path("link/m.obj", str(tmp_path)) == tmp_path / "link" / "m.obj"
+    assert files.command_line_path("./real/../link/./m.obj", str(tmp_path)) == (
+        tmp_path / "link" / "m.obj"
+    )
+    assert files.command_line_path(str(tmp_path / "link" / "m.obj")) == tmp_path / "link" / "m.obj"
+
+
+def test_a_relative_path_uses_the_current_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    assert files.command_line_path("a/b.glb") == Path(os.path.abspath("a/b.glb"))
+    assert files.command_line_path("") == tmp_path
+
+
+@pytest.mark.parametrize(
+    "argument, expected",
+    [
+        ("file:///tmp/a.glb", "/tmp/a.glb"),
+        ("file:/tmp/a.glb", "/tmp/a.glb"),
+        ("FILE:///tmp/a.glb", "/tmp/a.glb"),
+        ("file://localhost/tmp/a.glb", "/tmp/a.glb"),
+        ("file:///tmp/a%20b%C3%A9.glb", "/tmp/a bé.glb"),
+        ("file:///tmp/x/../a.glb", "/tmp/a.glb"),
+        ("file:///tmp/a%25b.glb", "/tmp/a%b.glb"),
+        ("/tmp/file:///a.glb", "/tmp/file:/a.glb"),  # an absolute path is never a URI
+        ("./file:///a.glb", "/work/file:/a.glb"),  # nor is a path that starts with a dot
+        ("a:b/c.glb", None),  # a scheme, as GLib reads it
+    ],
+)
+def test_file_uris_name_local_files(argument: str, expected: str | None) -> None:
+    result = files.command_line_path(argument, "/work")
+    assert result == (Path(expected) if expected is not None else None)
+
+
+@pytest.mark.parametrize(
+    "argument",
+    [
+        "file://server/share/a.glb",
+        "file://example.org/a.glb",
+        "file:relative.glb",
+        "file://localhost",  # no path
+        "file:///tmp/a%00b.glb",
+        "http://example.org/a.glb",
+        "sftp://host/a.glb",
+    ],
+)
+def test_other_uris_are_not_local_files(argument: str) -> None:
+    assert files.command_line_path(argument, "/work") is None
+
+
+def test_percent_escapes_that_are_not_utf8_are_kept_as_bytes() -> None:
+    result = files.command_line_path("file:///tmp/a%FFb.glb")
+    assert result is not None and os.fsencode(result) == b"/tmp/a\xffb.glb"
+
+
+def test_command_line_files_open_the_first_argument_only_if_it_is_local() -> None:
+    assert files.command_line_files([], "/w") == files.CommandLineFiles()
+    local = files.command_line_files(["a.glb", "file:///b.glb", "http://h/c.glb"], "/w")
+    assert local == files.CommandLineFiles((Path("/w/a.glb"), Path("/b.glb")))
+    remote = files.command_line_files(["http://h/c.glb", "a.glb"], "/w")
+    assert remote == files.CommandLineFiles((), not_local=True)  # a.glb is not shown instead
+
+
 # -- second launch ------------------------------------------------------------------------
 
 
@@ -173,6 +246,21 @@ def _line(**fields: object) -> bytes:
 )
 def test_a_bad_message_is_rejected_without_raising(data: bytes) -> None:
     assert instance_message.decode(data) is None
+
+
+def test_not_local_travels_with_the_request() -> None:
+    request = instance_message.decode(instance_message.encode([], "tok", not_local=True))
+    assert request == instance_message.Request((), "tok", True)
+    assert instance_message.decode(instance_message.encode([Path("/a.glb")])) == (
+        instance_message.Request((Path("/a.glb"),), "", False)
+    )
+    assert instance_message.decode(_line(files=[], not_local="yes")) is None
+    assert instance_message.decode(_line(files=[])) == instance_message.Request()
+
+
+def test_the_confirmation_is_a_line_that_differs_from_the_acknowledgement() -> None:
+    assert instance_message.COMMIT.endswith(b"\n") and instance_message.ACK.endswith(b"\n")
+    assert instance_message.COMMIT != instance_message.ACK
 
 
 def test_unknown_fields_are_ignored() -> None:

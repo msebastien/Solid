@@ -15,6 +15,7 @@ from pathlib import Path
 
 __all__ = [
     "ACK",
+    "COMMIT",
     "MAX_FILES",
     "MAX_MESSAGE_BYTES",
     "MAX_TOKEN_LENGTH",
@@ -43,7 +44,14 @@ MAX_SOCKET_PATH = 100
 """A socket path must fit ``sockaddr_un.sun_path`` (108 bytes with the end); stay below."""
 
 ACK = b"ok\n"
-"""What the running instance answers to a message it accepted."""
+"""What the running instance answers to a message it accepted: it is alive and will act on it as
+soon as the sender confirms."""
+
+COMMIT = b"go\n"
+"""What the sender writes once it has read the acknowledgement. The running instance acts on a
+message only after this: a sender that gave up waiting (the instance was busy starting) closes
+the connection without it, and its request, which may sit in the socket for long, is dropped
+instead of opening the file a second time next to the process that took over."""
 
 
 @dataclass(frozen=True)
@@ -53,19 +61,25 @@ class Request:
     Attributes:
         files: Absolute paths of the models to open (the first one is shown); possibly empty.
         activation_token: ``XDG_ACTIVATION_TOKEN`` of the second launch, or an empty string.
+        not_local: The first file given is not on this computer (``files`` is then empty): the
+            instance tells the user instead of opening anything.
     """
 
     files: tuple[Path, ...] = ()
     activation_token: str = ""
+    not_local: bool = False
 
 
-def encode(files: tuple[Path, ...] | list[Path], activation_token: str = "") -> bytes:
+def encode(
+    files: tuple[Path, ...] | list[Path], activation_token: str = "", not_local: bool = False
+) -> bytes:
     """Return the message that asks the running instance to show ``files``.
 
     Args:
         files: The models given on the command line; relative paths are made absolute (the
             running instance has another working directory).
         activation_token: The ``XDG_ACTIVATION_TOKEN`` of the environment, or an empty string.
+        not_local: The first file given is not on this computer.
 
     Returns:
         One line of JSON, newline included. Files that would make it exceed
@@ -77,7 +91,13 @@ def encode(files: tuple[Path, ...] | list[Path], activation_token: str = "") -> 
     while True:
         line = (
             json.dumps(
-                {"version": PROTOCOL, "files": paths, "activation_token": token}, ensure_ascii=True
+                {
+                    "version": PROTOCOL,
+                    "files": paths,
+                    "activation_token": token,
+                    "not_local": bool(not_local),
+                },
+                ensure_ascii=True,
             ).encode("ascii")
             + b"\n"
         )
@@ -124,11 +144,16 @@ def decode(data: bytes) -> Request | None:
         return None
     files = message.get("files", [])
     token = message.get("activation_token", "")
+    not_local = message.get("not_local", False)
+    if not isinstance(not_local, bool):
+        return None
     if not isinstance(files, list) or len(files) > MAX_FILES:
         return None
     if not all(_valid_path(path) for path in files) or not _valid_token(token):
         return None
-    return Request(files=tuple(Path(path) for path in files), activation_token=token)
+    return Request(
+        files=tuple(Path(path) for path in files), activation_token=token, not_local=not_local
+    )
 
 
 def server_name(app_id: str, uid: int, runtime_dir: str | None) -> str:

@@ -1,6 +1,8 @@
 # Regenerates translations/po/solid.pot from translations/po/POTFILES.in. Run by the target
 # solid-pot (cmake -P): the QML files of the Qt frontend need another xgettext language than the
-# rest, so the list is split in two passes whose catalogs are merged.
+# rest, so the list is split in two passes whose catalogs are merged. msgcat is run without
+# --use-first: it would keep one occurrence of the messages that both passes found and drop the
+# source references of the other (there are no translations whose text could conflict).
 #
 #   Python, GtkBuilder, metainfo: _("text"), translate("text"), ngettext("one", "many", n),
 #     _mark("text") (a message that is translated later)
@@ -40,7 +42,7 @@ if(_qml)
         message(FATAL_ERROR "xgettext failed on the QML files")
     endif()
     execute_process(
-        COMMAND "${MSGCAT}" --use-first --sort-by-file
+        COMMAND "${MSGCAT}" --sort-by-file
             -o "${_work}/solid.pot" "${_work}/.solid-main.pot" "${_work}/.solid-qml.pot"
         WORKING_DIRECTORY "${ROOT}" RESULT_VARIABLE _result)
     file(REMOVE "${_work}/.solid-main.pot" "${_work}/.solid-qml.pot")

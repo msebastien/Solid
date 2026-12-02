@@ -37,7 +37,7 @@ from . import instance_message, shortcuts
 QML_MODULE = "Solid.Backend"
 """The QML import name."""
 
-LOCAL_HOSTS = ("", "localhost")
+LOCAL_HOSTS = files.LOCAL_HOSTS
 """Hosts of a ``file:`` URL that name this computer."""
 
 
@@ -52,6 +52,10 @@ class Backend(QObject):
 
     openRequested = Signal(str)
     """Open a model in the window that was active last (a path)."""
+
+    notLocalRequested = Signal()
+    """Tell the user, in the window that was active last, that the file asked for (a second
+    launch with a URI of another computer) cannot be opened."""
 
     activateRequested = Signal()
     """Bring the window that was active last to the front (a second launch without a file)."""
@@ -75,6 +79,7 @@ class Backend(QObject):
         on_windows_closed: Callable[[], None],
         on_fatal: Callable[[str], None],
         initial_file: str = "",
+        initial_not_local: bool = False,
     ) -> None:
         """Create the backend.
 
@@ -84,6 +89,8 @@ class Backend(QObject):
             on_windows_closed: Called once the last window is gone and its graphics released.
             on_fatal: Called with a message when Qt Quick cannot start its scene graph.
             initial_file: The model given on the command line, or an empty string.
+            initial_not_local: The command line gave a URI of another computer: the first
+                window says that it cannot be opened.
         """
         super().__init__()
         self._state = state
@@ -91,6 +98,7 @@ class Backend(QObject):
         self._on_windows_closed = on_windows_closed
         self._on_fatal = on_fatal
         self._initial_file = initial_file
+        self._initial_not_local = initial_not_local
         self._views: list[QObject] = []
         self._toast_available = False
 
@@ -100,6 +108,11 @@ class Backend(QObject):
     def initialFile(self) -> str:
         """The model given on the command line, or an empty string."""
         return self._initial_file
+
+    @Property(bool, constant=True)  # type: ignore[misc]
+    def initialNotLocal(self) -> bool:
+        """Whether the command line asked for a file that is not on this computer."""
+        return self._initial_not_local
 
     @Property("QStringList", constant=True)  # type: ignore[misc]
     def fileNameFilters(self) -> list[str]:
@@ -293,7 +306,9 @@ class Backend(QObject):
         if token:
             os.environ["XDG_ACTIVATION_TOKEN"] = token
         try:
-            if request.files:
+            if request.not_local:
+                self.notLocalRequested.emit()
+            elif request.files:
                 self.openRequested.emit(str(request.files[0]))
             else:
                 self.activateRequested.emit()
