@@ -10,6 +10,7 @@
 #include <QtCore/QPointer>
 #include <QtCore/QThread>
 #include <QtGui/QOpenGLContext>
+#include <QtGui/QOpenGLFunctions>
 #include <QtGui/qopenglcontext_platform.h>
 #include <QtOpenGL/QOpenGLFramebufferObject>
 #include <QtOpenGL/QOpenGLFramebufferObjectFormat>
@@ -188,7 +189,9 @@ public:
         }
         if (viewer_->hasGraphics()) {
             try {
-                (void)viewer_->renderFrame();
+                if (viewer_->renderFrame()) {
+                    makeOpaque();
+                }
             } catch (const std::exception& error) {
                 link_->reportFailure(describe(error));
             }
@@ -202,6 +205,31 @@ public:
     }
 
 private:
+    /// Writes alpha 1 over the whole framebuffer object, the colors untouched.
+    ///
+    /// f3d clears the background with the alpha of its renderer, which is 0 (the framebuffer
+    /// object has 8 alpha bits): the colors are right but Qt Quick composites the texture as
+    /// premultiplied alpha, so the page behind the item shows through. The view is opaque by
+    /// contract, it draws its own background. Only the alpha channel is written, so nothing a
+    /// model, a skybox or a blurred background drew is changed. The color mask is restored
+    /// here; the scissor test and the clear color are put back by
+    /// QQuickOpenGLUtils::resetOpenGLState() in render().
+    ///
+    /// Render thread, context current, after a frame was drawn into the bound framebuffer.
+    void makeOpaque() {
+        QOpenGLContext* const context = QOpenGLContext::currentContext();
+        if (context == nullptr || framebufferObject() == nullptr) {
+            return;
+        }
+        QOpenGLFunctions* const gl = context->functions();
+        framebufferObject()->bind(); // f3d may have bound another target
+        gl->glDisable(GL_SCISSOR_TEST);
+        gl->glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_TRUE);
+        gl->glClearColor(0.0F, 0.0F, 0.0F, 1.0F);
+        gl->glClear(GL_COLOR_BUFFER_BIT);
+        gl->glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    }
+
     void attach() {
         try {
             viewer_->attachGraphics(solid::GlBackend::Auto);
