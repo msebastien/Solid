@@ -1,0 +1,14 @@
+# Corrections of the generated stub (nanobind.stubgen --pattern-file).
+# Module attribute set from C++, which stubgen does not list.
+libsolid\._core\.__suffix__:
+    __version__: str
+
+# A one element tuple is printed without its trailing comma.
+libsolid\._core\.ModelLoaded\.__match_args__:
+    __match_args__ = ("info",)
+libsolid\._core\.NavigatorChanged\.__match_args__:
+    __match_args__ = ("state",)
+libsolid\._core\.OperationFailed\.__match_args__:
+    __match_args__ = ("message",)
+libsolid\._core\.LoadFailed\.__match_args__:
+    __match_args__ = ("path", "error")
