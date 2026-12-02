@@ -1,7 +1,9 @@
 #pragma once
 
+/// @cond INTERNAL
 /// @file viewer_link.hpp
-/// @brief Thread-safe bridge between the Viewer threads and the GUI thread item (internal).
+/// @brief Thread-safe bridge between the Viewer threads and the GUI thread item.
+/// @internal
 
 #include <QtCore/QPointer>
 #include <QtCore/QString>
@@ -15,10 +17,10 @@ namespace solid::qt {
 
 class SolidView;
 
-/// Kind of the OpenGL context seen by the render thread.
+/// @brief Kind of the OpenGL context seen by the render thread.
 enum class ContextKind : std::uint8_t { None, Egl, Glx, Other };
 
-/// What the render thread did, for tests and diagnostics. See SolidView::diagnostics().
+/// @brief What the render thread did, for tests and diagnostics. See SolidView::diagnostics().
 struct RenderStatistics {
     std::uint64_t frames = 0;  ///< Calls of render() that completed.
     int renderers = 0;         ///< Renderers created.
@@ -31,17 +33,22 @@ struct RenderStatistics {
     int releasesOnGuiThread = 0; ///< ... on the GUI thread (must stay 0).
 };
 
-/// What the notifier of the Viewer, the render thread and the item share.
+/// @brief What the notifier of the Viewer, the render thread and the item share.
+/// @internal
 ///
-/// It is reference counted and never owns the item nor the Viewer (a Viewer owning a notifier
-/// owning a link owning the Viewer would be a cycle). The item is only ever dereferenced from
-/// the GUI thread, by the function posted to the event loop by wake(): the item is destroyed on
-/// that same thread, so a function that runs either finds it alive or finds the QPointer
-/// cleared. Nothing is posted to the item itself, which a foreign thread could not touch
-/// safely.
+/// Ownership: it is reference counted and never owns the item nor the Viewer (a Viewer owning a
+/// notifier owning a link owning the Viewer would be a cycle). The item is only ever
+/// dereferenced from the GUI thread, by the function posted to the event loop by wake(): the
+/// item is destroyed on that same thread, so a function that runs either finds it alive or
+/// finds the QPointer cleared. Nothing is posted to the item itself, which a foreign thread
+/// could not touch safely.
+///
+/// Threading: each member states the thread allowed to call it. The counters are atomics read
+/// with relaxed ordering, since they are only diagnostics.
 class ViewerLink : public std::enable_shared_from_this<ViewerLink> {
 public:
-    /// GUI thread.
+    /// @brief Creates the link of @p item. GUI thread.
+    /// @param[in] item The item to wake; not owned.
     explicit ViewerLink(SolidView* item);
 
     ViewerLink(const ViewerLink&) = delete;
@@ -50,23 +57,34 @@ public:
     ViewerLink& operator=(ViewerLink&&) = delete;
     ~ViewerLink() = default;
 
-    /// GUI thread, from the destructor of the item: pending and future wake-ups do nothing.
+    /// @brief Cuts the link: pending and future wake-ups do nothing.
+    /// @note GUI thread, from the destructor of the item.
     void detach();
 
-    /// Any thread. Asks the GUI thread to run SolidView::serviceViewer(). At most one request
-    /// is queued at a time. Never blocks and never throws out of a foreign thread.
+    /// @brief Asks the GUI thread to run SolidView::serviceViewer().
+    ///
+    /// At most one request is queued at a time. Never blocks and never throws out of a foreign
+    /// thread.
+    /// @note Any thread.
     void wake() noexcept;
 
-    /// Any thread. Queues @p message for operationFailed(), then wakes the GUI thread.
+    /// @brief Queues @p message for operationFailed(), then wakes the GUI thread.
+    /// @param[in] message Text shown to the user.
+    /// @note Any thread.
     void reportFailure(const QString& message) noexcept;
 
-    /// GUI thread. Takes the queued failure messages.
+    /// @brief Takes the queued failure messages.
+    /// @note GUI thread.
     [[nodiscard]] std::vector<QString> takeFailures();
 
-    /// Render thread. Records where the last frame was drawn; returns whether it changed.
+    /// @brief Records where the last frame was drawn.
+    /// @param[in] onGuiThread Whether the frame was drawn on the GUI thread (a defect).
+    /// @return Whether the recorded value changed.
+    /// @note Render thread.
     bool setRenderedOnGuiThread(bool onGuiThread) noexcept;
 
-    /// Any thread. Where the last frame was drawn (false before the first frame).
+    /// @brief Where the last frame was drawn (false before the first frame).
+    /// @note Any thread.
     [[nodiscard]] bool renderedOnGuiThread() const noexcept;
 
     /// @name Render thread notes (no wake-up: the GUI thread polls statistics())
@@ -78,7 +96,9 @@ public:
     void noteRelease(bool contextCurrent, bool onGuiThread) noexcept;
     /// @}
 
-    /// Any thread. A consistent enough snapshot of the notes.
+    /// @brief A consistent enough snapshot of the notes: each counter is exact, but they are not
+    ///        read together.
+    /// @note Any thread.
     [[nodiscard]] RenderStatistics statistics() const noexcept;
 
 private:
@@ -99,3 +119,5 @@ private:
 };
 
 } // namespace solid::qt
+
+/// @endcond
