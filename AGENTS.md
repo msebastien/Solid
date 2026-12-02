@@ -36,14 +36,15 @@ The graphical interface/frontend is selected at build time. This makes it possib
 ### C / C++ (`CMake` / `Make`)
 
 - **Configure & Build:** `cmake -B build -DCMAKE_BUILD_TYPE=Debug && cmake --build build -j`
-- **Sanitizer Build (ASan + UBSan):** `cmake -B build-san -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer" && cmake --build build-san -j`
+- **Sanitizer Build (ASan + UBSan):** `cmake --preset asan-ubsan && cmake --build build-san -j` (a ThreadSanitizer build is `cmake --preset tsan` in `build-tsan/`, tested with `ctest --test-dir build-tsan -R viewer`)
 - **Test Suite:** `ctest --test-dir build --output-on-failure`
-- **Format & Static Analysis:** `clang-format --dry-run --Werror src/* include/*` and `clang-tidy -p build src/*.cpp`
+- **Format & Static Analysis:** `clang-format --dry-run --Werror libsolid/solid/*.hpp libsolid/solid/*.cpp libsolid/python/*.cpp src/qt/plugin/*.cpp src/qt/plugin/*.hpp tests/cpp/*.cpp tests/cpp/*.hpp tests/qt/*.cpp` and `clang-tidy -p build libsolid/solid/*.cpp` (the Qt plugin sources need `--header-filter='.*/src/qt/.*'` and a build configured with `-DSOLID_FRONTEND=qt`)
 
 ### Python (`uv` / `pytest`)
 
 - **Sync Environment:** `uv sync`
-- **Test & Coverage:** `uv run pytest --cov --cov-report=term-missing`
+- **Test & Coverage:** `GLIBC_TUNABLES=glibc.rtld.optional_static_tls=4096 uv run pytest --cov --cov-report=term-missing`
+- **Runtime note:** `import f3d` (and therefore libsolid) fails with `libjemalloc.so.2: cannot allocate memory in static TLS block`, because OpenUSD pulls in jemalloc. Every Python run (tests, launcher, `.desktop` file) must start with `GLIBC_TUNABLES=glibc.rtld.optional_static_tls=4096` set in the environment *before* the interpreter starts. Never work around it with `LD_PRELOAD`.
 - **Type Check:** `uv run mypy --strict .` _(or `uv run pyright`)_
 - **Format & Lint:** `uv run ruff format --check . && uv run ruff check .` _(or `uv run black --check . && uv run flake8`)_
 
@@ -88,12 +89,17 @@ The graphical interface/frontend is selected at build time. This makes it possib
 - Zero UB.
 - Use `clang-tidy` as a linter.
 - Use `clang-format` for formatting code.
+- **libsolid code organization:**
+  - All `libsolid` code (core and Python binding) lives directly in the namespace `solid`. Nothing is declared in the global namespace, except what a library forces (the `NB_MODULE` entry point, nanobind `type_caster` specializations).
+  - Do not use unnamed namespaces, and do not create sub-namespaces. Use `static` for file-local functions and constants, and give file-local types names that are unique across the whole process.
+  - Headers and sources share one directory, `libsolid/solid/`. There is no separate `include/` directory. Public headers must not expose f3d types; the private headers (`engine_core.hpp`, `f3d_boundary.hpp`, `gl_context.hpp`, `c_numeric_locale.hpp`) are not installed.
+  - Comments explain intent, contracts (threading, ownership, units, failure behavior) and non-obvious facts, not what the code does. Public headers use Doxygen `///` comments.
 
 ### Python
 
 - Use `Python 3.14`.
 - Check at least one `pyproject.toml` file exists.
-- Always create and activate a virtual environment. (`./venv/` relative to the project's root).
+- Always create and activate a virtual environment. (`./.venv/` relative to the project's root).
 - Use `PySide` python bindings for Qt.
 - Use `PyGObject` python bindings for GTK.
 - Complete type annotations (`mypy --strict` / `pyright`)
@@ -109,6 +115,7 @@ Never hardcode user interface definitions and layouts directly into the python s
 
 - For `GTK4` with `libadwaita`, always define the graphical interface using `.ui` declarative files (a format that can be opened and edited with Glade).
 - For `Qt6` with `Kirigami`, always define the interface using the QML language within `.qml` declarative files, as is standard for all Qt Quick applications.
+- **Exception (Qt frontend only):** it may contain one C++ QML plugin, `src/qt/plugin/` (QML module `Solid.Viewer`), that hosts the OpenGL rendering item (`SolidView`). It is the only C++ GUI code allowed; UI layouts remain in `.qml` files and application logic remains in Python.
 
 **The GTK4 and Qt graphical interfaces must offer the same functionality. Any new feature must be added to both graphical interfaces, while taking into account the implementation requirements specific to each technology.**
 
