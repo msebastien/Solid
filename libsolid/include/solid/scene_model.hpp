@@ -17,14 +17,17 @@
 
 namespace solid {
 
-/// Everything needed to rebuild an engine: model, option overrides, camera and lights.
+/// @brief Everything needed to rebuild an engine: model, option overrides, camera and lights.
+///
+/// Only what was set through libsolid is recorded: an option left at its f3d default, or
+/// changed behind libsolid's back, is not part of the scene.
 struct SceneModel {
     std::optional<std::filesystem::path> modelPath; ///< Loaded model, if any.
     std::map<std::string, OptionValue> options;     ///< Options explicitly set through libsolid.
     std::optional<CameraPose> camera;               ///< Camera pose, if one has been established.
     std::vector<Light> lights;                      ///< libsolid lights, in insertion order.
 
-    /// Member-wise comparison.
+    /// @brief Member-wise comparison.
     bool operator==(const SceneModel&) const = default;
 };
 
