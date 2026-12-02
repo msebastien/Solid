@@ -1,0 +1,78 @@
+[build-system]
+requires = ["scikit-build-core>=0.11", "nanobind>=3.1"]
+build-backend = "scikit_build_core.build"
+
+[project]
+name = "libsolid"
+version = "0.1.0"
+description = "Python binding of libsolid, the 3D visualization engine of Solid (powered by libf3d)"
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.12"
+dependencies = [
+    "numpy>=1.26",
+    "pydantic>=2",
+]
+
+[dependency-groups]
+dev = [
+    "black",
+    "flake8",
+    "mypy",
+    "nanobind>=3.1",
+    "pydantic>=2",
+    "pytest",
+    "pytest-cov",
+]
+
+[tool.scikit-build]
+minimum-version = "build-system.requires"
+cmake.source-dir = "."
+cmake.build-type = "Release"
+cmake.define = { SOLID_BUILD_PYTHON = "ON", SOLID_BUILD_TESTS = "OFF", CMAKE_CXX_COMPILER = "clang++" }
+build-dir = "build-wheel/{wheel_tag}"
+wheel.py-api = "cp312"
+wheel.packages = ["libsolid/python/libsolid"]
+sdist.include = ["libsolid", "cmake", "CMakeLists.txt", "tests/data"]
+
+[tool.black]
+line-length = 100
+target-version = ["py312"]
+extend-exclude = "_core\\.pyi"
+
+[tool.mypy]
+strict = true
+python_version = "3.12"
+mypy_path = ["libsolid/python", "tests/python", "tests/window"]
+files = ["libsolid/python", "tests/python", "tests/window"]
+explicit_package_bases = true
+
+[[tool.mypy.overrides]]
+# nanobind prints "os.PathLike" without its type argument in the generated stub.
+module = "libsolid._core"
+disallow_any_generics = false
+
+[[tool.mypy.overrides]]
+# The window test apps use the system toolkits, which the development environment does not
+# install (they are not dependencies of libsolid) and which are Any-typed or untyped.
+module = ["gi", "gi.*", "PySide6", "PySide6.*", "shiboken6", "shiboken6.*", "gtk_window", "qt_window"]
+ignore_missing_imports = true
+disallow_subclassing_any = false
+disallow_untyped_decorators = false
+disallow_any_unimported = false
+warn_unused_ignores = false
+warn_return_any = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests/python"]
+addopts = "-ra"
+markers = ["window: opens real GTK4 or Qt Quick windows (needs a graphical session)"]
+
+[tool.uv]
+# Keep every uv artifact inside the project (AGENTS.md section 6).
+cache-dir = ".venv/uv-cache"
+# The development environment only holds the dependencies: libsolid is built by CMake
+# (-DSOLID_BUILD_PYTHON=ON) and imported from the build tree (PYTHONPATH=<build>/python, as
+# ctest does). An editable install would shadow that build tree, since scikit-build-core's
+# redirect finder takes precedence over PYTHONPATH. Wheels are still built by `uv build`.
+package = false
