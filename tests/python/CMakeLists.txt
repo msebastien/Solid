@@ -32,6 +32,7 @@ set(_python_tests
     test_settings
     test_viewer_settings
     test_solid_common
+    test_app_state
     test_engine
     test_viewer
     test_lifetime

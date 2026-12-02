@@ -263,7 +263,7 @@ class SmokeTest:
         window.activate_action("win.grid", None)
         report.step("settings.grid_toggle_is_shared", app.settings.grid is not grid_before)
         window.activate_action("win.grid", None)
-        app._save_now()
+        app._state.flush()
         from solid_common import settings_file
 
         saved = json.loads(settings_file().read_text(encoding="utf-8"))

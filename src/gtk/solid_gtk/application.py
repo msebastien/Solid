@@ -8,6 +8,7 @@ windows and kept in ``settings.json`` after a short delay, so that dragging a sl
 from __future__ import annotations
 
 import sys
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -19,23 +20,12 @@ gi.require_version("Adw", "1")
 from gi.repository import Adw, Gio, GLib, Gtk  # noqa: E402
 
 import libsolid  # noqa: E402
-from solid_common import (  # noqa: E402
-    FileFilter,
-    UiState,
-    build_file_filter,
-    load_settings,
-    load_ui_state,
-    save_settings,
-    save_ui_state,
-)
+from solid_common import AppState, FileFilter, build_file_filter  # noqa: E402
 
 from ._config import APP_ID, RESOURCE_PREFIX, VERSION  # noqa: E402
 from .i18n import _  # noqa: E402
 from .preferences import SolidPreferencesDialog  # noqa: E402
 from .window import SolidWindow  # noqa: E402
-
-SAVE_DELAY_MS = 500
-"""Quiet time after a change before the preferences are written."""
 
 APP_ACCELERATORS: dict[str, list[str]] = {
     # Only combinations with a modifier: application accelerators run in the capture phase and
@@ -54,6 +44,20 @@ APP_ACCELERATORS: dict[str, list[str]] = {
 }
 
 
+class _GlibScheduler:
+    """The delayed save of ``AppState`` on the GLib main loop."""
+
+    def schedule(self, delay_ms: int, callback: Callable[[], None]) -> object:
+        def run() -> bool:
+            callback()
+            return bool(GLib.SOURCE_REMOVE)
+
+        return GLib.timeout_add(delay_ms, run)
+
+    def cancel(self, handle: object) -> None:
+        GLib.source_remove(handle)
+
+
 class SolidApplication(Adw.Application):  # type: ignore[misc]
     """The Solid application. It is the host of its windows and of the preferences dialog."""
 
@@ -64,20 +68,15 @@ class SolidApplication(Adw.Application):  # type: ignore[misc]
             flags=Gio.ApplicationFlags.HANDLES_OPEN,
             resource_base_path=RESOURCE_PREFIX,
         )
-        self._settings = libsolid.ViewerSettings()
-        self._ui_state = UiState()
+        self._state = AppState(_GlibScheduler(), self._report_save_failure)
         self._file_filter = FileFilter((), ())
-        self._startup_error: str | None = None
-        self._save_source = 0
-        self._dirty_settings = False
-        self._dirty_state = False
 
     # -- WindowHost / PreferencesHost -------------------------------------------------------
 
     @property
     def settings(self) -> libsolid.ViewerSettings:
         """The render preferences shared by every window."""
-        return self._settings
+        return self._state.settings
 
     @property
     def file_filter(self) -> FileFilter:
@@ -87,7 +86,7 @@ class SolidApplication(Adw.Application):  # type: ignore[misc]
     @property
     def last_folder(self) -> Path | None:
         """Folder of the last opened model."""
-        return self._ui_state.last_folder
+        return self._state.last_folder
 
     def update_settings(self, settings: libsolid.ViewerSettings) -> None:
         """Adopt new preferences: apply them to every window and keep them.
@@ -95,60 +94,21 @@ class SolidApplication(Adw.Application):  # type: ignore[misc]
         Args:
             settings: The new preferences.
         """
-        before = self._settings.to_options()
-        after = settings.to_options()
-        changed = {name for name, value in after.items() if before.get(name) != value}
-        self._settings = settings
+        changed = self._state.update_settings(settings)
         for window in self._windows():
             window.apply_settings(settings, changed)
-        self._dirty_settings = True
-        self._schedule_save()
 
     def remember_open(self, path: Path) -> None:
         """Record the folder of the model that was just requested."""
-        folder = path.parent
-        if folder != self._ui_state.last_folder:
-            self._ui_state = self._ui_state.model_copy(update={"last_folder": folder})
-            self._dirty_state = True
-            self._schedule_save()
+        self._state.remember_open(path)
 
-    def remember_window(self, width: int, height: int, maximized: bool) -> None:
+    def remember_window(
+        self, width: int, height: int, maximized: bool, fullscreen: bool = False
+    ) -> None:
         """Record the window geometry, keeping the normal size while maximized."""
-        update: dict[str, Any] = {"maximized": maximized}
-        if not maximized and width > 0 and height > 0:
-            update.update(width=width, height=height)
-        try:
-            self._ui_state = UiState.model_validate({**self._ui_state.model_dump(), **update})
-        except ValueError:
-            return
-        self._dirty_state = True
-        self._schedule_save()
+        self._state.remember_window(width, height, maximized, fullscreen)
 
     # -- saving -----------------------------------------------------------------------------
-
-    def _schedule_save(self) -> None:
-        if self._save_source:
-            GLib.source_remove(self._save_source)
-        self._save_source = GLib.timeout_add(SAVE_DELAY_MS, self._save_now)
-
-    def _save_now(self) -> bool:
-        self._save_source = 0
-        errors: list[OSError] = []
-        if self._dirty_settings:
-            try:
-                save_settings(self._settings)
-                self._dirty_settings = False
-            except OSError as error:
-                errors.append(error)
-        if self._dirty_state:
-            try:
-                save_ui_state(self._ui_state)
-                self._dirty_state = False
-            except OSError as error:
-                errors.append(error)
-        for failure in errors:  # the flags stay set: the next change or the shutdown retries
-            self._report_save_failure(failure)
-        return GLib.SOURCE_REMOVE
 
     def _report_save_failure(self, error: OSError) -> None:
         window = self.get_active_window()
@@ -167,12 +127,7 @@ class SolidApplication(Adw.Application):  # type: ignore[misc]
             libsolid.Runtime.supported_formats(),
             lambda extension: libsolid.Runtime.is_navigable_file_name(f"model.{extension}"),
         )
-        loaded_settings = load_settings()
-        loaded_state = load_ui_state()
-        self._settings = loaded_settings.value
-        self._ui_state = loaded_state.value
-        errors = [error for error in (loaded_settings.error, loaded_state.error) if error]
-        self._startup_error = "\n".join(errors) or None
+        self._state.load()
         self._create_actions()
         for action, accelerators in APP_ACCELERATORS.items():
             self.set_accels_for_action(action, accelerators)
@@ -195,9 +150,7 @@ class SolidApplication(Adw.Application):  # type: ignore[misc]
         """
         for window in self._windows():
             window.shutdown()
-        if self._save_source:
-            GLib.source_remove(self._save_source)
-            self._save_now()
+        self._state.flush()
         Adw.Application.do_shutdown(self)
 
     # -- windows ----------------------------------------------------------------------------
@@ -215,12 +168,13 @@ class SolidApplication(Adw.Application):  # type: ignore[misc]
 
     def _new_window(self) -> SolidWindow:
         window = SolidWindow(self, self)
-        window.set_default_size(self._ui_state.width, self._ui_state.height)
-        if self._ui_state.maximized:
+        state = self._state.ui_state
+        window.set_default_size(state.width, state.height)
+        if state.maximized:
             window.maximize()
-        if self._startup_error is not None:
-            window.show_toast(self._startup_error)
-            self._startup_error = None
+        startup_error = self._state.take_startup_error()
+        if startup_error is not None:
+            window.show_toast(startup_error)
         return window
 
     # -- app actions ------------------------------------------------------------------------
