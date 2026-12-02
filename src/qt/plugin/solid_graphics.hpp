@@ -8,7 +8,7 @@
 
 namespace solid::qt {
 
-/// QML singleton (`SolidGraphics`, import `Solid.Viewer`) and C++ helper.
+/// @brief QML singleton (`SolidGraphics`, import `Solid.Viewer`) and C++ helper.
 ///
 /// libsolid draws with desktop OpenGL into a framebuffer object of Qt Quick. Qt Quick
 /// otherwise chooses its graphics API (RHI backend) by itself, and could pick Vulkan or
@@ -31,15 +31,19 @@ class SolidGraphics : public QObject {
     QML_SINGLETON
 
 public:
-    /// Creates the singleton.
+    /// @brief Creates the singleton.
+    /// @param[in] parent Owner, normally the QML engine.
     explicit SolidGraphics(QObject* parent = nullptr);
 
-    /// Selects desktop OpenGL (3.2 core, 24 bit depth, 8 bit stencil) for every QQuickWindow
-    /// created from now on. Idempotent. Returns false, and changes nothing, if a window
-    /// already exists (too late) or if there is no QGuiApplication.
+    /// @brief Selects desktop OpenGL (3.2 core, 24 bit depth, 8 bit stencil) for every
+    ///        QQuickWindow created from now on.
+    ///
+    /// Idempotent. GUI thread only.
+    /// @return true if the selection is in place. false, with nothing changed, if a window
+    ///         already exists (too late) or if there is no QGuiApplication.
     Q_INVOKABLE [[nodiscard]] static bool configureGraphics();
 
-    /// Same as configureGraphics(), callable on the singleton instance.
+    /// @brief Same as configureGraphics(), callable on the singleton instance.
     Q_INVOKABLE [[nodiscard]] bool configure() const;
 };
 
