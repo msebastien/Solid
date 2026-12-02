@@ -66,8 +66,10 @@ class WindowHost(Protocol):
     def remember_open(self, path: Path) -> None:
         """Record the folder of the model that was just requested."""
 
-    def remember_window(self, width: int, height: int, maximized: bool) -> None:
-        """Record the window geometry."""
+    def remember_window(
+        self, width: int, height: int, maximized: bool, fullscreen: bool = False
+    ) -> None:
+        """Record the window geometry (nothing is kept in fullscreen)."""
 
 
 def _number(value: int) -> str:
@@ -458,9 +460,9 @@ class SolidWindow(Adw.ApplicationWindow):  # type: ignore[misc]
         return False
 
     def _remember_geometry(self) -> None:
-        if self.is_fullscreen():  # the size of the screen is not the size of the window
-            return
-        self._host.remember_window(self.get_width(), self.get_height(), self.is_maximized())
+        self._host.remember_window(
+            self.get_width(), self.get_height(), self.is_maximized(), self.is_fullscreen()
+        )
 
     def shutdown(self) -> None:
         """Destroy the window now, releasing the graphics (the application is quitting)."""

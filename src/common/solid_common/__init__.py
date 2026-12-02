@@ -6,8 +6,9 @@ files, the same file filters and the same user messages. Only libsolid is requir
 
 from __future__ import annotations
 
+from .app_state import AppState, Scheduler
 from .formats import FileFilter, build_file_filter
-from .load_errors import describe_load_failure
+from .load_errors import describe_kind, describe_load_failure, kind_from_int
 from .paths import config_dir, settings_file, state_dir, state_file
 from .settings_store import (
     Loaded,
@@ -19,12 +20,16 @@ from .settings_store import (
 )
 
 __all__ = [
+    "AppState",
     "FileFilter",
     "Loaded",
+    "Scheduler",
     "UiState",
     "build_file_filter",
     "config_dir",
+    "describe_kind",
     "describe_load_failure",
+    "kind_from_int",
     "load_settings",
     "load_ui_state",
     "save_settings",
