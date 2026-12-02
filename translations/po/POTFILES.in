@@ -7,4 +7,4 @@ src/gtk/data/ui/window.ui
 src/gtk/data/ui/preferences.ui
 src/gtk/data/ui/shortcuts-dialog.ui
 src/gtk/data/app.desktop.in
-src/gtk/data/app.metainfo.xml.in
+src/common/data/app.metainfo.xml.in

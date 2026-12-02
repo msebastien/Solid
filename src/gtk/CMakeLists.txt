@@ -11,20 +11,9 @@ if(NOT SOLID_BUILD_PYTHON)
         "-DPython_EXECUTABLE=<project>/.venv/bin/python")
 endif()
 
-# -- Application identity ------------------------------------------------------------------
-# One identifier drives the GApplication name, the resource prefix, the icon and the names of
-# the desktop and metainfo files. Change it here only.
-set(SOLID_APP_ID "io.github.msebastien.Solid" CACHE STRING "Reverse-DNS application ID")
-if(NOT SOLID_APP_ID MATCHES "^[A-Za-z_][A-Za-z0-9_-]*(\\.[A-Za-z_][A-Za-z0-9_-]*)+$")
-    message(FATAL_ERROR "SOLID_APP_ID '${SOLID_APP_ID}' is not a reverse-DNS identifier")
-endif()
-string(REPLACE "." "/" _app_path "${SOLID_APP_ID}")
-set(SOLID_RESOURCE_PREFIX "/${_app_path}" CACHE INTERNAL "Resource base path")
-
 # -- Toolchain -----------------------------------------------------------------------------
 find_program(SOLID_GLIB_COMPILE_RESOURCES glib-compile-resources REQUIRED)
-find_program(SOLID_MSGFMT msgfmt)
-find_program(SOLID_XGETTEXT xgettext)
+include(SolidTranslations)
 
 # The interpreter that runs the application must provide PyGObject. The project .venv does not
 # (PyGObject is a system package), so the first of these that does is used: the cache variable,
@@ -62,7 +51,7 @@ message(STATUS "GTK frontend interpreter: ${SOLID_GTK_PYTHON}")
 set(SOLID_GTK_STAGING "${CMAKE_BINARY_DIR}/gtk-python" CACHE INTERNAL "Importable GTK frontend packages")
 set(SOLID_GTK_RESOURCE_FILE "${CMAKE_BINARY_DIR}/share/solid/solid.gresource"
     CACHE INTERNAL "Compiled GResource bundle")
-set(SOLID_GTK_LOCALE_DIR "${CMAKE_BINARY_DIR}/share/locale")
+set(SOLID_GTK_LOCALE_DIR "${SOLID_LOCALE_DIR}")
 
 file(GLOB _gtk_sources CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/solid_gtk/*.py")
 list(FILTER _gtk_sources EXCLUDE REGEX "/_config\\.py$")
@@ -79,12 +68,13 @@ add_custom_target(solid_gtk_package ALL
 # -- Resources -----------------------------------------------------------------------------
 configure_file(data/solid.gresource.xml.in "${CMAKE_CURRENT_BINARY_DIR}/solid.gresource.xml" @ONLY)
 file(GLOB_RECURSE _data_files CONFIGURE_DEPENDS
-    "${CMAKE_CURRENT_SOURCE_DIR}/data/ui/*.ui" "${CMAKE_CURRENT_SOURCE_DIR}/data/icons/*.svg")
+    "${CMAKE_CURRENT_SOURCE_DIR}/data/ui/*.ui" "${PROJECT_SOURCE_DIR}/src/common/data/icons/*.svg")
 add_custom_command(
     OUTPUT "${SOLID_GTK_RESOURCE_FILE}"
     COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_BINARY_DIR}/share/solid"
     COMMAND "${SOLID_GLIB_COMPILE_RESOURCES}"
         "--sourcedir=${CMAKE_CURRENT_SOURCE_DIR}/data"
+        "--sourcedir=${PROJECT_SOURCE_DIR}/src/common/data"
         "--target=${SOLID_GTK_RESOURCE_FILE}"
         "${CMAKE_CURRENT_BINARY_DIR}/solid.gresource.xml"
     DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/solid.gresource.xml" ${_data_files}
@@ -98,7 +88,7 @@ configure_file(data/solid-launcher.in "${SOLID_LAUNCHER}" @ONLY
         WORLD_READ WORLD_EXECUTE)
 
 # The MIME types are only known once libsolid runs, so the placeholder survives configure_file
-# and tools/make_desktop.py fills it at build time.
+# and src/common/tools/make_desktop.py fills it at build time.
 set(SOLID_MIME_TYPES "@SOLID_MIME_TYPES@")
 configure_file(data/app.desktop.in "${CMAKE_CURRENT_BINARY_DIR}/app.desktop.in" @ONLY)
 set(SOLID_DESKTOP_FILE "${CMAKE_BINARY_DIR}/share/applications/${SOLID_APP_ID}.desktop"
@@ -107,46 +97,20 @@ add_custom_command(
     OUTPUT "${SOLID_DESKTOP_FILE}"
     COMMAND ${CMAKE_COMMAND} -E env ${SOLID_PYTHON_ENVIRONMENT}
         "PYTHONPATH=${SOLID_PYTHON_STAGING}:${SOLID_COMMON_STAGING}:${SOLID_GTK_STAGING}"
-        "${SOLID_GTK_PYTHON}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/make_desktop.py"
+        "${SOLID_GTK_PYTHON}" "${PROJECT_SOURCE_DIR}/src/common/tools/make_desktop.py"
         "${CMAKE_CURRENT_BINARY_DIR}/app.desktop.in" "${SOLID_DESKTOP_FILE}"
-    DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/app.desktop.in" tools/make_desktop.py
+    DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/app.desktop.in" "${PROJECT_SOURCE_DIR}/src/common/tools/make_desktop.py"
         solid_python_package solid_common_package solid_gtk_package
     COMMENT "Generating ${SOLID_APP_ID}.desktop"
     VERBATIM)
 
 set(SOLID_METAINFO_FILE "${CMAKE_BINARY_DIR}/share/metainfo/${SOLID_APP_ID}.metainfo.xml"
     CACHE INTERNAL "Generated AppStream metainfo")
-configure_file(data/app.metainfo.xml.in "${SOLID_METAINFO_FILE}" @ONLY)
+configure_file("${PROJECT_SOURCE_DIR}/src/common/data/app.metainfo.xml.in" "${SOLID_METAINFO_FILE}" @ONLY)
 
 # -- Translations --------------------------------------------------------------------------
-# The catalog is translations/po/solid.pot (target solid-pot, run by hand). Each language of
-# translations/po/LINGUAS is compiled into <build>/share/locale/<lang>/LC_MESSAGES/solid.mo.
-set(_po_dir "${PROJECT_SOURCE_DIR}/translations/po")
-set(_mo_files "")
-if(SOLID_MSGFMT AND EXISTS "${_po_dir}/LINGUAS")
-    file(STRINGS "${_po_dir}/LINGUAS" _linguas REGEX "^[^#]")
-    foreach(_lang IN LISTS _linguas)
-        set(_mo "${SOLID_GTK_LOCALE_DIR}/${_lang}/LC_MESSAGES/solid.mo")
-        add_custom_command(
-            OUTPUT "${_mo}"
-            COMMAND ${CMAKE_COMMAND} -E make_directory "${SOLID_GTK_LOCALE_DIR}/${_lang}/LC_MESSAGES"
-            COMMAND "${SOLID_MSGFMT}" --check -o "${_mo}" "${_po_dir}/${_lang}.po"
-            DEPENDS "${_po_dir}/${_lang}.po"
-            COMMENT "Compiling the ${_lang} translation"
-            VERBATIM)
-        list(APPEND _mo_files "${_mo}")
-    endforeach()
-endif()
-if(SOLID_XGETTEXT AND EXISTS "${_po_dir}/POTFILES.in")
-    add_custom_target(solid-pot
-        COMMAND "${SOLID_XGETTEXT}" --from-code=UTF-8 --add-comments --keyword=_ --keyword=translate --keyword=ngettext:1,2
-            "--files-from=translations/po/POTFILES.in"
-            --package-name=Solid --package-version=${PROJECT_VERSION}
-            -o "translations/po/solid.pot"
-        WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
-        COMMENT "Updating translations/po/solid.pot"
-        VERBATIM)
-endif()
+# Shared with the Qt frontend: cmake/SolidTranslations.cmake.
+solid_add_translations(_mo_files)
 
 add_custom_target(solid_gtk_data ALL
     DEPENDS "${SOLID_GTK_RESOURCE_FILE}" "${SOLID_DESKTOP_FILE}" ${_mo_files})
