@@ -17,6 +17,7 @@ namespace solid {
 
 // --- Natural ordering helpers ---
 
+/// Whether @p character is an ASCII digit, whatever the locale.
 static constexpr bool isDigit(char character) noexcept {
     return character >= '0' && character <= '9';
 }

@@ -1,5 +1,11 @@
 // OpenGL context detection through dlopen()/dlsym(), without linking libEGL or libGLX.
 // The EGL headers are only used for types and constants: the library is resolved at run time.
+//
+// Why: libsolid must work with whichever toolkit loaded GL (GTK on EGL or GLX, Qt on either),
+// and must load on a machine that has neither. Every function here is noexcept and reports a
+// failure as "no context" rather than throwing, since the callers are destructors and probes.
+// Thread-safety: the queries are stateless and may run on any thread, but the answer is about
+// the calling thread only (a GL context is current per thread).
 
 #include "internal/gl_context.hpp"
 
@@ -24,7 +30,10 @@ struct DlHandleCloser {
 using DlHandle = std::unique_ptr<void, DlHandleCloser>;
 
 /// Calls the zero-argument function @p symbol of @p libraryName if that library is already
-/// loaded. @return Its result, or null if the library, the symbol or a context is missing.
+/// loaded.
+/// @param[in] libraryName Soname, such as "libEGL.so.1". It is never loaded by this call.
+/// @param[in] symbol Name of a `void* (*)()` function, such as eglGetCurrentContext.
+/// @return Its result, or null if the library, the symbol or a context is missing.
 static void* queryCurrentContext(const char* libraryName, const char* symbol) noexcept {
     // RTLD_NOLOAD: a library that is not loaded cannot own the current context.
     const DlHandle library{dlopen(libraryName, RTLD_LAZY | RTLD_NOLOAD)};
@@ -39,6 +48,7 @@ static void* queryCurrentContext(const char* libraryName, const char* symbol) no
 }
 
 /// Resolves @p name in @p library as a function pointer of type @p Function (or null).
+/// @tparam Function Function pointer type of the symbol; it is not checked against the library.
 template <typename Function>
 static Function lookupSymbol(void* library, const char* name) noexcept {
     // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): see queryCurrentContext.
@@ -46,6 +56,8 @@ static Function lookupSymbol(void* library, const char* name) noexcept {
 }
 
 /// Whether @p display is, or can be made, an initialized EGL display.
+/// @param[in] library Handle of libEGL, which provides eglInitialize.
+/// @param[in] display A display, possibly EGL_NO_DISPLAY (never usable).
 static bool canInitializeDisplay(void* library, EGLDisplay display) noexcept {
     using Initialize = EGLBoolean (*)(EGLDisplay, EGLint*, EGLint*);
     const auto initialize = lookupSymbol<Initialize>(library, "eglInitialize");

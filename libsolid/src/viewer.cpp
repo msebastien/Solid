@@ -24,6 +24,7 @@ namespace solid {
 
 // --- Command queue ---
 
+/// Events collected while one batch of commands runs, published together by renderFrame().
 using ViewerEvents = std::vector<ViewerEvent>;
 
 /// How the queue treats a command when it is pushed.
@@ -35,14 +36,14 @@ enum class ViewerCommandKind : std::uint8_t {
 
 /// A queued operation on the engine, with the events it may produce.
 struct ViewerCommand final {
-    ViewerCommandKind kind;
-    std::function<void(Engine&, ViewerEvents&)> apply;
+    ViewerCommandKind kind;                            ///< How the queue treats the command.
+    std::function<void(Engine&, ViewerEvents&)> apply; ///< Runs on the GL thread, no lock held.
 };
 
 /// Pending requests. The queue and the size are guarded by Viewer::mutex_.
 struct Viewer::Commands {
-    std::deque<ViewerCommand> queue;
-    std::optional<std::pair<int, int>> size; ///< Latest requested size.
+    std::deque<ViewerCommand> queue;         ///< Commands in request order.
+    std::optional<std::pair<int, int>> size; ///< Latest requested size, applied before the queue.
 
     /// Queues a command, dropping the ones it supersedes. Requires Viewer::mutex_.
     void push(ViewerCommandKind kind, std::function<void(Engine&, ViewerEvents&)> apply) {

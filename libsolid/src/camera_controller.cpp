@@ -18,8 +18,12 @@ namespace solid {
 
 // --- Gesture tuning ---
 
+/// Rotation produced by a drag across the whole viewport height, in degrees. Tied to the
+/// viewport so that the gesture feels the same at any resolution.
 static constexpr double orbitDegreesPerViewportHeight = 180.0;
+/// Dolly steps produced by a drag across the whole viewport height.
 static constexpr double dollyStepsPerViewportHeight = 10.0;
+/// Bound of one scroll event, in steps (a magnification of about 1.4e4 at most).
 static constexpr double maxScrollSteps = 100.0;
 
 // --- Helpers ---
