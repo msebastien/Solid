@@ -42,6 +42,11 @@ if(SOLID_FRONTEND STREQUAL "qt")
     add_subdirectory(src/qt/plugin)
 endif()
 
+# Shared by both frontends and by their tests.
+if(SOLID_BUILD_PYTHON)
+    add_subdirectory(src/common)
+endif()
+
 if(SOLID_BUILD_TESTS)
     enable_testing()
     add_subdirectory(tests/cpp)
