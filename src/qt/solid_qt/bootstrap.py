@@ -9,7 +9,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-from PySide6.QtCore import QLibraryInfo
+from PySide6.QtCore import QLibrary, QLibraryInfo
 from PySide6.QtGui import QIcon
 from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtWidgets import QApplication
@@ -53,6 +53,24 @@ def select_style() -> str:
     return style
 
 
+def load_localization_library() -> bool:
+    """Load the KI18n QML library on the calling (GUI) thread.
+
+    ``libKF6I18nQml`` holds a global ``QObject`` (the event filter that follows the language of
+    the application), built when the library is loaded. QML loads its plugins on its own thread
+    (``QQmlThread``), so the library would be loaded there: the object would belong to that
+    thread, and the first ``KI18nContext`` (``Tr.qml``), created on the GUI thread, could not
+    install the filter on the application: ``QObject::installEventFilter(): Cannot filter events
+    for objects in a different thread.`` on every start. Loaded here first, before any QML file,
+    the object belongs to the GUI thread. A library that cannot be loaded is left to QML, which
+    reports it.
+
+    Returns:
+        Whether the library is loaded.
+    """
+    return QLibrary("KF6I18nQml", "6").load()
+
+
 def create_application(argv: list[str]) -> QApplication:
     """Create the application object.
 
@@ -66,6 +84,7 @@ def create_application(argv: list[str]) -> QApplication:
     i18n.setup(_config.GETTEXT_DOMAIN, _config.LOCALE_DIR)
     select_style()
     app = QApplication(argv[:1])
+    load_localization_library()
     app.setApplicationName("Solid")
     app.setApplicationDisplayName("Solid")
     app.setApplicationVersion(_config.VERSION)
