@@ -1,0 +1,166 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Keyboard shortcuts of Solid. The accelerators are the ones set in solid_gtk/application.py. -->
+<interface domain="solid">
+  <requires lib="gtk" version="4.0"/>
+  <requires lib="libadwaita" version="1.8"/>
+  <object class="AdwShortcutsDialog" id="shortcuts_dialog">
+    <child>
+      <object class="AdwShortcutsSection">
+        <property name="title" translatable="yes">General</property>
+        <child>
+          <object class="AdwShortcutsItem">
+            <property name="title" translatable="yes">Open a Model</property>
+            <property name="accelerator">&lt;Control&gt;o</property>
+          </object>
+        </child>
+        <child>
+          <object class="AdwShortcutsItem">
+            <property name="title" translatable="yes">New Window</property>
+            <property name="accelerator">&lt;Control&gt;n</property>
+          </object>
+        </child>
+        <child>
+          <object class="AdwShortcutsItem">
+            <property name="title" translatable="yes">Close Window</property>
+            <property name="accelerator">&lt;Control&gt;w</property>
+          </object>
+        </child>
+        <child>
+          <object class="AdwShortcutsItem">
+            <property name="title" translatable="yes">Preferences</property>
+            <property name="accelerator">&lt;Control&gt;comma</property>
+          </object>
+        </child>
+        <child>
+          <object class="AdwShortcutsItem">
+            <property name="title" translatable="yes">Keyboard Shortcuts</property>
+            <property name="accelerator">&lt;Control&gt;question</property>
+          </object>
+        </child>
+        <child>
+          <object class="AdwShortcutsItem">
+            <property name="title" translatable="yes">Quit</property>
+            <property name="accelerator">&lt;Control&gt;q</property>
+          </object>
+        </child>
+      </object>
+    </child>
+    <child>
+      <object class="AdwShortcutsSection">
+        <property name="title" translatable="yes">Browsing</property>
+        <child>
+          <object class="AdwShortcutsItem">
+            <property name="title" translatable="yes">Previous Model</property>
+            <property name="accelerator">Left Page_Up</property>
+          </object>
+        </child>
+        <child>
+          <object class="AdwShortcutsItem">
+            <property name="title" translatable="yes">Next Model</property>
+            <property name="accelerator">Right Page_Down</property>
+          </object>
+        </child>
+        <child>
+          <object class="AdwShortcutsItem">
+            <property name="title" translatable="yes">Model Information</property>
+            <property name="accelerator">&lt;Alt&gt;Return</property>
+          </object>
+        </child>
+        <child>
+          <object class="AdwShortcutsItem">
+            <property name="title" translatable="yes">Fullscreen</property>
+            <property name="accelerator">F11</property>
+          </object>
+        </child>
+      </object>
+    </child>
+    <child>
+      <object class="AdwShortcutsSection">
+        <property name="title" translatable="yes">View</property>
+        <child>
+          <object class="AdwShortcutsItem">
+            <property name="title" translatable="yes">Reset View</property>
+            <property name="accelerator">Home &lt;Control&gt;0</property>
+          </object>
+        </child>
+        <child>
+          <object class="AdwShortcutsItem">
+            <property name="title" translatable="yes">Front / Back View</property>
+            <property name="accelerator">1 &lt;Control&gt;1</property>
+          </object>
+        </child>
+        <child>
+          <object class="AdwShortcutsItem">
+            <property name="title" translatable="yes">Right / Left View</property>
+            <property name="accelerator">3 &lt;Control&gt;3</property>
+          </object>
+        </child>
+        <child>
+          <object class="AdwShortcutsItem">
+            <property name="title" translatable="yes">Top / Bottom View</property>
+            <property name="accelerator">7 &lt;Control&gt;7</property>
+          </object>
+        </child>
+        <child>
+          <object class="AdwShortcutsItem">
+            <property name="title" translatable="yes">Isometric View</property>
+            <property name="accelerator">9</property>
+          </object>
+        </child>
+        <child>
+          <object class="AdwShortcutsItem">
+            <property name="title" translatable="yes">Orthographic Projection</property>
+            <property name="accelerator">5</property>
+          </object>
+        </child>
+        <child>
+          <object class="AdwShortcutsItem">
+            <property name="title" translatable="yes">Show Grid</property>
+            <property name="accelerator">g</property>
+          </object>
+        </child>
+        <child>
+          <object class="AdwShortcutsItem">
+            <property name="title" translatable="yes">Show Edges</property>
+            <property name="accelerator">e</property>
+          </object>
+        </child>
+      </object>
+    </child>
+    <child>
+      <object class="AdwShortcutsSection">
+        <property name="title" translatable="yes">Mouse and Touch</property>
+        <child>
+          <object class="AdwShortcutsItem">
+            <property name="title" translatable="yes">Orbit</property>
+            <property name="subtitle" translatable="yes">Drag with the left button or one finger</property>
+          </object>
+        </child>
+        <child>
+          <object class="AdwShortcutsItem">
+            <property name="title" translatable="yes">Pan</property>
+            <property name="subtitle" translatable="yes">Drag with the middle button, or Shift and the left button</property>
+          </object>
+        </child>
+        <child>
+          <object class="AdwShortcutsItem">
+            <property name="title" translatable="yes">Zoom</property>
+            <property name="subtitle" translatable="yes">Scroll, drag with the right button, or pinch</property>
+          </object>
+        </child>
+        <child>
+          <object class="AdwShortcutsItem">
+            <property name="title" translatable="yes">Turn Around the Vertical Axis</property>
+            <property name="subtitle" translatable="yes">Twist two fingers</property>
+          </object>
+        </child>
+        <child>
+          <object class="AdwShortcutsItem">
+            <property name="title" translatable="yes">Reset View</property>
+            <property name="subtitle" translatable="yes">Double-click</property>
+          </object>
+        </child>
+      </object>
+    </child>
+  </object>
+</interface>
