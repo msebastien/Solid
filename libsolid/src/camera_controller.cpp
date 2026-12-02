@@ -6,8 +6,8 @@
 
 #include "solid/camera_controller.hpp"
 
-#include "engine_core.hpp"
-#include "f3d_boundary.hpp"
+#include "internal/engine_core.hpp"
+#include "internal/f3d_boundary.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -35,15 +35,15 @@ static bool allFinite(const Vec3& value) {
 }
 
 /// Viewport height in device pixels, at least 1 so that it can be divided by.
-static double viewportHeight(const EngineCore& core) {
+static double viewportHeight(const internal::EngineCore& core) {
     return std::max(1, core.window().getHeight());
 }
 
 // --- EngineCore: camera ---
 
-Vec3 EngineCore::worldUp() const {
+Vec3 internal::EngineCore::worldUp() const {
     constexpr Vec3 fallback{0.0, 1.0, 0.0};
-    const auto value = getOption(upDirectionOption);
+    const auto value = getOption(internal::upDirectionOption);
     if (value) {
         if (const auto* vector = std::get_if<std::vector<double>>(&*value);
             vector != nullptr && vector->size() == 3) {
@@ -53,13 +53,13 @@ Vec3 EngineCore::worldUp() const {
     return fallback;
 }
 
-bool EngineCore::isOrthographic() const {
-    const auto value = getOption(orthographicOption);
+bool internal::EngineCore::isOrthographic() const {
+    const auto value = getOption(internal::orthographicOption);
     const bool* enabled = value ? std::get_if<bool>(&*value) : nullptr;
     return enabled != nullptr && *enabled;
 }
 
-double EngineCore::orthographicHalfHeight() const {
+double internal::EngineCore::orthographicHalfHeight() const {
     f3d::window& view = window();
     const f3d::point3_t focal = view.getDisplayFromWorld(camera().getFocalPoint());
     const f3d::point3_t bottom = view.getWorldFromDisplay(toPoint({focal[0], 0.0, focal[2]}));
@@ -68,7 +68,7 @@ double EngineCore::orthographicHalfHeight() const {
     return vecLength(vecSubtract(top, bottom)) / 2.0;
 }
 
-Vec3 EngineCore::worldAtDisplay(double x, double yFromTop) const {
+Vec3 internal::EngineCore::worldAtDisplay(double x, double yFromTop) const {
     f3d::window& view = window();
     // f3d display coordinates have their origin at the bottom left, hence the flip of y.
     // The depth is that of the focal point, so the result lies in the focal plane.
@@ -77,9 +77,9 @@ Vec3 EngineCore::worldAtDisplay(double x, double yFromTop) const {
         toPoint({x, static_cast<double>(view.getHeight()) - yFromTop, depth}));
 }
 
-void EngineCore::applyPose() {
+void internal::EngineCore::applyPose() {
     const CameraFrame frame = frameFromPose(pose, worldUp());
-    callF3d("move camera", [&] {
+    internal::callF3d("move camera", [&] {
         f3d::camera& view = camera();
         view.setFocalPoint(toPoint(frame.focalPoint));
         view.setPosition(toPoint(frame.position));
@@ -96,8 +96,8 @@ void EngineCore::applyPose() {
     });
 }
 
-void EngineCore::readPose() {
-    callF3d("read camera", [&] {
+void internal::EngineCore::readPose() {
+    internal::callF3d("read camera", [&] {
         const f3d::camera_state_t state = camera().getState();
         pose = poseFromFrame({state.position, state.focalPoint, state.viewUp}, worldUp());
         pose.viewAngleDeg = state.viewAngle;
@@ -107,12 +107,12 @@ void EngineCore::readPose() {
     });
 }
 
-void EngineCore::frameModel(const ViewOrientation& orientation) {
+void internal::EngineCore::frameModel(const ViewOrientation& orientation) {
     pose.azimuthDeg = orientation.azimuthDeg;
     pose.elevationDeg = orientation.elevationDeg;
     pose.orthographicHalfHeight.reset();
     applyPose();
-    callF3d("frame model", [this] { camera().resetToBounds(); });
+    internal::callF3d("frame model", [this] { camera().resetToBounds(); });
     readPose();
     hasPose = true;
 }
@@ -175,7 +175,7 @@ void CameraController::dolly(double factor) {
         return;
     }
     if (core_.isOrthographic()) {
-        callF3d("zoom", [&] { core_.camera().zoom(factor); });
+        internal::callF3d("zoom", [&] { core_.camera().zoom(factor); });
         core_.pose.orthographicHalfHeight = core_.orthographicHalfHeight();
     } else {
         core_.pose.distance = clampCameraDistance(core_.pose.distance / factor);
@@ -222,7 +222,7 @@ void CameraController::setStandardView(StandardView view) {
 }
 
 void CameraController::setOrthographic(bool enabled) {
-    core_.setOption(orthographicOption, OptionValue{enabled});
+    core_.setOption(internal::orthographicOption, OptionValue{enabled});
 }
 
 bool CameraController::isOrthographic() const {

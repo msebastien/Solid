@@ -19,8 +19,12 @@
 
 namespace solid {
 
-// Private state shared by the Engine and its helpers (engine_core.hpp), hidden from the API.
+namespace internal {
+/// @cond INTERNAL
+/// Opaque here: defined in the private header internal/engine_core.hpp, never installed.
 struct EngineCore;
+/// @endcond
+} // namespace internal
 
 /// A scene, its settings and, unless headless, a camera and a rendering window.
 ///
@@ -123,9 +127,9 @@ public:
     /// @}
 
 private:
-    explicit Engine(std::unique_ptr<EngineCore> core) noexcept;
+    explicit Engine(std::unique_ptr<internal::EngineCore> core) noexcept;
 
-    std::unique_ptr<EngineCore> core_; ///< Defined in the private header engine_core.hpp.
+    std::unique_ptr<internal::EngineCore> core_; ///< Defined in the private header engine_core.hpp.
     RenderSettings settings_;
     CameraController camera_;
 };

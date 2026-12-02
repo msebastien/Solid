@@ -7,9 +7,9 @@
 
 #include "solid/engine.hpp"
 
-#include "c_numeric_locale.hpp"
-#include "engine_core.hpp"
-#include "f3d_boundary.hpp"
+#include "internal/c_numeric_locale.hpp"
+#include "internal/engine_core.hpp"
+#include "internal/f3d_boundary.hpp"
 
 #include "solid/runtime.hpp"
 
@@ -31,38 +31,38 @@ namespace solid {
 
 // --- EngineCore: rendering and scene ---
 
-f3d::window& EngineCore::window() const {
+f3d::window& internal::EngineCore::window() const {
     if (headless) {
         throw Error("this operation needs a window, but the engine is headless");
     }
     return engine->getWindow();
 }
 
-bool EngineCore::renderWindow() const {
-    const CNumericLocale locale;
-    return callF3d("render", [this] { return window().render(); });
+bool internal::EngineCore::renderWindow() const {
+    const internal::CNumericLocale locale;
+    return internal::callF3d("render", [this] { return window().render(); });
 }
 
-void EngineCore::applyPresets() const {
+void internal::EngineCore::applyPresets() const {
     // Only the settings that differ from the f3d defaults are listed.
-    callF3d("apply presets", [this] {
+    internal::callF3d("apply presets", [this] {
         options().set("render.effect.tone_mapping", true);
         options().set("render.effect.antialiasing.mode", std::string{"fxaa"});
     });
 }
 
-void EngineCore::clearScene() {
-    callF3d("clear scene", [this] { scene().clear(); });
+void internal::EngineCore::clearScene() {
+    internal::callF3d("clear scene", [this] { scene().clear(); });
     // f3d drops every light together with the scene content: they must be added again.
     appliedLights = 0;
     lightsDirty = true;
     model.reset();
 }
 
-void EngineCore::loadFile(const std::filesystem::path& path) {
+void internal::EngineCore::loadFile(const std::filesystem::path& path) {
     // scene.add() skips a file that is already in the scene, hence the unconditional clear.
     clearScene();
-    const CNumericLocale locale;
+    const internal::CNumericLocale locale;
     scene().add(path);
     const f3d::scene_info_t info = scene().getSceneInfo();
     model = ModelInfo{path, info.numberOfFiles, info.numberOfActors, info.numberOfPoints,
@@ -89,11 +89,11 @@ static std::filesystem::path cacheDirectory() {
 /// Runs @p factory to create the f3d engine of a new EngineCore, initializing the runtime first.
 /// @param operation Names the step in error messages.
 template <typename Factory>
-static std::unique_ptr<EngineCore> makeCore(const char* operation, Factory&& factory) {
+static std::unique_ptr<internal::EngineCore> makeCore(const char* operation, Factory&& factory) {
     Runtime::initialize();
-    auto core = std::make_unique<EngineCore>();
-    callF3d(operation, [&] {
-        const CNumericLocale locale;
+    auto core = std::make_unique<internal::EngineCore>();
+    internal::callF3d(operation, [&] {
+        const internal::CNumericLocale locale;
         core->engine = std::make_unique<f3d::engine>(std::forward<Factory>(factory)());
         if (const auto cache = cacheDirectory(); !cache.empty()) {
             core->engine->setCachePath(cache);
@@ -139,14 +139,14 @@ static std::unexpected<LoadError> loadError(LoadErrorKind kind, std::string mess
 
 // --- Engine ---
 
-Engine::Engine(std::unique_ptr<EngineCore> core) noexcept
+Engine::Engine(std::unique_ptr<internal::EngineCore> core) noexcept
     : core_(std::move(core)), settings_(*core_), camera_(*core_) {}
 
 Engine::~Engine() {
     if (!core_->externalContext) {
         return;
     }
-    const auto current = currentGlContext(core_->externalContext->backend);
+    const auto current = internal::currentGlContext(core_->externalContext->backend);
     if (!current || current->handle != core_->externalContext->handle) {
         // Releasing GL resources without their context current is undefined behavior: leak the
         // f3d engine instead.
@@ -159,7 +159,7 @@ Engine::~Engine() {
 }
 
 std::unique_ptr<Engine> Engine::createExternal(GlBackend backend) {
-    const auto context = currentGlContext(backend);
+    const auto context = internal::currentGlContext(backend);
     if (!context) {
         throw ContextError("no current OpenGL context of the requested kind on this thread");
     }
@@ -169,7 +169,7 @@ std::unique_ptr<Engine> Engine::createExternal(GlBackend backend) {
     });
     core->externalContext = context;
     core->applyPresets();
-    callF3d("enable HDRI cache", [&core] { core->window().setUseHDRICache(true); });
+    internal::callF3d("enable HDRI cache", [&core] { core->window().setUseHDRICache(true); });
     // The constructor is private, which rules out std::make_unique.
     return std::unique_ptr<Engine>{new Engine(std::move(core))};
 }
@@ -178,10 +178,10 @@ std::unique_ptr<Engine> Engine::createOffscreen(int width, int height) {
     if (width <= 0 || height <= 0) {
         throw Error("the offscreen size must be positive");
     }
-    if (!offscreenEglAvailable()) {
+    if (!internal::offscreenEglAvailable()) {
         throw ContextError("offscreen rendering needs an EGL device, and none is usable");
     }
-    std::unique_ptr<EngineCore> core;
+    std::unique_ptr<internal::EngineCore> core;
     try {
         core = makeCore("create offscreen engine", [] { return f3d::engine::createEGL(); });
     } catch (const ContextError&) {
@@ -191,7 +191,7 @@ std::unique_ptr<Engine> Engine::createOffscreen(int width, int height) {
         throw ContextError(error.what());
     }
     core->applyPresets();
-    callF3d("configure offscreen window", [&] {
+    internal::callF3d("configure offscreen window", [&] {
         core->window().setUseHDRICache(true);
         core->window().setSize(width, height);
     });
@@ -221,7 +221,7 @@ Result<ModelInfo> Engine::open(const std::filesystem::path& path) {
     // Reject unsupported files before touching the scene, which stays intact.
     f3d::file_availability availability{};
     try {
-        const CNumericLocale locale;
+        const internal::CNumericLocale locale;
         availability = core_->scene().supports(file);
     } catch (const std::exception& exception) {
         return loadError(LoadErrorKind::ReaderFailed, exception.what());
@@ -287,7 +287,7 @@ void Engine::resize(int widthPx, int heightPx) {
     if (widthPx <= 0 || heightPx <= 0) {
         throw Error("the framebuffer size must be positive");
     }
-    callF3d("resize", [&] { core_->window().setSize(widthPx, heightPx); });
+    internal::callF3d("resize", [&] { core_->window().setSize(widthPx, heightPx); });
 }
 
 void Engine::render() {
@@ -301,8 +301,8 @@ void Engine::render() {
 Image Engine::snapshot(bool transparentBackground) {
     static_cast<void>(core_->window());
     core_->syncLights();
-    const CNumericLocale locale;
-    return callF3d("snapshot", [&] {
+    const internal::CNumericLocale locale;
+    return internal::callF3d("snapshot", [&] {
         return toTopDownRgba(core_->window().renderToImage(transparentBackground));
     });
 }
@@ -310,9 +310,9 @@ Image Engine::snapshot(bool transparentBackground) {
 void Engine::saveSnapshot(const std::filesystem::path& path, bool transparentBackground) {
     static_cast<void>(core_->window());
     core_->syncLights();
-    const CNumericLocale locale;
-    callF3d("save snapshot",
-            [&] { core_->window().renderToImage(transparentBackground).save(path); });
+    const internal::CNumericLocale locale;
+    internal::callF3d("save snapshot",
+                      [&] { core_->window().renderToImage(transparentBackground).save(path); });
 }
 
 SceneModel Engine::sceneModel() const {
@@ -336,7 +336,7 @@ Result<void> Engine::restore(const SceneModel& model) {
     camera_.endGesture();
     const auto previousOverrides = core_->overrides;
     for (const auto& [name, value] : previousOverrides) {
-        callF3d("reset option", [&] {
+        internal::callF3d("reset option", [&] {
             if (core_->options().isOptional(name)) {
                 core_->setOption(name, std::nullopt);
             } else {

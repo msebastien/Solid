@@ -13,8 +13,12 @@
 
 namespace solid {
 
-// Private state shared by the Engine and its helpers (engine_core.hpp), hidden from the API.
+namespace internal {
+/// @cond INTERNAL
+/// Opaque here: defined in the private header internal/engine_core.hpp, never installed.
 struct EngineCore;
+/// @endcond
+} // namespace internal
 
 /// What a pointer drag does to the camera.
 enum class GestureKind : std::uint8_t {
@@ -102,12 +106,12 @@ public:
 
 private:
     friend class Engine;
-    explicit CameraController(EngineCore& core) noexcept : core_(core) {}
+    explicit CameraController(internal::EngineCore& core) noexcept : core_(core) {}
 
     void dolly(double factor);
     void pan(double fromX, double fromY, double toX, double toY);
 
-    EngineCore& core_;                   ///< Owned by the Engine, which outlives this object.
+    internal::EngineCore& core_;         ///< Owned by the Engine, which outlives this object.
     std::optional<GestureKind> gesture_; ///< Drag in progress, if any.
     double lastX_ = 0.0;                 ///< Previous pointer position of the drag.
     double lastY_ = 0.0;

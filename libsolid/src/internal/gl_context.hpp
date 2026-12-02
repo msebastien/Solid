@@ -9,7 +9,7 @@
 
 #include <optional>
 
-namespace solid {
+namespace solid::internal {
 
 /// An OpenGL context, identified by its native handle.
 struct GlContext {
@@ -29,4 +29,4 @@ struct GlContext {
 /// reporting an error. libEGL stays loaded afterwards, because VTK needs it next.
 [[nodiscard]] bool offscreenEglAvailable() noexcept;
 
-} // namespace solid
+} // namespace solid::internal

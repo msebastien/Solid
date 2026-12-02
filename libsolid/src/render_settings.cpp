@@ -6,9 +6,9 @@
 
 #include "solid/render_settings.hpp"
 
-#include "c_numeric_locale.hpp"
-#include "engine_core.hpp"
-#include "f3d_boundary.hpp"
+#include "internal/c_numeric_locale.hpp"
+#include "internal/engine_core.hpp"
+#include "internal/f3d_boundary.hpp"
 
 #include "solid/errors.hpp"
 
@@ -196,7 +196,8 @@ static f3d::light_state_t toF3dLight(const LightState& state, double intensitySc
 }
 
 /// Typed value of an option. @throws OptionError if it is unset or holds another type.
-template <typename Type> static Type requireOption(const EngineCore& core, std::string_view name) {
+template <typename Type>
+static Type requireOption(const internal::EngineCore& core, std::string_view name) {
     const auto value = core.getOption(name);
     if (value) {
         if (const Type* typed = std::get_if<Type>(&*value)) {
@@ -207,7 +208,7 @@ template <typename Type> static Type requireOption(const EngineCore& core, std::
 }
 
 /// Value of an option made of three numbers. @throws OptionError otherwise.
-static Vec3 requireVector(const EngineCore& core, std::string_view name) {
+static Vec3 requireVector(const internal::EngineCore& core, std::string_view name) {
     const auto values = requireOption<std::vector<double>>(core, name);
     if (values.size() != 3) {
         throw OptionError(std::format("option '{}' does not have three components", name));
@@ -226,9 +227,9 @@ static std::vector<Light>::iterator findLight(std::vector<Light>& lights, LightI
 
 // --- EngineCore: options and lights ---
 
-std::optional<OptionValue> EngineCore::getOption(std::string_view name) const {
+std::optional<OptionValue> internal::EngineCore::getOption(std::string_view name) const {
     requireKnown(options(), name);
-    return callF3d("get option", [&]() -> std::optional<OptionValue> {
+    return internal::callF3d("get option", [&]() -> std::optional<OptionValue> {
         if (!options().hasValue(name)) {
             return std::nullopt;
         }
@@ -236,16 +237,17 @@ std::optional<OptionValue> EngineCore::getOption(std::string_view name) const {
     });
 }
 
-void EngineCore::setOption(std::string_view name, const std::optional<OptionValue>& value) {
+void internal::EngineCore::setOption(std::string_view name,
+                                     const std::optional<OptionValue>& value) {
     const std::optional<OptionValue> previous = getOption(name);
     const std::string key{name};
 
     if (value) {
-        callF3d("set option", [&] {
+        internal::callF3d("set option", [&] {
             const OptionValue converted =
                 coerceOptionValue(toOptionType(options().getType(name)), *value);
             validateOptionValue(options(), name, converted);
-            const CNumericLocale locale;
+            const internal::CNumericLocale locale;
             options().set(name, converted);
         });
         const auto current = getOption(name);
@@ -258,7 +260,7 @@ void EngineCore::setOption(std::string_view name, const std::optional<OptionValu
         return;
     }
 
-    callF3d("unset option", [&] {
+    internal::callF3d("unset option", [&] {
         if (!options().isOptional(name)) {
             throw OptionError(std::format("option '{}' cannot be unset", name));
         }
@@ -267,28 +269,28 @@ void EngineCore::setOption(std::string_view name, const std::optional<OptionValu
         // f3d keeps the last applied state of a removed boolean option (edges, projection):
         // apply it as false first, so that removing it really restores the default.
         if (!headless && std::holds_alternative<bool>(*previous)) {
-            callF3d("reset option", [&] { options().set(name, false); });
-            if (name == orthographicOption) {
+            internal::callF3d("reset option", [&] { options().set(name, false); });
+            if (name == internal::orthographicOption) {
                 onOptionChanged(name);
             } else if (!renderWindow()) {
                 throw Error("rendering failed");
             }
         }
-        callF3d("unset option", [&] { options().removeValue(name); });
-        if (name != orthographicOption) {
+        internal::callF3d("unset option", [&] { options().removeValue(name); });
+        if (name != internal::orthographicOption) {
             onOptionChanged(name);
         }
     }
     overrides.erase(key);
 }
 
-void EngineCore::onOptionChanged(std::string_view name) {
-    if (name == lightIntensityOption) {
+void internal::EngineCore::onOptionChanged(std::string_view name) {
+    if (name == internal::lightIntensityOption) {
         lightsDirty = true;
         if (headless) {
             syncLights();
         }
-    } else if (name == upDirectionOption && !headless) {
+    } else if (name == internal::upDirectionOption && !headless) {
         // f3d rotates the camera during the first frame that follows the change, which would
         // undo a framing done before it: render that frame first.
         if (!renderWindow()) {
@@ -297,7 +299,7 @@ void EngineCore::onOptionChanged(std::string_view name) {
         if (model) {
             frameModel(orientationOf(StandardView::Front));
         }
-    } else if (name == orthographicOption && !headless) {
+    } else if (name == internal::orthographicOption && !headless) {
         // The projection only changes when a frame is rendered, and leaving the orthographic
         // projection moves the camera: render, then read the new pose back.
         if (!renderWindow()) {
@@ -308,7 +310,7 @@ void EngineCore::onOptionChanged(std::string_view name) {
     }
 }
 
-void EngineCore::syncLights() {
+void internal::EngineCore::syncLights() {
     if (!lightsDirty) {
         return;
     }
@@ -322,11 +324,11 @@ void EngineCore::syncLights() {
     if (!headless && !renderWindow()) {
         throw Error("rendering failed");
     }
-    const auto value = getOption(lightIntensityOption);
+    const auto value = getOption(internal::lightIntensityOption);
     const double* scale = value ? std::get_if<double>(&*value) : nullptr;
     const double intensityScale = scale != nullptr ? *scale : 1.0;
 
-    callF3d("update lights", [&] {
+    internal::callF3d("update lights", [&] {
         while (appliedLights > 0) {
             const int count = scene().getLightCount();
             if (count == 0) {
@@ -389,14 +391,14 @@ void RenderSettings::setBackgroundColor(const Color& color) {
 }
 
 double RenderSettings::lightIntensity() const {
-    return requireOption<double>(core_, lightIntensityOption);
+    return requireOption<double>(core_, internal::lightIntensityOption);
 }
 
 void RenderSettings::setLightIntensity(double intensity) {
     if (intensity < 0.0) {
         throw OptionError("the light intensity must not be negative");
     }
-    core_.setOption(lightIntensityOption, OptionValue{intensity});
+    core_.setOption(internal::lightIntensityOption, OptionValue{intensity});
 }
 
 bool RenderSettings::toneMapping() const {
@@ -448,11 +450,11 @@ void RenderSettings::setEdges(std::optional<bool> enabled) {
 }
 
 Vec3 RenderSettings::upDirection() const {
-    return requireVector(core_, upDirectionOption);
+    return requireVector(core_, internal::upDirectionOption);
 }
 
 void RenderSettings::setUpDirection(const Vec3& direction) {
-    core_.setOption(upDirectionOption,
+    core_.setOption(internal::upDirectionOption,
                     OptionValue{std::vector<double>(direction.begin(), direction.end())});
 }
 
@@ -466,8 +468,8 @@ void RenderSettings::set(std::string_view name, const std::optional<OptionValue>
 
 std::optional<std::string> RenderSettings::getString(std::string_view name) const {
     requireKnown(core_.options(), name);
-    const CNumericLocale locale;
-    return callF3d("get option", [&]() -> std::optional<std::string> {
+    const internal::CNumericLocale locale;
+    return internal::callF3d("get option", [&]() -> std::optional<std::string> {
         if (!core_.options().hasValue(name)) {
             return std::nullopt;
         }
@@ -478,8 +480,8 @@ std::optional<std::string> RenderSettings::getString(std::string_view name) cons
 void RenderSettings::setString(std::string_view name, std::string_view value) {
     requireKnown(core_.options(), name);
     // Parse into a copy of the options, then go through the validation of typed values.
-    const OptionValue parsed = callF3d("parse option", [&] {
-        const CNumericLocale locale;
+    const OptionValue parsed = internal::callF3d("parse option", [&] {
+        const internal::CNumericLocale locale;
         f3d::options scratch = core_.options();
         scratch.setAsString(name, std::string{value});
         return scratch.get(name);
@@ -490,7 +492,7 @@ void RenderSettings::setString(std::string_view name, std::string_view value) {
 OptionDescription RenderSettings::describe(std::string_view name) const {
     const f3d::options& options = core_.options();
     requireKnown(options, name);
-    return callF3d("describe option", [&] {
+    return internal::callF3d("describe option", [&] {
         OptionDescription description;
         description.name = std::string{name};
         description.type = toOptionType(options.getType(name));

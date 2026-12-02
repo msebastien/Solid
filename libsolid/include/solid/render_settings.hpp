@@ -18,8 +18,12 @@
 
 namespace solid {
 
-// Private state shared by the Engine and its helpers (engine_core.hpp), hidden from the API.
+namespace internal {
+/// @cond INTERNAL
+/// Opaque here: defined in the private header internal/engine_core.hpp, never installed.
 struct EngineCore;
+/// @endcond
+} // namespace internal
 
 /// Rendering settings of an Engine, obtained through Engine::settings().
 ///
@@ -163,9 +167,9 @@ public:
 
 private:
     friend class Engine;
-    explicit RenderSettings(EngineCore& core) noexcept : core_(core) {}
+    explicit RenderSettings(internal::EngineCore& core) noexcept : core_(core) {}
 
-    EngineCore& core_; ///< Owned by the Engine, which outlives this object.
+    internal::EngineCore& core_; ///< Owned by the Engine, which outlives this object.
 };
 
 } // namespace solid

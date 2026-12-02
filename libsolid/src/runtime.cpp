@@ -7,7 +7,7 @@
 
 #include "solid/runtime.hpp"
 
-#include "f3d_boundary.hpp"
+#include "internal/f3d_boundary.hpp"
 
 #include "solid/errors.hpp"
 
@@ -157,7 +157,7 @@ static void loadDynamicPlugins(const std::filesystem::path& directory,
 
 /// Reads the readers of f3d, which must be initialized. Plugins loaded later are not seen.
 static std::vector<FormatInfo> readFormats() {
-    return callF3d("list formats", [] {
+    return internal::callF3d("list formats", [] {
         std::vector<FormatInfo> formats;
         for (auto& reader : f3d::engine::getReadersInfo()) {
             formats.push_back({std::move(reader.Name), std::move(reader.Description),
@@ -185,7 +185,7 @@ void Runtime::initialize(const RuntimeConfig& config) {
     std::call_once(runtimeState().once, [&config] {
         // A failure of the static plugins is fatal. Dynamic plugins only appear in
         // failedPlugins().
-        callF3d("initialize f3d", [&config] {
+        internal::callF3d("initialize f3d", [&config] {
             f3d::log::setVerboseLevel(
                 toF3dLevel(config.logLevel ? *config.logLevel : logLevelFromEnvironment()));
             f3d::engine::autoloadPlugins();
@@ -234,7 +234,7 @@ bool Runtime::isNavigableFileName(std::string_view fileName) {
 
 LibraryInfo Runtime::libraryInfo() {
     initialize();
-    return callF3d("library information", [] {
+    return internal::callF3d("library information", [] {
         const f3d::engine::libInformation library = f3d::engine::getLibInfo();
         std::set<std::string> plugins;
         for (const auto& reader : f3d::engine::getReadersInfo()) {
