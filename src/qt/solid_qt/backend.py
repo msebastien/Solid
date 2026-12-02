@@ -1,21 +1,46 @@
 """``Backend``: the object that the QML files talk to (QML module ``Solid.Backend``).
 
 QML keeps the layout and the view state; everything else (preferences, persistence, messages,
-the application life cycle) is behind this object, which has one instance per process. It is
-registered with ``qmlRegisterSingletonInstance`` and so is built by the application, with its
-dependencies, before the engine loads the first QML file.
+key sequences, the application life cycle) is behind this object, which has one instance per
+process. It is registered with ``qmlRegisterSingletonInstance`` and so is built by the
+application, with its dependencies, before the engine loads the first QML file.
+
+Every view of every window is registered here (:meth:`Backend.registerView`): the render
+preferences are shared, so they are sent to a new view at once and the changed ones to every view
+when a preference changes. Python sends them (``SolidView.setOption``) and not JavaScript, whose
+single number type would turn ``1.0`` into an integer.
 """
 
 from __future__ import annotations
 
+import html
+import locale
+import sys
 from collections.abc import Callable
+from pathlib import Path
+from typing import Any
 
-from PySide6.QtCore import Property, QObject, Signal, Slot
+import shiboken6
+from libsolid import ViewerSettings
+from PySide6.QtCore import Property, QObject, Qt, QUrl, Signal, Slot
+from PySide6.QtGui import Qt as GuiQt
 from PySide6.QtQml import qmlRegisterSingletonInstance
-from solid_common import AppState
+from solid_common import AppState, FileFilter, describe_kind, kind_from_int
+from solid_common.i18n import dgettext as _
+
+from . import files, input as pointer, options, preferences, shortcuts
 
 QML_MODULE = "Solid.Backend"
 """The QML import name."""
+
+LOCAL_HOSTS = ("", "localhost")
+"""Hosts of a ``file:`` URL that name this computer."""
+
+
+def _number(value: object) -> str:
+    """Format a count with the digit grouping of the locale (anything else gives ``0``)."""
+    count = int(value) if isinstance(value, (int, float)) else 0
+    return locale.format_string("%d", count, grouping=True)
 
 
 class Backend(QObject):
@@ -24,41 +49,231 @@ class Backend(QObject):
     openRequested = Signal(str)
     """Open a model in the window that was active last (a path)."""
 
+    newWindowRequested = Signal()
+    """Open a new, empty window."""
+
     quitRequested = Signal()
     """Close every window, then quit."""
 
     toast = Signal(str)
     """Show a short message in the active window (plain text)."""
 
+    settingsChanged = Signal()
+    """The shared render preferences changed (``gridEnabled``, ``edgesEnabled``)."""
+
     def __init__(
         self,
         state: AppState,
+        file_filter: FileFilter,
         on_windows_closed: Callable[[], None],
+        on_fatal: Callable[[str], None],
         initial_file: str = "",
     ) -> None:
         """Create the backend.
 
         Args:
             state: Preferences and window state, shared with the application.
+            file_filter: The supported model formats, for the open dialog.
             on_windows_closed: Called once the last window is gone and its graphics released.
+            on_fatal: Called with a message when Qt Quick cannot start its scene graph.
             initial_file: The model given on the command line, or an empty string.
         """
         super().__init__()
         self._state = state
+        self._file_filter = file_filter
         self._on_windows_closed = on_windows_closed
+        self._on_fatal = on_fatal
         self._initial_file = initial_file
+        self._views: list[QObject] = []
+        self._toast_available = False
+
+    # -- constants --------------------------------------------------------------------------
 
     @Property(str, constant=True)  # type: ignore[misc]
     def initialFile(self) -> str:
         """The model given on the command line, or an empty string."""
         return self._initial_file
 
+    @Property("QStringList", constant=True)  # type: ignore[misc]
+    def fileNameFilters(self) -> list[str]:
+        """The ``FileDialog.nameFilters``: the models (case-insensitive), then every file."""
+        return files.name_filters(self._file_filter.extensions, _)
+
+    @Slot(str, result="QStringList")  # type: ignore[misc]
+    def sequences(self, entry_id: str) -> list[str]:
+        """Return the key sequences of a shortcut (primary first).
+
+        Args:
+            entry_id: The ``id`` of an entry of ``shortcuts.ENTRIES``.
+
+        Raises:
+            KeyError: If there is no such entry (a typo in a QML file must be loud).
+        """
+        return list(shortcuts.sequences(entry_id))
+
+    @Slot(int, int, result=int)  # type: ignore[misc]
+    def dragKind(self, buttons: int, modifiers: int) -> int:
+        """Return the ``SolidView.GestureKind`` of a drag (see ``input.drag_kind``)."""
+        return pointer.drag_kind(buttons, modifiers)
+
+    @Slot(float, float, result=float)  # type: ignore[misc]
+    def wheelSteps(self, angle_delta_y: float, pixel_delta_y: float) -> float:
+        """Return the wheel steps of a scroll (see ``input.wheel_steps``)."""
+        return pointer.wheel_steps(angle_delta_y, pixel_delta_y)
+
+    # -- files ------------------------------------------------------------------------------
+
+    @Slot(QUrl, result=str)  # type: ignore[misc]
+    def localPath(self, url: QUrl) -> str:
+        """Return the local path of a ``file:`` URL, or an empty string if it is not local.
+
+        Args:
+            url: A URL given by a file dialog or a drop.
+        """
+        if not url.isLocalFile() or url.host() not in LOCAL_HOSTS:
+            return ""
+        local = QUrl(url)
+        local.setHost("")  # file://localhost/tmp/x is /tmp/x, not a network path
+        return local.toLocalFile()
+
+    @Slot(result=QUrl)  # type: ignore[misc]
+    def startFolder(self) -> QUrl:
+        """Return the folder where the open dialog starts: the last one, if it still exists."""
+        folder = self._state.last_folder
+        if folder is not None and folder.is_dir():
+            return QUrl.fromLocalFile(str(folder))
+        return QUrl()
+
+    @Slot(str)  # type: ignore[misc]
+    def rememberOpen(self, path: str) -> None:
+        """Record the folder of a model whose request was accepted."""
+        self._state.remember_open(Path(path))
+
+    @Slot(str, int, result=str)  # type: ignore[misc]
+    def describeLoadFailure(self, path: str, kind: int) -> str:
+        """Return the sentence shown when a model cannot be loaded.
+
+        Args:
+            path: The file that was requested.
+            kind: A ``SolidView.LoadErrorKind`` enumerator.
+        """
+        return describe_kind(Path(path).name, kind_from_int(kind), _)
+
+    @Slot("QVariantMap", result="QVariantMap")  # type: ignore[misc]
+    def modelInfo(self, info: dict[str, Any]) -> dict[str, str]:
+        """Return the texts of the model information dialog.
+
+        Args:
+            info: The map of ``SolidView.modelLoaded`` (``path`` and the four counts).
+
+        Returns:
+            ``name``, ``folder``, ``points``, ``cells``, ``objects`` and ``files``; the counts
+            have the digit grouping of the locale.
+        """
+        path = Path(str(info.get("path", "")))
+        return {
+            "name": path.name,
+            "folder": str(path.parent),
+            "points": _number(info.get("numberOfPoints")),
+            "cells": _number(info.get("numberOfCells")),
+            "objects": _number(info.get("numberOfActors")),
+            "files": _number(info.get("numberOfFiles")),
+        }
+
+    # -- messages ---------------------------------------------------------------------------
+
     @Slot(result=str)  # type: ignore[misc]
     def takeStartupError(self) -> str:
         """Return why the preferences could not be read, once (the first window shows it)."""
         return self._state.take_startup_error() or ""
 
-    # -- window state -----------------------------------------------------------------------
+    @Slot(str, result=str)  # type: ignore[misc]
+    def toastText(self, text: str) -> str:
+        """Return ``text`` such that the label of a toast shows it literally.
+
+        The label of ``showPassiveNotification`` detects rich text by itself (``AutoText``): a
+        file name such as ``<b>x</b>.obj`` would be drawn in bold. Text that Qt takes for rich
+        text is escaped; plain text is left alone, because escaping it would show ``&amp;``.
+        """
+        if not GuiQt.mightBeRichText(text):
+            return text
+        escaped = html.escape(text, quote=False)
+        return escaped if GuiQt.mightBeRichText(escaped) else "<b></b>" + escaped
+
+    @Slot(bool)  # type: ignore[misc]
+    def setToastAvailable(self, available: bool) -> None:
+        """Tell whether a window can show a toast (Main.qml: there is an active window)."""
+        self._toast_available = available
+
+    def show_toast(self, message: str) -> None:
+        """Show ``message`` in the active window, or on the standard error if there is none."""
+        if self._toast_available:
+            self.toast.emit(message)
+        else:
+            print(f"solid: {message}", file=sys.stderr)
+
+    def report_save_failure(self, error: OSError) -> None:
+        """Tell the user that the preferences could not be written."""
+        self.show_toast(_("Preferences could not be saved: {error}").format(error=error))
+
+    # -- render preferences -----------------------------------------------------------------
+
+    @Property(bool, notify=settingsChanged)  # type: ignore[misc]
+    def gridEnabled(self) -> bool:
+        """Whether the grid is shown."""
+        return self._state.settings.grid
+
+    @Property(bool, notify=settingsChanged)  # type: ignore[misc]
+    def edgesEnabled(self) -> bool:
+        """Whether the edges are forced on (off lets the model decide)."""
+        return bool(self._state.settings.edges)
+
+    @Slot(bool)  # type: ignore[misc]
+    def setGrid(self, shown: bool) -> None:
+        """Show or hide the grid in every window."""
+        self.update_settings(preferences.with_flag(self._state.settings, "grid", shown))
+
+    @Slot(bool)  # type: ignore[misc]
+    def setEdges(self, shown: bool) -> None:
+        """Show the edges in every window, or let the models decide."""
+        self.update_settings(preferences.with_edges(self._state.settings, shown))
+
+    def update_settings(self, settings: ViewerSettings) -> None:
+        """Adopt new preferences: keep them, send the changed ones to every view.
+
+        Args:
+            settings: The new preferences.
+        """
+        changed = self._state.update_settings(settings)
+        for view in self._live_views():
+            self._send(view, settings, changed)
+        self.settingsChanged.emit()
+
+    def _live_views(self) -> list[QObject]:
+        self._views = [view for view in self._views if shiboken6.isValid(view)]
+        return list(self._views)
+
+    @staticmethod
+    def _send(view: QObject, settings: ViewerSettings, changed: set[str] | None) -> None:
+        for name, value in options.options_to_send(settings, changed):
+            if not view.setOption(name, value):
+                print(f"solid: the view refused the option {name}", file=sys.stderr)
+
+    @Slot(QObject)  # type: ignore[misc]
+    def registerView(self, view: QObject) -> None:
+        """Send every option to a new view and keep it up to date.
+
+        Args:
+            view: A ``SolidView``. It is forgotten when it is destroyed.
+        """
+        self._views.append(view)
+        view.destroyed.connect(lambda: self._forget(view))
+        self._send(view, self._state.settings, None)
+
+    def _forget(self, view: QObject) -> None:
+        self._views = [other for other in self._views if other is not view]
+
+    # -- windows and life cycle -------------------------------------------------------------
 
     @Property(int, constant=True)  # type: ignore[misc]
     def windowWidth(self) -> int:
@@ -82,16 +297,32 @@ class Backend(QObject):
 
     @Slot(QObject)  # type: ignore[misc]
     def configureWindow(self, window: QObject) -> None:
-        """Make a window release its graphics when it is hidden.
+        """Prepare a window for graphics that come and go. Call before it is first shown.
 
         Qt keeps the scene graph of a hidden window by default. The renderer, and with it the
         engine, would then live until the window is destroyed, and the application could not
-        tell when the graphics are released. Call before the window is first shown.
+        tell when the graphics are released. Also takes the scene graph errors (no OpenGL 3.2)
+        out of Qt's hands: without a receiver Qt prints a message and aborts.
         """
         window.setPersistentGraphics(False)
         window.setPersistentSceneGraph(False)
+        # The signal comes from the render thread: queued, the handler runs on the GUI thread.
+        window.sceneGraphError.connect(
+            self._on_scene_graph_error, Qt.ConnectionType.QueuedConnection
+        )
 
-    # -- life cycle -------------------------------------------------------------------------
+    def _on_scene_graph_error(self, error: object, message: str) -> None:
+        self._on_fatal(message)
+
+    @Slot()  # type: ignore[misc]
+    def requestQuit(self) -> None:
+        """Close every window, then quit (the same path for Ctrl+Q and SIGINT)."""
+        self.quitRequested.emit()
+
+    @Slot()  # type: ignore[misc]
+    def requestNewWindow(self) -> None:
+        """Open a new, empty window."""
+        self.newWindowRequested.emit()
 
     @Slot()  # type: ignore[misc]
     def windowsClosed(self) -> None:
