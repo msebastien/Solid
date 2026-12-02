@@ -58,6 +58,11 @@
 /// serviceViewer(), stores it in graphicsError() and emits graphicsFailed(); operationFailed()
 /// is not emitted for it, so a frontend that shows an error page does not get a toast too.
 ///
+/// The item is opaque: f3d clears its background with alpha 0, and Qt Quick composites the
+/// texture as premultiplied alpha, so after each frame that was drawn the renderer writes alpha
+/// 1 over the framebuffer object (only the alpha channel, on the render thread, with the
+/// context current). Without it the page behind the item would show through.
+///
 /// No Python is run by this plugin and the GIL is never taken: the item is plain C++.
 
 #include "solid/viewer.hpp"

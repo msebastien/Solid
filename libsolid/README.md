@@ -256,6 +256,11 @@ Facts verified with f3d 4.0.1, VTK 9.7.2 and Mesa 26.2, by the embedding experim
   with the scale factor included.
 - **Qt FBO.** The Qt framebuffer is bottom-up in OpenGL: `SolidView` sets `mirrorVertically` (true
   by default in its constructor).
+- **Alpha.** f3d clears the background with alpha 0 (the colors are right). A `GtkGLArea` ignores
+  alpha (no `has-alpha`), but Qt Quick composites the FBO texture as premultiplied alpha, so
+  `SolidView` is opaque: after each drawn frame the renderer writes alpha 1 into the FBO (alpha
+  channel only). A Qt host that renders `Viewer` into its own FBO must do the same.
+  `Engine::snapshot()` is not affected.
 
 ### Options, locale and lights
 
@@ -399,7 +404,8 @@ constructor, because a widget built from a `.ui` template cannot receive argumen
 
 Qt uses the C++ item `SolidView` of the QML module `Solid.Viewer` (`src/qt/plugin/`), not a PySide6
 subclass of `QQuickFramebufferObject`. The item owns the `Viewer`, and its renderer attaches,
-renders and releases graphics on the render thread.
+renders and releases graphics on the render thread. The item is opaque (alpha 1 everywhere, see
+"Alpha" above), so it shows its own background over any page.
 
 **Why a C++ item.** A PySide6 `QQuickFramebufferObject` returns a framebuffer object that both
 Python and Qt try to free, so every wrapper must be kept alive forever. Qt also tears the renderer
