@@ -1,1 +1,477 @@
 # libsolid: C++ 3D visualization engine powered by F3D library
+
+libsolid is the core engine of Solid. It wraps libf3d 4.0 behind a small C++23 API, so that the
+GTK4 and Qt6 frontends share one implementation of model loading, camera control, rendering
+settings and navigation. The core does not depend on Qt or GTK. Python bindings (`libsolid`,
+nanobind) are built from the same library.
+
+## Contents
+
+- [Architecture](#architecture)
+- [Building](#building)
+- [Running the tests](#running-the-tests)
+- [Python import and GLIBC_TUNABLES](#python-import-and-glibc_tunables)
+- [Integration notes](#integration-notes)
+- [GTK recipe](#gtk-recipe)
+- [Qt recipe](#qt-recipe)
+- [Known limitations](#known-limitations)
+
+## Architecture
+
+Headers and sources share `libsolid/solid/` and everything lives in the `solid` namespace.
+The private headers (`engine_core.hpp`, `f3d_boundary.hpp`, `gl_context.hpp`,
+`c_numeric_locale.hpp`) expose f3d types and are not installed. Only the types marked
+`SOLID_EXPORT` are visible: the library is a shared object (`libsolid.so`, SOVERSION 0) that the
+Python module and the Qt plugin load together, so both share one copy of its state.
+
+| Component | Header | Role |
+| --- | --- | --- |
+| `Runtime` | `runtime.hpp` | Process-wide, initialized once: loads f3d plugins, sets the log level, lists supported formats and library versions. |
+| `Engine` | `engine.hpp` | Synchronous engine: `open`, `resize`, `render`, `snapshot`, `restore`. Owns a `CameraController` and a `RenderSettings`. Confined to the GL thread. |
+| `CameraController` | `camera_controller.hpp`, `camera_math.hpp` | Turntable camera (orbit, pan, dolly, standard views). Sets position, focal point and view-up itself: it never calls f3d `azimuth` or `elevation`, which drift and flip. |
+| `RenderSettings` | `render_settings.hpp` | Typed settings and a generic option bridge (`get`, `set`, `describe`, `names`), plus libsolid lights with stable `LightId`s. |
+| `ModelNavigator` | `model_navigator.hpp` | Browses the supported files of a directory (natural sort, wrap-around). Filesystem only. |
+| `Viewer` | `viewer.hpp` | Thread-safe facade used by the GUIs: queued requests, events, notifier. |
+| `SceneModel` | `scene_model.hpp` | Toolkit-independent description of a scene (model, options, camera, lights). Used to restore the scene after the GL context is lost. |
+
+Errors derive from `solid::Error` (`ContextError`, `OptionError`). A model load failure is returned
+as `Result<ModelInfo>`, a `std::expected` carrying a `LoadError{kind, message}`. Its kinds are
+`NotFound`, `UnsupportedFormat` and `UnsupportedContent` (the scene is untouched), `ReaderFailed`
+(the previous model is reloaded) and `ModelCleared` (the reload failed too).
+
+### Thread model
+
+| Caller | Functions | Constraint |
+| --- | --- | --- |
+| Any thread | `Viewer::request*`, gestures, option and light requests, `drainEvents`, `needsRedraw`, `navigatorState`, `sceneModel` | Mutex-protected. Open and navigation requests are coalesced: only the latest target loads. |
+| GL thread, context current | `attachGraphics`, `renderFrame`, `releaseGraphics` | Required. `renderFrame` applies the queued requests, then draws. |
+| Any thread (notifier) | `setNotifier` callback | Called from the thread that produced the event. It must only schedule `drainEvents()` on the GUI thread. |
+
+The `Viewer` destructor must not run concurrently with other calls. Call `releaseGraphics()` on the
+GL thread first. `Engine` itself is not thread-safe.
+
+## Building
+
+### Requirements
+
+| Requirement | Notes |
+| --- | --- |
+| CMake 3.28+ | `cmake_minimum_required(VERSION 3.28)`. |
+| clang++ | The presets set `CMAKE_CXX_COMPILER=clang++`. Code is C++23. |
+| libf3d 4.0+ | **Install your distribution's `f3d` package first.** It provides the headers and the CMake config (`find_package(f3d 4.0 COMPONENTS library)`). Without it, configuration stops with `libf3d >= 4.0 was not found`. Verified with f3d 4.0.1. |
+| EGL development files (`EGL/egl.h`, `EGL/eglext.h`) | **Required to build libsolid** (the context probe includes `<EGL/egl.h>`); libEGL itself is only loaded at run time. Configuration stops with a clear error if the headers are missing. |
+| Qt 6.8+ | Only for `SOLID_FRONTEND=qt` (Core, Gui, Qml, Quick, OpenGL). |
+| uv, Python 3.12+ | Only for the Python binding and its tests. The project develops on Python 3.14. |
+
+### Presets
+
+All presets use clang++, `SOLID_BUILD_TESTS=ON` and `SOLID_WARNINGS_AS_ERRORS=ON`.
+
+| Preset | Build dir | Build type | Sanitizers |
+| --- | --- | --- | --- |
+| `debug` | `build/` | Debug | none |
+| `release` | `build-release/` | Release | none |
+| `asan-ubsan` | `build-san/` | Debug | `-fsanitize=address,undefined` |
+| `tsan` | `build-tsan/` | Debug | `-fsanitize=thread` |
+
+### Options
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `SOLID_BUILD_PYTHON` | `OFF` | Build the `libsolid._core` nanobind module and stage the package in `<build>/python/`. |
+| `SOLID_BUILD_TESTS` | `ON` | Build the test suites. |
+| `SOLID_FRONTEND` | `none` | `gtk`, `qt` or `none`. `qt` builds the QML plugin in `src/qt/plugin/`. |
+| `SOLID_WARNINGS_AS_ERRORS` | `OFF` | Adds `-Werror` to the project warnings. |
+| `SOLID_F3D_PLUGIN_DIR` | from the f3d package | Directory searched for dynamic f3d plugins. |
+| `Python_EXECUTABLE` | auto | Set to `<project>/.venv/bin/python` when building the Python binding (nanobind must be installed for it). |
+
+At run time, the `SOLID_PLUGIN_PATH` environment variable adds plugin directories (colon-separated).
+
+### Commands
+
+C++ library and tests:
+
+```sh
+cmake --preset debug
+cmake --build build -j
+```
+
+Python binding (dependencies first, then configure with the project interpreter):
+
+```sh
+uv sync --no-install-project
+cmake --preset debug -DSOLID_BUILD_PYTHON=ON -DPython_EXECUTABLE="$PWD/.venv/bin/python"
+cmake --build build -j
+```
+
+Qt plugin, for the Qt frontend and the Qt window test:
+
+```sh
+cmake --preset debug -DSOLID_BUILD_PYTHON=ON -DSOLID_FRONTEND=qt \
+      -DPython_EXECUTABLE="$PWD/.venv/bin/python"
+cmake --build build -j
+```
+
+## Running the tests
+
+Tests are registered with ctest labels:
+
+| Label | Suite | Needs |
+| --- | --- | --- |
+| `unit` | `solid_unit_tests` (camera math, navigator, settings, runtime, engine open, locale) | Nothing graphical. |
+| `viewer` | `solid_viewer_tests` (viewer requests, events, two-thread test) | Headless engines only. This is the suite run under TSan. |
+| `gpu` | `solid_gpu_tests` (offscreen engine; external context) | EGL. |
+| `qt` | `solid_qt_tests` (conversions, `SolidView` headless) | `SOLID_FRONTEND=qt`, offscreen Qt platform. |
+| `python` | pytest suites in `tests/python/` | `SOLID_BUILD_PYTHON=ON`, numpy and pytest in the interpreter. Not registered under sanitizers. |
+| `window` | GTK4 and Qt Quick window tests in `tests/window/` | A graphical session (see below). |
+
+```sh
+ctest --test-dir build --output-on-failure            # everything registered
+ctest --test-dir build -L unit --output-on-failure
+ctest --test-dir build -L viewer --output-on-failure
+ctest --test-dir build -L gpu --output-on-failure
+ctest --test-dir build -L qt --output-on-failure
+ctest --test-dir build -L window --output-on-failure
+```
+
+Sanitizers:
+
+```sh
+cmake --preset asan-ubsan && cmake --build build-san -j
+ctest --test-dir build-san --output-on-failure
+
+cmake --preset tsan && cmake --build build-tsan -j
+ctest --test-dir build-tsan -R viewer
+```
+
+### Window tests
+
+- They open real windows: run them in a Wayland or X11 session. Each app runs in its own
+  subprocess, with a timeout.
+- GTK cells need PyGObject (GTK 4). Qt cells need PySide6 and `SOLID_FRONTEND=qt`. Without the
+  plugin, the Qt cells report `SKIPPED` with the reason.
+- The interpreter is the first one that provides the toolkit, in this order: `SOLID_WINDOW_PYTHON`,
+  the build interpreter, `/usr/bin/python3`.
+- Not registered under sanitizer presets.
+- **A skip is not a pass.** ctest still exits with 0 when tests are skipped. Check that the summary
+  lists no skipped window test before you accept a `window` run.
+
+| ctest name | Toolkit | Environment | Scale |
+| --- | --- | --- | --- |
+| `window.gtk.wayland` | GTK | `GDK_BACKEND=wayland` | 1 |
+| `window.gtk.x11` | GTK | `GDK_BACKEND=x11` | 1 |
+| `window.gtk.x11-scale2` | GTK | `GDK_BACKEND=x11`, `GDK_SCALE=2` | 2 |
+| `window.qt.wayland` | Qt | `QT_QPA_PLATFORM=wayland` | 1 |
+| `window.qt.xcb` | Qt | `QT_QPA_PLATFORM=xcb` | 1 |
+| `window.qt.wayland-scale2` | Qt | `QT_QPA_PLATFORM=wayland`, `QT_SCALE_FACTOR=2` | 2 |
+| `window.qt.xcb-scale2` | Qt | `QT_QPA_PLATFORM=xcb`, `QT_SCALE_FACTOR=2` | 2 |
+
+The `window.pixel_checks` test runs anywhere (synthetic images).
+
+## Python import and GLIBC_TUNABLES
+
+Importing `libsolid` requires this environment variable, set **before the interpreter starts**:
+
+```sh
+GLIBC_TUNABLES=glibc.rtld.optional_static_tls=4096 python3 -c "import libsolid; print(libsolid.__version__)"
+```
+
+Why: libf3d loads OpenUSD (`libusd_ms.so`), which needs jemalloc (`libjemalloc.so.2`). jemalloc needs
+more static TLS than glibc reserves by default. Without the tunable, the import fails with
+`cannot allocate memory in static TLS block`. `libsolid` re-raises that error with this explanation.
+
+- Setting `os.environ` from Python is too late: glibc reads the tunable at startup.
+- `LD_PRELOAD` of jemalloc is rejected: it would replace the allocator of the whole process.
+- ctest sets the variable for the Python and window tests. The C++ test environment does not set it.
+- The repository has no launcher or desktop file yet. Any application that imports `libsolid` must
+  set the variable itself.
+
+## Integration notes
+
+Facts verified with f3d 4.0.1, VTK 9.7.2 and Mesa 26.2, by the embedding experiments and the window tests.
+
+### Context and graphics
+
+- **External context only.** Frontends create the engine with `createExternal`: f3d draws into the
+  context owned by the toolkit. External engines have no interactor, so libsolid implements the
+  camera input (`CameraController`).
+- **Desktop OpenGL 3.2 core only.** GLES is not supported. GTK: `set_required_version(3, 2)`,
+  `allowed-apis` set to GL, depth buffer enabled. Qt: `SolidGraphics.configure()` (see the Qt
+  recipe).
+- **Backend per toolkit.** `GlBackend.AUTO` probes EGL first, then GLX, by looking for the current
+  context of each library (`dlopen` with `RTLD_NOLOAD`).
+
+| Toolkit | Wayland | X11 |
+| --- | --- | --- |
+| GTK 4 `GtkGLArea` | EGL | EGL |
+| Qt 6 `QQuickFramebufferObject` | EGL | GLX (`xcb`) |
+
+- **Render target.** f3d renders into the framebuffer bound by the toolkit, never into framebuffer 0.
+  No GL error was observed on resize, or on engine destroy and recreate.
+- **Toolkit state.** Qt needs `QQuickOpenGLUtils::resetOpenGLState()` after each render, because
+  the engine changes the GL state (the plugin calls it).
+- **Context loss.** `Viewer::attachGraphics` schedules a restore of the scene: the next
+  `renderFrame()` replays the `SceneModel` (model, options, camera, lights) into the new engine.
+
+### Coordinates and images
+
+- **Input.** Gestures use device pixels, origin at the top left. The GUI converts logical pixels
+  to device pixels (Qt: the item multiplies by the window's device pixel ratio).
+- **Display origin.** f3d's window display origin is bottom-left. libsolid converts from the top-left
+  GUI origin, and the pan works in perspective and orthographic projection.
+- **Snapshots.** f3d's `renderToImage` returns rows bottom-up. `Engine::snapshot()` returns top-down
+  RGBA. `resize` and `requestResize` take device pixels: on GTK, the `resize` signal reports them
+  with the scale factor included.
+- **Qt FBO.** The Qt framebuffer is bottom-up in OpenGL: `SolidView` sets `mirrorVertically` (true
+  by default in its constructor).
+
+### Options, locale and lights
+
+- **Locale.** Under a comma-decimal `LC_NUMERIC` (for example `fr_BE.UTF-8`), f3d refuses numbers
+  parsed from strings (`options::setAsString("render.light.intensity", "1.5")` throws
+  `parsing_exception`). libsolid runs the f3d calls that load, render, parse or format values under a
+  thread-local `C` numeric locale (`uselocale`), so the application's locale is left alone. Frontends
+  need no locale handling of their own. `RenderSettings::setString` parses independently of the locale.
+- **Presets.** libsolid turns on tone mapping and sets FXAA as the antialiasing mode. It only sets
+  the options that differ from the f3d defaults.
+- **Lights.** A fresh engine reports 5 lights (the VTK default light kit). libsolid lights get
+  stable `LightId`s (never 0, never a scene index). Their intensity is scaled by
+  `render.light.intensity`.
+
+### Headless and plugins
+
+- **Headless.** `Engine::createHeadless()` has no window and no camera. `camera()`, `render()`,
+  `snapshot()` and `saveSnapshot()` throw `Error`. Options, format checks, metadata and
+  `scene::add` work. `createOffscreen(w, h)` gives an EGL engine with a camera, for tests and thumbnails.
+- **Plugins.** In this build, all f3d plugins are static (native, assimp, usd, occt, alembic, draco,
+  hdf, vdb). `Runtime::initialize` calls `autoloadPlugins()`, then looks for dynamic plugins in the
+  compiled `SOLID_F3D_PLUGIN_DIR`, in `RuntimeConfig::pluginDirectories` and in `SOLID_PLUGIN_PATH`.
+  Missing directories are skipped. Each plugin has its own `try`. Failures are logged and listed in
+  `Runtime::failedPlugins()`.
+
+### Loading
+
+- **Unsupported files** (`NotFound`, `UnsupportedFormat`, `UnsupportedContent`) are rejected before
+  f3d is called. The scene is untouched.
+- **Reader failures.** f3d's `scene::add` clears the scene when it fails. `open` reloads the previous
+  model and reports `ReaderFailed`. If that also fails, it reports `ModelCleared`.
+- **Blocking.** A load blocks one frame on the GL thread. This is a known limitation (see TODO.md,
+  asynchronous loading).
+
+### Teardown
+
+- Release graphics with the context current: `Viewer::releaseGraphics()`, or `Viewer::close()` in
+  Python (release, then drop the notifier; idempotent).
+- An external engine destroyed while its context is not current is **deliberately leaked**, with a
+  warning on stderr: `libsolid: warning: engine destroyed without its OpenGL context current; leaking
+  it (release graphics on the GL thread first)`. Releasing GL resources without their context is
+  undefined behavior.
+
+### Display
+
+- **HiDPI** is verified only with a simulated scale of 2 (`GDK_SCALE=2` on X11, `QT_SCALE_FACTOR=2`).
+  Real HiDPI hardware was not tested.
+
+## GTK recipe
+
+Based on `tests/window/gtk_window.py` and `gtk_window.ui`, which the window tests run. The GTK
+frontend in `src/gtk/` links to this section.
+
+The GL area owns the lifetime of graphics: attach in `realize`, draw in `render`, release in
+`unrealize`, always with the context current.
+
+```python
+from __future__ import annotations
+
+import libsolid
+from gi.repository import Gdk, GLib, Gtk
+
+
+class SolidGLArea(Gtk.GLArea):
+    __gtype_name__ = "SolidGLArea"
+
+    def __init__(self, viewer: libsolid.Viewer) -> None:
+        super().__init__()
+        self.viewer = viewer
+        self.set_allowed_apis(Gdk.GLAPI.GL)      # desktop GL only
+        self.set_required_version(3, 2)
+        self.set_has_depth_buffer(True)
+        self.set_hexpand(True)
+        self.set_vexpand(True)
+        self.connect("realize", self._on_realize)
+        self.connect("resize", self._on_resize)
+        self.connect("render", self._on_render)
+        self.connect("unrealize", self._on_unrealize)
+
+    def _on_realize(self, area: Gtk.GLArea) -> None:
+        area.make_current()
+        if area.get_error() is not None:
+            raise RuntimeError("GL context error")
+        self.viewer.attach_graphics(libsolid.GlBackend.AUTO)
+
+    def _on_resize(self, area: Gtk.GLArea, width: int, height: int) -> None:
+        # Device pixels, scale factor included.
+        self.viewer.request_resize(width, height)
+
+    def _on_render(self, area: Gtk.GLArea, context: Gdk.GLContext) -> bool:
+        self.viewer.render_frame()
+        if self.viewer.needs_redraw:
+            area.queue_render()
+        return True
+
+    def _on_unrealize(self, area: Gtk.GLArea) -> None:
+        # GTK destroys the GL context after this handler: make it current first.
+        area.make_current()
+        if self.viewer.has_graphics:
+            self.viewer.release_graphics()
+```
+
+Notifier and events. The notifier runs on the thread that produced the event, so it only schedules
+the drain on the GUI thread:
+
+```python
+def _on_notify() -> None:
+    GLib.idle_add(_drain_events, viewer)   # thread-safe scheduling
+
+def _drain_events(viewer: libsolid.Viewer) -> bool:
+    for event in viewer.drain_events():
+        if isinstance(event, libsolid.ModelLoaded):
+            ...  # update the title, the navigator, ...
+        elif isinstance(event, libsolid.LoadFailed):
+            ...  # show event.error.message
+        elif isinstance(event, libsolid.NavigatorChanged):
+            ...
+        elif isinstance(event, libsolid.OperationFailed):
+            ...
+    return GLib.SOURCE_REMOVE
+
+viewer = libsolid.Viewer()
+viewer.set_notifier(_on_notify)
+viewer.request_open("/path/to/model.glb")   # placeholder path
+```
+
+Shutdown. `unrealize` releases the graphics. Then clear the notifier and drop the viewer, so
+that no event is scheduled for a dead window:
+
+```python
+viewer.set_notifier(None)
+del viewer
+```
+
+Consistent with the window tests, the `Viewer` must not be dropped while a `SolidGLArea` still
+refers to it.
+
+## Qt recipe
+
+Qt uses the C++ item `SolidView` of the QML module `Solid.Viewer` (`src/qt/plugin/`), not a PySide6
+subclass of `QQuickFramebufferObject`. The item owns the `Viewer`, and its renderer attaches,
+renders and releases graphics on the render thread.
+
+**Why a C++ item.** A PySide6 `QQuickFramebufferObject` returns a framebuffer object that both
+Python and Qt try to free, so every wrapper must be kept alive forever. Qt also tears the renderer
+down on the render thread, which needs the GIL: `hide()` or `close()` can deadlock unless the
+call is queued. The C++ item has neither problem, and it releases graphics in the renderer
+destructor with the context current.
+
+### Setup
+
+1. Build the plugin with `SOLID_FRONTEND=qt` (see [Building](#building)). The QML module is staged
+   under `<build>/qml`, which is the value of the CMake cache variable `SOLID_QML_IMPORT_PATH`.
+2. **Before any window exists**, select desktop OpenGL. `SolidGraphics.configure()` sets OpenGL,
+   a 3.2 core profile, 24-bit depth and 8-bit stencil. It returns `false` (and changes nothing) if a
+   window already exists.
+3. Add the import path, get the singleton, then load the QML file. Calling `configure()` from
+   inside the QML file is too late.
+
+```python
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+from PySide6.QtCore import QObject, QUrl
+from PySide6.QtGui import QGuiApplication
+from PySide6.QtQml import QQmlApplicationEngine
+
+app = QGuiApplication([])
+engine = QQmlApplicationEngine()
+engine.addImportPath(os.environ["SOLID_QML_IMPORT_PATH"])     # <build>/qml
+graphics = engine.singletonInstance("Solid.Viewer", "SolidGraphics")
+assert graphics is not None and graphics.configure()
+engine.load(QUrl.fromLocalFile(str(Path("main.qml").resolve())))
+window = engine.rootObjects()[0]
+view = window.findChild(QObject, "view")                      # objectName set in QML
+```
+
+### QML
+
+```qml
+import QtQuick
+import QtQuick.Window
+import Solid.Viewer
+
+Window {
+    width: 800
+    height: 600
+    visible: true
+
+    SolidView {
+        objectName: "view"
+        anchors.fill: parent
+        // mirrorVertically is already true in the C++ constructor.
+    }
+}
+```
+
+### Properties, signals and invokables
+
+PySide6 does not expose QML-declared properties as attributes on a `QObject` found in Python:
+read them with `view.property(name)`. Use `view.setOption(...)` for options.
+
+```python
+view.modelLoaded.connect(lambda info: print(info["path"], info["numberOfCells"]))
+view.loadFailed.connect(lambda path, kind, message: print(path, kind, message))
+view.operationFailed.connect(print)
+
+view.open("/path/to/model.glb")                  # placeholder path
+view.setOption("render.effect.tone_mapping", False)
+print(view.property("hasModel"), view.property("navigatorCount"))
+```
+
+Enumerations cross the boundary as `int` (PySide6 cannot pass C++ enum class values to invokables):
+
+| Enum | Values, in order |
+| --- | --- |
+| `GestureKind` | `0` Orbit, `1` Pan, `2` Dolly |
+| `StandardView` | `0` Front, `1` Back, `2` Left, `3` Right, `4` Top, `5` Bottom, `6` Isometric |
+| `LoadErrorKind` | `0` NotFound, `1` UnsupportedFormat, `2` UnsupportedContent, `3` ReaderFailed, `4` ModelCleared |
+| `LightType` | `0` Headlight, `1` CameraLight, `2` SceneLight |
+
+In QML, use the scoped names (`SolidView.StandardView.Top`).
+
+| Kind | Members |
+| --- | --- |
+| Read-only properties | `navigatorIndex`, `navigatorCount`, `currentPath`, `hasModel`, `hasGraphics`, `renderOnGuiThread` (diagnostics: must be `false`) |
+| Signals | `modelLoaded(info)`, `loadFailed(path, kind, message)`, `navigatorChanged(index, count, current)`, `operationFailed(message)` |
+| Models | `open(path)`, `next()`, `previous()` |
+| Camera | `beginGesture(kind, x, y)`, `updateGesture(x, y)`, `endGesture()`, `scroll(steps)`, `pinch(scale, x, y)`, `rotate(degrees)`, `resetView()`, `setStandardView(view)`, `setOrthographic(enabled)` |
+| Options and lights | `setOption(name, value)` (`null` unsets), `setOptionString(name, value)`, `addLight(map)`, `updateLight(id, map)`, `removeLight(id)`, `removeAllLights()` |
+| Diagnostics | `diagnostics()` returns a map: `frames`, `renderers`, `framebufferWidth`, `framebufferHeight`, `firstContext`, `lastContext` (`egl`, `glx`, `other` or `none`), `releases`, `releasesWithContext`, `releasesOnGuiThread` (must be 0) |
+
+Use `renderOnGuiThread` (must stay `false`) and the `releasesOnGuiThread` counter to check that
+rendering and release stay off the GUI thread.
+
+## Known limitations
+
+- **HiDPI:** only a simulated scale of 2 was tested. Real HiDPI screens and fractional scales are
+  not verified.
+- **GTK renderers:** `GSK_RENDERER` variants are not tested.
+- **TSan on Qt:** the `tsan` preset runs only the `viewer` suite. The Qt plugin is not run under TSan.
+- **Sanitizers and Python:** the Python and window tests are not registered under ASan or TSan.
+- **Plugin install:** `src/qt/plugin` has no install rules. Use the build tree (`SOLID_QML_IMPORT_PATH`).
+- **Qt window cells:** the Qt cells of the `window` label are registered even without
+  `SOLID_FRONTEND=qt`. They skip with the reason. Check the summary.
+- **Blocking load:** a model load blocks one frame on the GL thread (TODO.md: asynchronous loading).
+- **Tested versions:** f3d 4.0.1, VTK 9.7.2, Mesa 26.2 only.
+- **Moving a view:** moving a `SolidView` to another window while both windows render is not
+  supported (two render threads would use the graphics at once).
