@@ -38,9 +38,17 @@ struct EngineCore;
 /// mapping on and FXAA anti-aliasing. The f3d caches (HDRI) live in `$XDG_CACHE_HOME/solid/f3d`,
 /// or `~/.cache/solid/f3d`.
 ///
-/// @note Thread safety: not thread-safe. An Engine is confined to the thread that owns its
-///       OpenGL context. For an external engine, that context must be current for every call,
-///       destruction included.
+/// @note Thread safety: an Engine is not thread-safe. It is confined to the thread that owns
+///       its OpenGL context. For an external engine, that context must be current for every
+///       call, destruction included. Engines of different threads, each used by its own
+///       thread, are supported: f3d shares state between all the engines of a process (the
+///       current Dear ImGui context, among others), so libsolid runs every f3d call of every
+///       engine, creation and destruction included, under one process-wide lock. A call
+///       waits for the f3d calls of the other threads in progress: a frame of one engine
+///       never overlaps a frame, a load or a destruction of another. The lock is not held
+///       between two calls, and it does not change the current OpenGL context of the waiting
+///       thread. Costs: with several busy engines their f3d work is serialized (no
+///       parallelism gain), and a long model load stalls the frames of the other engines.
 /// @warning An external engine destroyed without its context current is deliberately leaked,
 ///          with a warning on stderr, because releasing GL resources then would be undefined
 ///          behavior.

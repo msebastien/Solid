@@ -474,4 +474,52 @@ TEST_F(ViewerTest, GuiAndGraphicsThreadsRunConcurrently) {
     EXPECT_GT(notifications.load(), 0);
 }
 
+// Several viewers, each with its own graphics thread, as in an application with several
+// windows. Headless engines draw nothing, so this does not show the f3d state that the lock of
+// libsolid protects (the GpuThreads tests do), but it runs under ThreadSanitizer and checks that
+// the libsolid state behind the lock (engines, models, options, lights) is race free.
+TEST(ViewersOnSeveralThreads, EachGraphicsThreadLoadsAndReleasesItsOwnScene) {
+    constexpr int threadCount = 3;
+    constexpr int frames = 40;
+    std::vector<std::string> failures(threadCount);
+    {
+        std::vector<std::jthread> threads;
+        for (int index = 0; index < threadCount; ++index) {
+            threads.emplace_back([index, &failures] {
+                try {
+                    Viewer viewer;
+                    viewer.requestOpen(dataFile(index % 2 == 0 ? "asym.obj" : "cube.obj"));
+                    viewer.attachEngine(Engine::createHeadless());
+                    for (int frame = 0; frame < frames; ++frame) {
+                        viewer.requestSetOption("render.grid.enable",
+                                                solid::OptionValue{frame % 2 == 0});
+                        const auto light = viewer.requestAddLight({});
+                        viewer.requestRemoveLight(light);
+                        viewer.renderFrame();
+                        if (frame % 10 == 9) {
+                            viewer.releaseGraphics();
+                            viewer.attachEngine(Engine::createHeadless());
+                        }
+                    }
+                    viewer.renderFrame();
+                    for (const ViewerEvent& event : viewer.drainEvents()) {
+                        if (const auto* failed = std::get_if<OperationFailed>(&event)) {
+                            failures[static_cast<std::size_t>(index)] = failed->message;
+                        }
+                    }
+                    if (!viewer.sceneModel().modelPath) {
+                        failures[static_cast<std::size_t>(index)] = "no model";
+                    }
+                    viewer.releaseGraphics();
+                } catch (const std::exception& exception) {
+                    failures[static_cast<std::size_t>(index)] = exception.what();
+                }
+            });
+        }
+    }
+    for (const std::string& failure : failures) {
+        EXPECT_EQ(failure, "");
+    }
+}
+
 } // namespace

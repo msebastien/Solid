@@ -8,6 +8,10 @@
 #include <cmath>
 #include <cstdlib>
 #include <fstream>
+#include <latch>
+#include <mutex>
+#include <string>
+#include <thread>
 #include <variant>
 #include <vector>
 
@@ -508,6 +512,84 @@ TEST(GpuSession, TheFrontendFacadeDrawsAndSurvivesReattaching) {
     ASSERT_TRUE(viewer.sceneModel().camera);
     EXPECT_NEAR(viewer.sceneModel().camera->azimuthDeg, -45.0, 1e-6);
     EXPECT_EQ(viewer.sceneModel().modelPath, dataFile("asym.obj"));
+}
+
+/// Runs @p body on @p count threads that start together, and collects what escapes from them.
+/// gtest assertions must not be made on foreign threads, hence the returned messages.
+template <typename Body> std::vector<std::string> runConcurrently(int count, const Body& body) {
+    std::latch start{count};
+    std::mutex mutex;
+    std::vector<std::string> failures;
+    std::vector<std::jthread> threads;
+    for (int index = 0; index < count; ++index) {
+        threads.emplace_back([&, index] {
+            try {
+                start.arrive_and_wait();
+                body(index);
+            } catch (const std::exception& exception) {
+                const std::scoped_lock lock{mutex};
+                failures.emplace_back(exception.what());
+            }
+        });
+    }
+    threads.clear(); // joins
+    return failures;
+}
+
+// f3d keeps the current Dear ImGui context in a process-wide variable, and asserts when two
+// windows draw at once. Without the process-wide lock of libsolid this aborts the whole
+// process (and, in a build of f3d without assertions, corrupts the interface state silently).
+TEST(GpuThreads, EnginesOnDifferentThreadsCreateRenderAndDestroyConcurrently) {
+    {
+        SOLID_OFFSCREEN_OR_SKIP(probe, 16, 16);
+    }
+    const auto failures = runConcurrently(3, [](int index) {
+        for (int round = 0; round < 3; ++round) {
+            const auto engine = Engine::createOffscreen(size, size);
+            const auto result = engine->open(dataFile(index % 2 == 0 ? "asym.obj" : "cube.obj"));
+            if (!result) {
+                throw solid::Error(result.error().message);
+            }
+            for (int frame = 0; frame < 40; ++frame) {
+                engine->camera().setStandardView(static_cast<solid::StandardView>(frame % 6));
+                engine->settings().setLightIntensity(1.0 + (frame % 5) * 0.25);
+                engine->render();
+            }
+            if (round == 0) {
+                static_cast<void>(engine->snapshot());
+            }
+        }
+    });
+    for (const std::string& failure : failures) {
+        ADD_FAILURE() << failure;
+    }
+}
+
+TEST(GpuThreads, ViewersOnDifferentThreadsRenderFramesConcurrently) {
+    {
+        SOLID_OFFSCREEN_OR_SKIP(probe, 16, 16);
+    }
+    const auto failures = runConcurrently(2, [](int index) {
+        solid::Viewer viewer;
+        viewer.requestResize(size, size);
+        viewer.requestOpen(dataFile(index % 2 == 0 ? "asym.obj" : "cube.obj"));
+        viewer.attachEngine(Engine::createOffscreen(size, size));
+        for (int frame = 0; frame < 60; ++frame) {
+            viewer.setStandardView(static_cast<solid::StandardView>(frame % 6));
+            if (!viewer.renderFrame()) {
+                throw solid::Error("a frame was not drawn");
+            }
+            for (const auto& event : viewer.drainEvents()) {
+                if (const auto* failed = std::get_if<solid::OperationFailed>(&event)) {
+                    throw solid::Error(failed->message);
+                }
+            }
+        }
+        viewer.releaseGraphics();
+    });
+    for (const std::string& failure : failures) {
+        ADD_FAILURE() << failure;
+    }
 }
 
 } // namespace

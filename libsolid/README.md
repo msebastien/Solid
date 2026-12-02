@@ -20,7 +20,7 @@ nanobind) are built from the same library.
 
 The public headers live in `libsolid/include/solid/` and the sources in `libsolid/src/`. The
 public API lives in the `solid` namespace. The private headers (`engine_core.hpp`,
-`f3d_boundary.hpp`, `gl_context.hpp`, `c_numeric_locale.hpp`) live in `libsolid/src/internal/`,
+`f3d_boundary.hpp`, `f3d_lock.hpp`, `gl_context.hpp`, `c_numeric_locale.hpp`) live in `libsolid/src/internal/`,
 in the `solid::internal` namespace: they expose f3d types and are not installed. Only the types marked
 `SOLID_EXPORT` are visible: the library is a shared object (`libsolid.so`, SOVERSION 0) that the
 Python module and the Qt plugin load together, so both share one copy of its state.
@@ -50,6 +50,30 @@ as `Result<ModelInfo>`, a `std::expected` carrying a `LoadError{kind, message}`.
 
 The `Viewer` destructor must not run concurrently with other calls. Call `releaseGraphics()` on the
 GL thread first. `Engine` itself is not thread-safe.
+
+**Several viewers, several threads.** Each `Viewer` (or `Engine`) is used by one GL thread, and
+different viewers may use different GL threads at the same time, for example one Qt Quick window per
+render thread (the default threaded render loop). f3d shares state between all the engines of a
+process: the current Dear ImGui context is a plain global of libf3d, which the creation and the
+destruction of an engine and its frames create, bind or destroy. Two engines on two threads therefore abort
+in `ImGui::NewFrame` (assertions of Dear ImGui) or corrupt each other. libsolid serializes the f3d
+work of all engines with one process-wide recursive lock (`src/internal/f3d_lock.hpp`), taken by every
+call into f3d that touches an engine: creation, `resize`, `render`, snapshots, option and camera
+changes, model loading and the destruction of the engine.
+
+- A frame is atomic with respect to the other engines. The lock is held for one f3d call, never
+  across a toolkit call, a notifier call or a Viewer mutex, so it cannot take part in a deadlock.
+- It does not change the current OpenGL context: the toolkit makes its context current before calling
+  `renderFrame()`, and the thread keeps it while it waits for the lock.
+- Only the graphics functions can wait (`attachGraphics`, `attachEngine`, `renderFrame`,
+  `releaseGraphics`, and the `Engine` functions). Requests, gestures, `drainEvents`, `needsRedraw`
+  and the other queries never take the lock, so a GUI thread is never blocked behind another window's
+  frame.
+- Cost: with several busy engines the f3d work does not run in parallel, and a long model load in
+  one window stalls the frames of the other windows for its duration (see the blocking load below).
+  Single-window use takes the same lock uncontended.
+- Not covered: f3d overlay widgets (`ui.*` options, which libsolid does not enable) use one Dear ImGui
+  context for the whole process; f3d offers no way to give each engine its own.
 
 ## Building
 
@@ -122,7 +146,7 @@ Tests are registered with ctest labels:
 | --- | --- | --- |
 | `unit` | `solid_unit_tests` (camera math, navigator, settings, runtime, engine open, locale) | Nothing graphical. |
 | `viewer` | `solid_viewer_tests` (viewer requests, events, two-thread test) | Headless engines only. This is the suite run under TSan. |
-| `gpu` | `solid_gpu_tests` (offscreen engine; external context) | EGL. |
+| `gpu` | `solid_gpu_tests` (offscreen engine; external context; engines on several threads) | EGL. |
 | `qt` | `solid_qt_tests` (conversions, `SolidView` headless) | `SOLID_FRONTEND=qt`, offscreen Qt platform. |
 | `python` | pytest suites in `tests/python/` | `SOLID_BUILD_PYTHON=ON`, numpy and pytest in the interpreter. Not registered under sanitizers. |
 | `window` | GTK4 and Qt Quick window tests in `tests/window/` | A graphical session (see below). |
@@ -486,5 +510,7 @@ rendering and release stay off the GUI thread.
   `SOLID_FRONTEND=qt`. They skip with the reason. Check the summary.
 - **Blocking load:** a model load blocks one frame on the GL thread (TODO.md: asynchronous loading).
 - **Tested versions:** f3d 4.0.1, VTK 9.7.2, Mesa 26.2 only.
+- **Several windows:** the f3d work of the windows is serialized by a process-wide lock, so they do
+  not render in parallel and a long load in one stalls the others (see Thread model).
 - **Moving a view:** moving a `SolidView` to another window while both windows render is not
   supported (two render threads would use the graphics at once).
