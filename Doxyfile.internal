@@ -1,0 +1,14 @@
+# Developer documentation of libsolid: the public API plus the internals (private headers in
+# libsolid/src/internal, `@cond INTERNAL` blocks and `@internal` paragraphs).
+#
+#   doxygen Doxyfile.internal
+#
+# The result goes to docs/doxygen-internal and must not be published.
+@INCLUDE               = Doxyfile
+OUTPUT_DIRECTORY       = docs/doxygen-internal
+INPUT                  = libsolid/include \
+                         libsolid/src/internal
+ENABLED_SECTIONS       = INTERNAL
+INTERNAL_DOCS          = YES
+EXTRACT_PRIVATE        = YES
+EXTRACT_STATIC         = YES
