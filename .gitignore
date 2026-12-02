@@ -59,3 +59,8 @@ compile_commands.json
 *creator.user*
 
 *_qmlcache.qrc
+
+# Python tool caches
+.mypy_cache/
+.pytest_cache/
+.coverage
