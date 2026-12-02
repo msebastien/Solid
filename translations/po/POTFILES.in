@@ -8,3 +8,15 @@ src/gtk/data/ui/preferences.ui
 src/gtk/data/ui/shortcuts-dialog.ui
 src/gtk/data/app.desktop.in
 src/common/data/app.metainfo.xml.in
+src/qt/solid_qt/application.py
+src/qt/solid_qt/backend.py
+src/qt/solid_qt/shortcuts.py
+src/qt/solid_qt/about.py
+src/qt/qml/SolidWindow.qml
+src/qt/qml/ViewArea.qml
+src/qt/qml/ModelInfoDialog.qml
+src/qt/qml/PreferencesPage.qml
+src/qt/qml/ShortcutsPage.qml
+src/qt/qml/AboutSolidPage.qml
+src/qt/qml/DialogPage.qml
+src/qt/qml/Main.qml

@@ -32,3 +32,48 @@ file(WRITE "${_script}"
     "TMPDIR=${_tmp_dir};XDG_RUNTIME_DIR=${_tmp_dir};UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1\")\n"
     "endif()\n")
 set_property(DIRECTORY APPEND PROPERTY TEST_INCLUDE_FILES "${_script}")
+
+# Static checks of the Qt application's data files (label `qt`): nothing graphical. They exist
+# only when the application itself is built (the interpreter and the Python binding are there).
+if(TARGET solid_qt_package)
+    find_program(SOLID_DESKTOP_FILE_VALIDATE desktop-file-validate)
+    find_program(SOLID_APPSTREAMCLI appstreamcli)
+    find_program(SOLID_QMLLINT qmllint)
+
+    if(SOLID_DESKTOP_FILE_VALIDATE)
+        add_test(NAME qt.desktop_file
+            COMMAND "${SOLID_DESKTOP_FILE_VALIDATE}" "${SOLID_DESKTOP_FILE}")
+        set_tests_properties(qt.desktop_file PROPERTIES LABELS qt)
+    else()
+        message(STATUS "desktop-file-validate not found: qt.desktop_file is not registered")
+    endif()
+
+    if(SOLID_APPSTREAMCLI)
+        add_test(NAME qt.metainfo
+            COMMAND "${SOLID_APPSTREAMCLI}" validate --no-net "${SOLID_METAINFO_FILE}")
+        set_tests_properties(qt.metainfo PROPERTIES LABELS qt)
+    else()
+        message(STATUS "appstreamcli not found: qt.metainfo is not registered")
+    endif()
+
+    add_test(NAME qt.potfiles
+        COMMAND ${CMAKE_COMMAND}
+            "-DROOT=${PROJECT_SOURCE_DIR}"
+            "-DPOTFILES=${PROJECT_SOURCE_DIR}/translations/po/POTFILES.in"
+            -P "${PROJECT_SOURCE_DIR}/cmake/CheckPotfiles.cmake")
+    set_tests_properties(qt.potfiles PROPERTIES LABELS qt)
+
+    # Syntax and type errors of the QML files, with the Kirigami modules and the plugin on the
+    # import path. qmllint reports problems in its exit status.
+    if(SOLID_QMLLINT)
+        file(GLOB _qml_sources CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/src/qt/qml/*.qml")
+        add_test(NAME qt.qmllint
+            COMMAND "${SOLID_QMLLINT}"
+                -I "${SOLID_QML_IMPORT_PATH}" -I "${SOLID_QT_QML_STAGING}"
+                ${_qml_sources}
+            WORKING_DIRECTORY "${SOLID_QT_QML_STAGING}")
+        set_tests_properties(qt.qmllint PROPERTIES LABELS qt)
+    else()
+        message(STATUS "qmllint not found: qt.qmllint is not registered")
+    endif()
+endif()

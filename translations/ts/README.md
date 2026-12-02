@@ -1,1 +1,0 @@
-# Qt Translation source files

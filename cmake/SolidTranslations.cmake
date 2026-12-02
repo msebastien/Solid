@@ -30,12 +30,12 @@ function(solid_add_translations out_mo_files)
             list(APPEND _mo_files "${_mo}")
         endforeach()
     endif()
-    if(SOLID_XGETTEXT AND EXISTS "${_po_dir}/POTFILES.in" AND NOT TARGET solid-pot)
+    find_program(SOLID_MSGCAT msgcat)
+    if(SOLID_XGETTEXT AND SOLID_MSGCAT AND EXISTS "${_po_dir}/POTFILES.in" AND NOT TARGET solid-pot)
         add_custom_target(solid-pot
-            COMMAND "${SOLID_XGETTEXT}" --from-code=UTF-8 --add-comments --keyword=_ --keyword=translate --keyword=ngettext:1,2
-                "--files-from=translations/po/POTFILES.in"
-                --package-name=Solid --package-version=${PROJECT_VERSION}
-                -o "translations/po/solid.pot"
+            COMMAND ${CMAKE_COMMAND} "-DXGETTEXT=${SOLID_XGETTEXT}" "-DMSGCAT=${SOLID_MSGCAT}"
+                "-DROOT=${PROJECT_SOURCE_DIR}" "-DVERSION=${PROJECT_VERSION}"
+                -P "${PROJECT_SOURCE_DIR}/cmake/UpdatePot.cmake"
             WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
             COMMENT "Updating translations/po/solid.pot"
             VERBATIM)
