@@ -3,6 +3,7 @@
 // loop. Rendering itself is covered by the window tests (tests/window).
 #include "solid_graphics.hpp"
 #include "solid_view.hpp"
+#include "viewer_link.hpp"
 
 #include "solid/engine.hpp"
 #include "solid/viewer.hpp"
@@ -31,9 +32,22 @@
 #include <utility>
 #include <vector>
 
+namespace solid::qt {
+
+/// Test seam: SolidView befriends this struct (and nothing else outside the plugin) so the tests
+/// can drive the ViewerLink of an item, which the render thread uses in production.
+struct SolidViewTestAccess {
+    static ViewerLink& link(SolidView& view) {
+        return *view.link_;
+    }
+};
+
+} // namespace solid::qt
+
 namespace {
 
 using solid::qt::SolidView;
+using solid::qt::SolidViewTestAccess;
 
 std::filesystem::path model() {
     return std::filesystem::path{SOLID_TEST_DATA_DIR} / "asym.obj";
@@ -121,10 +135,13 @@ TEST_F(QmlFixture, TheModuleExposesTheTypeItsEnumsAndItsInvokables) {
           "updateLight(uint,QVariantMap)", "removeLight(uint)", "removeAllLights()"}) {
         EXPECT_GE(meta->indexOfMethod(method), 0) << method;
     }
-    for (const char* property : {"navigatorIndex", "navigatorCount", "currentPath", "hasModel",
-                                 "hasGraphics", "renderOnGuiThread", "mirrorVertically"}) {
+    for (const char* property :
+         {"navigatorIndex", "navigatorCount", "currentPath", "hasModel", "hasGraphics",
+          "graphicsError", "renderOnGuiThread", "mirrorVertically"}) {
         EXPECT_GE(meta->indexOfProperty(property), 0) << property;
     }
+    EXPECT_GE(meta->indexOfSignal("graphicsFailed(QString)"), 0);
+    EXPECT_GE(meta->indexOfSignal("graphicsErrorChanged()"), 0);
     EXPECT_TRUE(view_->mirrorVertically());
 }
 
@@ -134,6 +151,8 @@ TEST_F(QmlFixture, InitialState) {
     EXPECT_TRUE(view_->currentPath().isEmpty());
     EXPECT_FALSE(view_->hasModel());
     EXPECT_FALSE(view_->hasGraphics());
+    EXPECT_TRUE(view_->graphicsError().isEmpty());
+    EXPECT_FALSE(SolidViewTestAccess::link(*view_).graphicsFailed());
     EXPECT_FALSE(view_->renderOnGuiThread());
     const QVariantMap diagnostics = view_->diagnostics();
     EXPECT_EQ(diagnostics.value("frames").toULongLong(), 0U);
@@ -172,6 +191,84 @@ TEST_F(QmlFixture, ModelLoadedReachesTheGuiThreadAsSignalsAndProperties) {
     EXPECT_EQ(view_->currentPath(), QString::fromStdString(model().string()));
     EXPECT_EQ(view_->navigatorIndex(), 0);
     EXPECT_GE(view_->navigatorCount(), 1);
+}
+
+TEST_F(QmlFixture, OpenReturnsWhetherTheRequestWasQueued) {
+    std::vector<QString> failures;
+    QObject::connect(view_, &SolidView::operationFailed, view_,
+                     [&](const QString& message) { failures.push_back(message); });
+    EXPECT_FALSE(view_->viewer()->needsRedraw());
+    EXPECT_TRUE(view_->open(QString::fromStdString(model().string())));
+    EXPECT_TRUE(view_->viewer()->needsRedraw());
+    EXPECT_TRUE(failures.empty());
+
+    // Through the meta-object system, as QML and PySide6 call it.
+    bool queued = false;
+    ASSERT_TRUE(QMetaObject::invokeMethod(view_, "open", qReturnArg(queued),
+                                          QString::fromStdString(model().string())));
+    EXPECT_TRUE(queued);
+    EXPECT_TRUE(failures.empty());
+}
+
+TEST_F(QmlFixture, AGraphicsFailureIsATypedEventDeliveredOnce) {
+    solid::qt::ViewerLink& link = SolidViewTestAccess::link(*view_);
+    std::vector<QString> graphicsFailures;
+    std::vector<QString> propertyInHandler;
+    std::vector<QString> operationFailures;
+    int errorChanged = 0;
+    std::vector<bool> onGuiThread;
+    QObject::connect(view_, &SolidView::graphicsErrorChanged, view_, [&] { ++errorChanged; });
+    QObject::connect(view_, &SolidView::graphicsFailed, view_, [&](const QString& message) {
+        graphicsFailures.push_back(message);
+        propertyInHandler.push_back(view_->property("graphicsError").toString());
+        onGuiThread.push_back(QThread::isMainThread());
+    });
+    QObject::connect(view_, &SolidView::operationFailed, view_,
+                     [&](const QString& message) { operationFailures.push_back(message); });
+    ASSERT_FALSE(link.graphicsFailed());
+
+    // The render thread reports it; the latch is visible from any thread at once.
+    const QString message = QStringLiteral("cannot attach the graphics: no OpenGL");
+    std::thread renderThread{[&link, &message] { link.reportGraphicsFailure(message); }};
+    renderThread.join();
+    EXPECT_TRUE(link.graphicsFailed());
+    EXPECT_TRUE(view_->graphicsError().isEmpty()); // not delivered before the GUI thread runs
+
+    ASSERT_TRUE(waitFor([&] { return !graphicsFailures.empty(); }));
+    EXPECT_EQ(graphicsFailures, std::vector<QString>{message});
+    EXPECT_EQ(propertyInHandler, std::vector<QString>{message}); // property set before the signal
+    EXPECT_EQ(onGuiThread, std::vector<bool>{true});
+    EXPECT_EQ(errorChanged, 1);
+    EXPECT_EQ(view_->graphicsError(), message);
+    EXPECT_EQ(view_->property("graphicsError").toString(), message);
+
+    // Latched and delivered once: later reports (a new renderer failing too) change nothing.
+    link.reportGraphicsFailure(QStringLiteral("a second failure"));
+    link.wake();
+    QCoreApplication::processEvents();
+    QCoreApplication::processEvents();
+    EXPECT_TRUE(link.graphicsFailed());
+    EXPECT_FALSE(link.takeGraphicsFailure().has_value());
+    EXPECT_EQ(graphicsFailures.size(), 1U);
+    EXPECT_EQ(errorChanged, 1);
+    EXPECT_EQ(view_->graphicsError(), message);
+    EXPECT_TRUE(operationFailures.empty()); // no toast on top of the error page
+}
+
+TEST_F(QmlFixture, AHandlerMayDeleteTheItemOnAGraphicsFailure) {
+    solid::qt::ViewerLink& link = SolidViewTestAccess::link(*view_);
+    const QPointer<SolidView> guard{view_};
+    int handlers = 0;
+    QObject::connect(view_, &SolidView::graphicsErrorChanged, view_, [&] {
+        ++handlers;
+        object_.reset(); // deletes the item inside the emission
+    });
+    QObject::connect(view_, &SolidView::graphicsFailed, view_, [&](const QString&) { ++handlers; });
+    link.reportGraphicsFailure(QStringLiteral("boom"));
+    EXPECT_TRUE(waitFor([&] { return handlers > 0; }));
+    view_ = nullptr;
+    EXPECT_TRUE(guard.isNull());
+    EXPECT_EQ(handlers, 1); // the item was gone: graphicsFailed() is not emitted
 }
 
 TEST_F(QmlFixture, LoadFailuresAreSignalsWithTheKind) {
@@ -275,7 +372,7 @@ TEST(SolidViewFailures, AnExceptionOfTheViewerNeverLeavesAnInvokable) {
     QObject::connect(&view, &SolidView::operationFailed, &view,
                      [&](const QString& message) { failures.push_back(message); });
 
-    EXPECT_NO_THROW(view.open(QString::fromStdString(model().string())));
+    EXPECT_NO_THROW(EXPECT_FALSE(view.open(QString::fromStdString(model().string()))));
     ASSERT_EQ(failures.size(), 1U);
     EXPECT_TRUE(failures.front().contains(QStringLiteral("the filter exploded")))
         << failures.front().toStdString();
@@ -284,8 +381,10 @@ TEST(SolidViewFailures, AnExceptionOfTheViewerNeverLeavesAnInvokable) {
     EXPECT_EQ(failures.size(), 3U);
 
     // Through the meta-object system, as QML calls them.
-    EXPECT_TRUE(QMetaObject::invokeMethod(
-        &view, "open", Q_ARG(QString, QString::fromStdString(model().string()))));
+    bool queued = true;
+    EXPECT_TRUE(QMetaObject::invokeMethod(&view, "open", qReturnArg(queued),
+                                          QString::fromStdString(model().string())));
+    EXPECT_FALSE(queued);
     EXPECT_EQ(failures.size(), 4U);
     // The item stays usable for what does not list a directory.
     view.scroll(1.0);

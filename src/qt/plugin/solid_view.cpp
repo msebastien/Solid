@@ -183,7 +183,7 @@ public:
         if (link_->setRenderedOnGuiThread(QThread::isMainThread())) {
             link_->wake();
         }
-        if (!viewer_->hasGraphics() && !attachFailed_) {
+        if (!viewer_->hasGraphics() && !link_->graphicsFailed()) {
             attach();
         }
         if (viewer_->hasGraphics()) {
@@ -207,9 +207,10 @@ private:
             viewer_->attachGraphics(solid::GlBackend::Auto);
             link_->noteAttached(currentContextKind());
         } catch (const std::exception& error) {
-            // Latched: a context that cannot host the engine will not do better next frame.
-            attachFailed_ = true;
-            link_->reportFailure(QStringLiteral("cannot attach the graphics: ") + describe(error));
+            // Latched by the link, so for the item and not for this renderer only: a context that
+            // cannot host the engine will not do better next frame, nor with the next renderer.
+            link_->reportGraphicsFailure(QStringLiteral("cannot attach the graphics: ") +
+                                         describe(error));
             return;
         }
         link_->wake(); // hasGraphics changed
@@ -217,7 +218,6 @@ private:
 
     std::shared_ptr<solid::Viewer> viewer_;
     std::shared_ptr<ViewerLink> link_;
-    bool attachFailed_ = false;
 };
 
 } // namespace
@@ -258,6 +258,10 @@ int SolidView::navigatorCount() const noexcept {
 
 QString SolidView::currentPath() const {
     return currentPath_;
+}
+
+QString SolidView::graphicsError() const {
+    return graphicsError_;
 }
 
 bool SolidView::hasModel() const noexcept {
@@ -306,8 +310,8 @@ double SolidView::pixelRatio() const {
 // An exception must never leave an invokable (Qt would terminate the program): it is reported
 // by operationFailed() and the invokable returns its "nothing happened" value.
 
-void SolidView::open(const QString& path) {
-    guarded(*this, [&] {
+bool SolidView::open(const QString& path) {
+    return guarded(*this, [&] {
         viewer_->requestOpen(toPath(path));
         update();
     });
@@ -478,6 +482,18 @@ void SolidView::serviceViewer() {
     const QPointer<SolidView> self{this}; // a QML handler may delete the item
     for (const QString& message : link_->takeFailures()) {
         Q_EMIT operationFailed(message);
+        if (!self) {
+            return;
+        }
+    }
+    if (std::optional<QString> failure = link_->takeGraphicsFailure()) {
+        const QString message = std::move(*failure);
+        graphicsError_ = message;
+        Q_EMIT graphicsErrorChanged();
+        if (!self) {
+            return;
+        }
+        Q_EMIT graphicsFailed(message);
         if (!self) {
             return;
         }

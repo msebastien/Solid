@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <vector>
 
 namespace solid::qt {
@@ -77,6 +78,26 @@ public:
     /// @note GUI thread.
     [[nodiscard]] std::vector<QString> takeFailures();
 
+    /// @brief Records that the graphics of the item cannot be attached, and wakes the GUI thread.
+    ///
+    /// The failure is latched for the whole life of the item (the link belongs to the item, not
+    /// to a renderer): graphicsFailed() stays true, so no later renderer tries again. Only the
+    /// first report is kept and delivered; the others are ignored. It is not a failure of
+    /// reportFailure(): it never reaches operationFailed().
+    /// @param[in] message Text for the user or the log.
+    /// @note Any thread (the render thread in practice).
+    void reportGraphicsFailure(const QString& message) noexcept;
+
+    /// @brief Whether reportGraphicsFailure() was called. Never goes back to false.
+    /// @note Any thread. The value is read with relaxed ordering: a renderer that misses a very
+    ///       recent report only attempts (and fails) once more.
+    [[nodiscard]] bool graphicsFailed() const noexcept;
+
+    /// @brief Takes the message of the graphics failure, once.
+    /// @return The message of the first report, or nothing if there is none or it was taken.
+    /// @note GUI thread.
+    [[nodiscard]] std::optional<QString> takeGraphicsFailure();
+
     /// @brief Records where the last frame was drawn.
     /// @param[in] onGuiThread Whether the frame was drawn on the GUI thread (a defect).
     /// @return Whether the recorded value changed.
@@ -105,6 +126,7 @@ private:
     QPointer<SolidView> item_;             ///< GUI thread only.
     std::atomic<bool> wakePending_{false}; ///< A posted function has not started yet.
     std::atomic<bool> renderedOnGui_{false};
+    std::atomic<bool> graphicsFailed_{false}; ///< Latched by reportGraphicsFailure().
     std::atomic<std::uint64_t> frames_{0};
     std::atomic<int> renderers_{0};
     std::atomic<int> framebufferWidth_{0};
@@ -114,8 +136,9 @@ private:
     std::atomic<int> releases_{0};
     std::atomic<int> releasesWithContext_{0};
     std::atomic<int> releasesOnGui_{0};
-    std::mutex mutex_; ///< Guards failures_.
+    std::mutex mutex_; ///< Guards failures_ and graphicsFailure_.
     std::vector<QString> failures_;
+    std::optional<QString> graphicsFailure_; ///< Reported and not taken yet.
 };
 
 } // namespace solid::qt

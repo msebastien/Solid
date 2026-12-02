@@ -439,8 +439,10 @@ read them with `view.property(name)`. Use `view.setOption(...)` for options.
 view.modelLoaded.connect(lambda info: print(info["path"], info["numberOfCells"]))
 view.loadFailed.connect(lambda path, kind, message: print(path, kind, message))
 view.operationFailed.connect(print)
+view.graphicsFailed.connect(lambda message: print("no graphics:", message))
 
-view.open("/path/to/model.glb")                  # placeholder path
+if not view.open("/path/to/model.glb"):          # placeholder path; False: queueing failed
+    print("open was not queued")                 # operationFailed(message) was emitted
 view.setOption("render.effect.tone_mapping", False)
 print(view.property("hasModel"), view.property("navigatorCount"))
 ```
@@ -458,12 +460,16 @@ In QML, use the scoped names (`SolidView.StandardView.Top`).
 
 | Kind | Members |
 | --- | --- |
-| Read-only properties | `navigatorIndex`, `navigatorCount`, `currentPath`, `hasModel`, `hasGraphics`, `renderOnGuiThread` (diagnostics: must be `false`) |
-| Signals | `modelLoaded(info)`, `loadFailed(path, kind, message)`, `navigatorChanged(index, count, current)`, `operationFailed(message)` |
-| Models | `open(path)`, `next()`, `previous()` |
+| Read-only properties | `navigatorIndex`, `navigatorCount`, `currentPath`, `hasModel`, `hasGraphics`, `graphicsError` (empty unless the graphics could not be attached), `renderOnGuiThread` (diagnostics: must be `false`) |
+| Signals | `modelLoaded(info)`, `loadFailed(path, kind, message)`, `navigatorChanged(index, count, current)`, `operationFailed(message)`, `graphicsFailed(message)` (once per item; `graphicsError` is already set, and `operationFailed` is not emitted for it) |
+| Models | `open(path)` returns `true` if the request was queued (the load result comes later as `modelLoaded` or `loadFailed`) and `false` if queueing threw (`operationFailed` is emitted), `next()` and `previous()` return `false` if there is no other model |
 | Camera | `beginGesture(kind, x, y)`, `updateGesture(x, y)`, `endGesture()`, `scroll(steps)`, `pinch(scale, x, y)`, `rotate(degrees)`, `resetView()`, `setStandardView(view)`, `setOrthographic(enabled)` |
 | Options and lights | `setOption(name, value)` (`null` unsets), `setOptionString(name, value)`, `addLight(map)`, `updateLight(id, map)`, `removeLight(id)`, `removeAllLights()` |
 | Diagnostics | `diagnostics()` returns a map: `frames`, `renderers`, `framebufferWidth`, `framebufferHeight`, `firstContext`, `lastContext` (`egl`, `glx`, `other` or `none`), `releases`, `releasesWithContext`, `releasesOnGuiThread` (must be 0) |
+
+A failure to attach the graphics is a typed event, not an `operationFailed`: `graphicsFailed(message)`
+is emitted once and `graphicsError` keeps the message. The failure is latched for the item, so
+hiding and showing the window does not retry; show an error page instead of a toast.
 
 Use `renderOnGuiThread` (must stay `false`) and the `releasesOnGuiThread` counter to check that
 rendering and release stay off the GUI thread.
