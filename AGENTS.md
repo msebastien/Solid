@@ -152,15 +152,18 @@ Only use this when planning.
 
 ## 6. Permission
 
-**Do NOT read or write outside the current project directory!** Certain exceptions applicable to specific directories can be specified.
+- **Do NOT read or write outside the current project directory!**
+- **NEVER try to access the user's home directory!**
+- **ALWAYS use a fake XDG:** When running tests for example, every XDG directory should point at a per-run scratch directory in the project directory _(`XDG_CONFIG_HOME`, `XDG_STATE_HOME`, `XDG_CACHE_HOME`, `XDG_DATA_HOME` and `XDG_RUNTIME_DIR`)_
+- Documentation directories are **read-only**.
+- **For purposes other than documentation, read and write access to system directories** _(i.e., any location outside the current project directory)_ is **strictly prohibited**.
+- Certain exceptions applicable to specific directories can be specified in the whitelist below.
 
 ### Whitelisted directories
 
 - Documentation: `/usr/share/doc/` (read-only).
 - Library headers: `/usr/include/` (read-only).
 - Cache: `~/.cache/` (read-only).
-
-Documentation directories are **read-only**. **For purposes other than documentation, read and write access to system directories** _(i.e., any location outside the current project directory)_ is **strictly prohibited**.
 
 ---
 
