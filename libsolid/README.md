@@ -62,6 +62,7 @@ GL thread first. `Engine` itself is not thread-safe.
 | libf3d 4.0+ | **Install your distribution's `f3d` package first.** It provides the headers and the CMake config (`find_package(f3d 4.0 COMPONENTS library)`). Without it, configuration stops with `libf3d >= 4.0 was not found`. Verified with f3d 4.0.1. |
 | EGL development files (`EGL/egl.h`, `EGL/eglext.h`) | **Required to build libsolid** (the context probe includes `<EGL/egl.h>`); libEGL itself is only loaded at run time. Configuration stops with a clear error if the headers are missing. |
 | Qt 6.8+ | Only for `SOLID_FRONTEND=qt` (Core, Gui, Qml, Quick, OpenGL). |
+| GTK 4.14+, libadwaita 1.8+, PyGObject | Only for `SOLID_FRONTEND=gtk` (introspection data; see [src/gtk/README.md](../src/gtk/README.md)). |
 | uv, Python 3.12+ | Only for the Python binding and its tests. The project develops on Python 3.14. |
 
 ### Presets
@@ -125,6 +126,7 @@ Tests are registered with ctest labels:
 | `qt` | `solid_qt_tests` (conversions, `SolidView` headless) | `SOLID_FRONTEND=qt`, offscreen Qt platform. |
 | `python` | pytest suites in `tests/python/` | `SOLID_BUILD_PYTHON=ON`, numpy and pytest in the interpreter. Not registered under sanitizers. |
 | `window` | GTK4 and Qt Quick window tests in `tests/window/` | A graphical session (see below). |
+| `gtk` | Static checks of the GTK frontend's data files (`tests/gtk/`) | `SOLID_FRONTEND=gtk`. |
 
 ```sh
 ctest --test-dir build --output-on-failure            # everything registered
@@ -162,6 +164,7 @@ ctest --test-dir build-tsan -R viewer
 | `window.gtk.wayland` | GTK | `GDK_BACKEND=wayland` | 1 |
 | `window.gtk.x11` | GTK | `GDK_BACKEND=x11` | 1 |
 | `window.gtk.x11-scale2` | GTK | `GDK_BACKEND=x11`, `GDK_SCALE=2` | 2 |
+| `window.gtk_app.wayland`, `.x11`, `.x11-scale2` | The real GTK frontend (`SOLID_FRONTEND=gtk`), same environments | 1, 1, 2 |
 | `window.qt.wayland` | Qt | `QT_QPA_PLATFORM=wayland` | 1 |
 | `window.qt.xcb` | Qt | `QT_QPA_PLATFORM=xcb` | 1 |
 | `window.qt.wayland-scale2` | Qt | `QT_QPA_PLATFORM=wayland`, `QT_SCALE_FACTOR=2` | 2 |
@@ -184,8 +187,9 @@ more static TLS than glibc reserves by default. Without the tunable, the import 
 - Setting `os.environ` from Python is too late: glibc reads the tunable at startup.
 - `LD_PRELOAD` of jemalloc is rejected: it would replace the allocator of the whole process.
 - ctest sets the variable for the Python and window tests. The C++ test environment does not set it.
-- The repository has no launcher or desktop file yet. Any application that imports `libsolid` must
-  set the variable itself.
+- The GTK frontend has a launcher in the build tree (`build/bin/solid`, see
+  [src/gtk/README.md](../src/gtk/README.md)) that sets it. Any other application that imports
+  `libsolid` must set the variable itself.
 
 ## Integration notes
 
@@ -360,7 +364,9 @@ del viewer
 ```
 
 Consistent with the window tests, the `Viewer` must not be dropped while a `SolidGLArea` still
-refers to it.
+refers to it. The application (`src/gtk/solid_gtk/view.py`) does not take the viewer in the
+constructor, because a widget built from a `.ui` template cannot receive arguments: it sets
+`area.viewer` before the first `realize`.
 
 ## Qt recipe
 
