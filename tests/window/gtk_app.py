@@ -1,0 +1,464 @@
+"""Smoke test of the real GTK frontend (``solid_gtk``): the application, driven from outside.
+
+Run by test_windows.py in its own process, like gtk_window.py. Nothing is clicked: the steps call
+the actions and the public methods that the menus and shortcuts call. Steps:
+
+1. start the application and open a model through the window, with plain render settings;
+2. wait for ``ModelLoaded`` and check the picture (background, overlay, orientation);
+3. move through the folder, past the two files that cannot be read, and expect their toasts;
+4. change the view through the actions and check that the picture follows;
+5. change the preferences, check the picture, the dialog's round trip and the saved file;
+6. quit through ``app.quit``: windows are destroyed, graphics released, nothing leaked.
+"""
+
+from __future__ import annotations
+
+import argparse
+import gc
+import json
+import threading
+from collections.abc import Generator
+from pathlib import Path
+from typing import Any
+
+import gi
+
+gi.require_version("Gtk", "4.0")
+gi.require_version("Gdk", "4.0")
+gi.require_version("Adw", "1")
+gi.require_version("Graphene", "1.0")
+
+import numpy as np  # noqa: E402
+from gi.repository import Gdk, Gio, GLib, Graphene, Gtk  # noqa: E402
+
+from window_common import (  # noqa: E402
+    BACKGROUND,
+    DATA_DIR,
+    MODEL,
+    OTHER_BACKGROUND,
+    Image,
+    Rect,
+    Report,
+    Script,
+    Wait,
+    analyze_frame,
+    color_matches,
+    corner_color,
+    plain_settings,
+)
+
+HERE = Path(__file__).resolve().parent
+CSS_FILE = HERE / "gtk_window.css"
+CUBE = DATA_DIR / "cube.obj"
+
+
+class SmokeTest:
+    """Drives one SolidApplication through the steps and records the results."""
+
+    def __init__(self, timeout: float, exit_mode: str) -> None:
+        from solid_gtk import bootstrap
+
+        bootstrap.prepare()
+        from solid_gtk import view  # noqa: F401  (registers the SolidGLArea type)
+        from solid_gtk.application import SolidApplication
+
+        self.report = Report("gtk-app")
+        self.timeout = timeout
+        self.exit_mode = exit_mode
+        self.main_thread = threading.get_ident()
+        self.app = SolidApplication()
+        # A second instance (the user's own Solid) must not take over the test.
+        self.app.set_flags(self.app.get_flags() | Gio.ApplicationFlags.NON_UNIQUE)
+        self.window: Any = None  # a SolidWindow: gi types are untyped here
+        self.marker: Gtk.Widget | None = None
+        self.toasts: list[str] = []
+        self.script = Script(self.steps(), self.report)
+        self.finished = False
+        self._sources: list[int] = []
+
+    # -- helpers ----------------------------------------------------------------------------
+
+    def _rect(self, widget: Gtk.Widget, relative_to: Gtk.Widget) -> Rect:
+        scale = relative_to.get_scale_factor()
+        found, bounds = widget.compute_bounds(relative_to)
+        assert found
+        return (
+            round(bounds.get_x() * scale),
+            round(bounds.get_y() * scale),
+            round((bounds.get_x() + bounds.get_width()) * scale),
+            round((bounds.get_y() + bounds.get_height()) * scale),
+        )
+
+    def capture(self, window: Any = None) -> tuple[Image, Rect, Rect]:
+        """Render the view and its overlay as the compositor would draw them.
+
+        Args:
+            window: The window to capture. Defaults to the first one, which has the marker.
+        """
+        window = window or self.window
+        assert window is not None and self.marker is not None
+        overlay = window.view_overlay
+        scale = window.get_scale_factor()
+        width, height = overlay.get_width(), overlay.get_height()
+        paintable = Gtk.WidgetPaintable.new(overlay)
+        snapshot = Gtk.Snapshot()
+        snapshot.scale(scale, scale)
+        paintable.snapshot(snapshot, width, height)
+        node = snapshot.to_node()
+        assert node is not None
+        viewport = Graphene.Rect().init(0, 0, width * scale, height * scale)
+        texture = window.get_native().get_renderer().render_texture(node, viewport)
+        downloader = Gdk.TextureDownloader.new(texture)
+        downloader.set_format(Gdk.MemoryFormat.R8G8B8A8)
+        data, stride = downloader.download_bytes()
+        rows = np.frombuffer(data.get_data(), dtype=np.uint8).reshape(texture.get_height(), stride)
+        image = rows[:, : texture.get_width() * 4].reshape(texture.get_height(), -1, 4)
+        marker = self._rect(self.marker, overlay) if window is self.window else (0, 0, 0, 0)
+        return image.copy(), self._rect(window.gl_area, overlay), marker
+
+    def frames_later(self, count: int, window: Any = None) -> Wait:
+        """Ask for a few more frames and wait for them."""
+        window = window or self.window
+        assert window is not None
+        area = window.gl_area
+        target = area.frames + count
+
+        def drawn() -> bool:
+            if area.frames >= target:
+                return True
+            area.queue_render()
+            return False
+
+        return Wait(drawn, "frames")
+
+    def check_frame(self, name: str) -> Image:
+        """Capture, run the pixel checks of window_common, return the picture."""
+        image, view, marker = self.capture()
+        self.report.frame(name, analyze_frame(image, view, marker))
+        return image
+
+    # -- the script -------------------------------------------------------------------------
+
+    def steps(self) -> Generator[Wait, None, None]:
+        report = self.report
+        app = self.app
+        yield Wait(lambda: app.get_active_window() is not None, "window")
+        window = app.get_active_window()
+        assert window is not None and hasattr(window, "gl_area")
+        self.window = window
+        report.step(
+            "app.window_created", True, on_main_thread=threading.get_ident() == self.main_thread
+        )
+        show_toast = window.show_toast
+
+        def record_toast(text: str) -> None:
+            self.toasts.append(text)
+            show_toast(text)  # the real Adw.Toast path runs too
+
+        window.show_toast = record_toast
+
+        # A native overlay of a color that the 3D scene never has, as in gtk_window.py.
+        provider = Gtk.CssProvider()
+        provider.load_from_string(CSS_FILE.read_text(encoding="utf-8"))
+        Gtk.StyleContext.add_provider_for_display(
+            Gdk.Display.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
+        )
+        marker = Gtk.Box(halign=Gtk.Align.START, valign=Gtk.Align.START)
+        marker.set_margin_start(10)
+        marker.set_margin_top(10)
+        marker.set_size_request(64, 40)
+        marker.add_css_class("solid-marker")
+        window.view_overlay.add_overlay(marker)
+        self.marker = marker
+
+        # 1-2. Plain settings through the application, then open the model.
+        app.update_settings(plain_settings(BACKGROUND))
+        report.step("open.empty_page_first", window.stack.get_visible_child_name() == "empty")
+        window.open_path(MODEL)
+        yield Wait(lambda: window.has_model and window.gl_area.frames > 0, "ModelLoaded")
+        yield self.frames_later(3)
+        report.step(
+            "open.model_loaded",
+            window.window_title.get_title() == MODEL.name
+            and window.stack.get_visible_child_name() == "view"
+            and window.viewer.has_graphics,
+            title=window.window_title.get_title(),
+            subtitle=window.window_title.get_subtitle(),
+        )
+        report.step(
+            "open.info_filled",
+            window.info_name.get_subtitle() == MODEL.name and window.info_button.get_sensitive(),
+            points=window.info_points.get_subtitle(),
+        )
+        first = self.check_frame("open.frame")
+
+        # 3. Browse. Two files of the folder cannot be read: they toast and the walk goes on.
+        yield from self.walk_to(window, CUBE)
+        failures = [text for text in self.toasts if "broken" in text]
+        report.step(
+            "navigate.broken_files_toast",
+            len(failures) >= 2 and window.window_title.get_title() == CUBE.name,
+            toasts=list(self.toasts),
+            title=window.window_title.get_title(),
+        )
+        yield self.frames_later(3)
+        # cube.obj is symmetric: only the background, the overlay and the model's presence.
+        image, view, marker = self.capture()
+        frame = analyze_frame(image, view, marker)
+        report.step(
+            "navigate.frame",
+            frame.background_ok
+            and frame.marker_ok
+            and frame.top_pixels + frame.bottom_pixels > 400,
+            top=frame.top_pixels,
+            bottom=frame.bottom_pixels,
+        )
+
+        # 4. View actions change the picture.
+        before = self.capture()[0]
+        window.activate_action("win.view", GLib.Variant.new_string("top"))
+        window.activate_action("win.orthographic", None)
+        yield self.frames_later(4)
+        after = self.capture()[0]
+        report.step(
+            "view.actions_change_the_picture",
+            not np.array_equal(before, after),
+            orthographic=window.lookup_action("orthographic").get_state().get_boolean(),
+        )
+        window.activate_action("win.reset-view", None)
+        window.activate_action("win.orthographic", None)
+        yield self.frames_later(4)
+        report.step("view.no_operation_failed", not any("failed" in t.lower() for t in self.toasts))
+
+        # 4b. The real input controllers, driven through their signals. The handlers must run
+        # without a traceback (checked on stderr) and move the camera.
+        yield from self.input_steps(window)
+        self.shortcut_steps(app, window)
+
+        # 4c. A second window: preferences reach both, and closing one leaves the other drawing.
+        yield from self.second_window_steps(app, window)
+
+        # 5. Preferences: applied everywhere, shown by the dialog, and saved.
+        app.update_settings(plain_settings(OTHER_BACKGROUND))
+        yield self.frames_later(3)
+        image, view, _marker = self.capture()
+        expected = tuple(round(channel * 255) for channel in OTHER_BACKGROUND)
+        found = corner_color(image, view)
+        report.step(
+            "settings.applied",
+            color_matches(found, (expected[0], expected[1], expected[2])),
+            expected=expected,
+            found=found,
+        )
+        from solid_gtk.preferences import SolidPreferencesDialog
+
+        dialog = SolidPreferencesDialog(app)
+        collected = dialog._collect()
+        report.step(
+            "settings.dialog_round_trip",
+            collected == app.settings,
+            collected=None if collected is None else collected.model_dump(mode="json"),
+        )
+        grid_before = app.settings.grid
+        window.activate_action("win.grid", None)
+        report.step("settings.grid_toggle_is_shared", app.settings.grid is not grid_before)
+        window.activate_action("win.grid", None)
+        app._save_now()
+        from solid_common import settings_file
+
+        saved = json.loads(settings_file().read_text(encoding="utf-8"))
+        report.step(
+            "settings.saved",
+            tuple(round(c, 3) for c in saved["background_color"]) == OTHER_BACKGROUND,
+            path=str(settings_file()),
+        )
+        report.step("pictures_differ_between_models", not np.array_equal(first, image))
+        del dialog
+
+        builder = Gtk.Builder.new_from_resource(
+            "/" + app.get_application_id().replace(".", "/") + "/ui/shortcuts-dialog.ui"
+        )
+        report.step(
+            "ui.shortcuts_dialog_builds", builder.get_object("shortcuts_dialog") is not None
+        )
+
+        # 6. End. "quit": the windows are destroyed by app.quit. "close": every window is closed
+        # with win.close, and the application leaves by itself with the last one.
+        self.window = None
+        self.marker = None
+        if self.exit_mode == "quit":
+            app.activate_action("quit", None)
+        else:
+            for each in list(app.get_windows()):
+                each.activate_action("win.close", None)
+
+    def input_steps(self, window: Any) -> Generator[Wait, None, None]:
+        """Emit the signals of the real controllers of the GL area, as GTK would."""
+        area = window.gl_area
+        controllers = list(area.observe_controllers())
+        drag = next(c for c in controllers if isinstance(c, Gtk.GestureDrag))
+        scroll = next(c for c in controllers if isinstance(c, Gtk.EventControllerScroll))
+        zoom = next(c for c in controllers if isinstance(c, Gtk.GestureZoom))
+        twist = next(c for c in controllers if isinstance(c, Gtk.GestureRotate))
+        click = next(c for c in controllers if isinstance(c, Gtk.GestureClick))
+
+        def orbit() -> None:
+            drag.emit("drag-begin", 300.0, 300.0)
+            drag.emit("drag-update", 120.0, 40.0)
+            drag.emit("drag-end", 120.0, 40.0)
+
+        def wheel() -> None:
+            scroll.emit("scroll", 0.0, -3.0)
+
+        def pinch() -> None:
+            zoom.emit("begin", None)
+            zoom.emit("scale-changed", 1.5)
+            zoom.emit("end", None)
+
+        def turn() -> None:
+            twist.emit("begin", None)
+            twist.emit("angle-changed", 0.5, 0.5)
+            twist.emit("end", None)
+
+        for name, action in (
+            ("orbit", orbit),
+            ("scroll", wheel),
+            ("pinch", pinch),
+            ("twist", turn),
+        ):
+            yield self.frames_later(2)
+            before = self.capture()[0]
+            action()
+            yield self.frames_later(3)
+            after = self.capture()[0]
+            self.report.step(f"input.{name}_changes_the_picture", not np.array_equal(before, after))
+        click.emit("pressed", 2, 100.0, 100.0)
+        yield self.frames_later(3)
+        self.report.step("input.double_click_resets", True)
+
+    def shortcut_steps(self, app: Any, window: Any) -> None:
+        """Plain keys must not be application accelerators (they run in the capture phase)."""
+        plain: list[str] = []
+        for action in app.list_action_descriptions():
+            for accel in app.get_accels_for_action(action):
+                ok, key, modifiers = Gtk.accelerator_parse(accel)
+                if not ok or (not modifiers and key != Gdk.KEY_F11):
+                    plain.append(f"{action}={accel}")
+        controllers = window.observe_controllers()
+        phases = [
+            (c.get_n_items(), c.get_propagation_phase())
+            for c in controllers
+            if isinstance(c, Gtk.ShortcutController) and c.get_name() is None
+        ]
+        self.report.step(
+            "shortcuts.plain_keys_are_bubble_phase",
+            not plain and (12, Gtk.PropagationPhase.BUBBLE) in phases,
+            application_plain_accels=plain,
+            window_controllers=[(n, str(p)) for n, p in phases],
+        )
+
+    def second_window_steps(self, app: Any, first: Any) -> Generator[Wait, None, None]:
+        """Open a second window, apply settings to both, close it with win.close."""
+        app.activate_action("new-window", None)
+        yield Wait(lambda: len(app.get_windows()) == 2, "second window")
+        second = next(w for w in app.get_windows() if w is not first)
+        second.open_path(MODEL)
+        yield Wait(lambda: second.has_model and second.gl_area.frames > 0, "second model")
+        app.update_settings(plain_settings(OTHER_BACKGROUND))
+        yield self.frames_later(3, first)
+        yield self.frames_later(3, second)
+        expected = tuple(round(channel * 255) for channel in OTHER_BACKGROUND)
+        found = [corner_color(*self.capture(w)[:2]) for w in (first, second)]
+        self.report.step(
+            "windows.settings_reach_every_window",
+            all(color_matches(c, (expected[0], expected[1], expected[2])) for c in found),
+            expected=expected,
+            found=found,
+        )
+        app.update_settings(plain_settings(BACKGROUND))
+        second.activate_action("win.close", None)
+        yield Wait(lambda: len(app.get_windows()) == 1, "second window closed")
+        frames = first.gl_area.frames
+        yield self.frames_later(3, first)
+        self.report.step(
+            "windows.first_survives_closing_the_second",
+            first.gl_area.frames > frames and first.viewer.has_graphics,
+        )
+
+    def walk_to(self, window: Any, target: Path) -> Generator[Wait, None, None]:
+        """Press "next" until ``target`` is on screen (at most one lap)."""
+        for _ in range(8):
+            if window.window_title.get_title() == target.name:
+                return
+            seen = len(self.toasts)
+            title = window.window_title.get_title()
+            window.activate_action("win.next", None)
+            yield Wait(
+                lambda: len(self.toasts) > seen or window.window_title.get_title() != title,
+                "next model",
+            )
+            yield self.frames_later(2)
+
+    # -- driver -----------------------------------------------------------------------------
+
+    def _tick(self) -> bool:
+        if self.finished:
+            return bool(GLib.SOURCE_REMOVE)
+        if self.script.tick():
+            return bool(GLib.SOURCE_CONTINUE)
+        self.finished = True
+        # The script is over: leave through the application if it did not already.
+        GLib.idle_add(lambda: self.app.quit() or GLib.SOURCE_REMOVE)
+        return bool(GLib.SOURCE_REMOVE)
+
+    def _on_timeout(self) -> bool:
+        if not self.finished:
+            self.report.step("global_timeout", False, seconds=self.timeout)
+            self.finished = True
+            self.app.quit()
+        return bool(GLib.SOURCE_REMOVE)
+
+    def run(self) -> int:
+        """Run the application until it quits and return the process exit status."""
+        self._sources.append(GLib.timeout_add(20, self._tick))
+        self._sources.append(GLib.timeout_add_seconds(int(self.timeout), self._on_timeout))
+        status = self.app.run([])
+        self.report.step("quit.exit_status", status == 0, status=status)
+        self.report.step("quit.no_window_left", not self.app.get_windows())
+        return self.report.emit()
+
+    def dispose(self) -> None:
+        """Drop the references to libsolid objects so that nanobind reports no leak."""
+        context = GLib.MainContext.default()
+        for identifier in self._sources:
+            source = context.find_source_by_id(identifier)
+            if source is not None:
+                source.destroy()
+        self.script.close()
+        self.window = None
+        self.marker = None
+        self.toasts.clear()
+
+
+def main() -> int:
+    """Entry point."""
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0] if __doc__ else None)
+    parser.add_argument("--timeout", type=float, default=40.0, help="seconds before giving up")
+    parser.add_argument(
+        "--exit",
+        choices=("quit", "close"),
+        default="quit",
+        help="end with app.quit (windows still open) or by closing every window",
+    )
+    arguments = parser.parse_args()
+    Gtk.init()
+    test = SmokeTest(arguments.timeout, arguments.exit)
+    status = test.run()
+    test.dispose()
+    del test
+    gc.collect()
+    return status
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

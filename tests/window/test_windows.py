@@ -37,7 +37,8 @@ APP_TIMEOUT = 45.0
 TOOLKIT_PROBES = {
     "gtk": (
         "import gi; gi.require_version('Gtk', '4.0'); gi.require_version('Gdk', '4.0'); "
-        "gi.require_version('Graphene', '1.0'); from gi.repository import Gtk, Gdk, Graphene"
+        "gi.require_version('Graphene', '1.0'); gi.require_version('Adw', '1'); "
+        "from gi.repository import Gtk, Gdk, Graphene, Adw"
     ),
     "qt": "import shiboken6; from PySide6 import QtGui, QtQml, QtQuick, QtOpenGL",
 }
@@ -66,10 +67,14 @@ def _environment(extra: dict[str, str]) -> dict[str, str]:
     env.setdefault("GLIBC_TUNABLES", "glibc.rtld.optional_static_tls=4096")
     env["PYTHONDONTWRITEBYTECODE"] = "1"
     env["PYTHONUNBUFFERED"] = "1"
-    staging = os.environ.get("SOLID_PYTHON_STAGING")
-    if staging:
+    stagings = [
+        os.environ[name]
+        for name in ("SOLID_PYTHON_STAGING", "SOLID_COMMON_STAGING", "SOLID_GTK_STAGING")
+        if os.environ.get(name)
+    ]
+    if stagings:
         env["PYTHONPATH"] = os.pathsep.join(
-            part for part in (staging, env.get("PYTHONPATH", "")) if part
+            part for part in (*stagings, env.get("PYTHONPATH", "")) if part
         )
     env.update(extra)
     return env
@@ -134,7 +139,7 @@ DISPLAY_CHECKS = {"wayland": _wayland_unavailable, "x11": _x11_unavailable}
 
 
 def _run_app(
-    toolkit: str, script: str, display: str, env: dict[str, str]
+    toolkit: str, script: str, display: str, env: dict[str, str], extra: tuple[str, ...] = ()
 ) -> tuple[dict[str, Any], str, str, int]:
     """Run one app, or skip with the reason. Returns the result, stdout, stderr, status."""
     reason = DISPLAY_CHECKS[display]()
@@ -144,7 +149,15 @@ def _run_app(
     if python is None:
         pytest.skip(f"{toolkit} is not available to Python: {why_not}")
 
-    command = [python, "-X", "faulthandler", str(HERE / script), "--timeout", str(APP_TIMEOUT)]
+    command = [
+        python,
+        "-X",
+        "faulthandler",
+        str(HERE / script),
+        "--timeout",
+        str(APP_TIMEOUT),
+        *extra,
+    ]
     process = subprocess.Popen(
         command,
         env=_environment(env),
@@ -173,7 +186,29 @@ def _run_app(
     return result, stdout, stderr, process.returncode
 
 
-def _check(result: dict[str, Any], stdout: str, stderr: str, status: int, script: str) -> None:
+COMMON_STEPS = frozenset(
+    {
+        "1.context",
+        "3.model_loaded_on_gui_thread",
+        "5.frame",
+        "6.resized",
+        "7.released",
+        "7.attached_again",
+        "7.recreated",
+        "8.clean_close",
+    }
+)
+"""Steps of the window test apps (gtk_window.py, qt_window.py)."""
+
+
+def _check(
+    result: dict[str, Any],
+    stdout: str,
+    stderr: str,
+    status: int,
+    script: str,
+    expected: frozenset[str] | None = None,
+) -> None:
     """Assert that the app passed every step and printed nothing alarming."""
     log = f"\nstdout:\n{stdout}\nstderr:\n{stderr}"
     assert result, f"{script} printed no RESULT line (status {status}){log}"
@@ -185,17 +220,8 @@ def _check(result: dict[str, Any], stdout: str, stderr: str, status: int, script
         assert needle not in stderr and needle not in stdout.replace(
             "RESULT", ""
         ), f"{script} printed {needle!r}{log}"
-    expected = {
-        "1.context",
-        "3.model_loaded_on_gui_thread",
-        "5.frame",
-        "6.resized",
-        "7.released",
-        "7.attached_again",
-        "7.recreated",
-        "8.clean_close",
-    }
-    assert expected <= set(result["steps"]), f"missing steps {expected - set(result['steps'])}"
+    wanted = COMMON_STEPS if expected is None else expected
+    assert wanted <= set(result["steps"]), f"missing steps {wanted - set(result['steps'])}"
 
 
 GTK_CELLS = [
@@ -264,3 +290,64 @@ def test_qt_window(display: str, env: dict[str, str], scale: int) -> None:
     assert context["backends"][0] == expected, f"Qt draws with {expected} on this platform"
     assert context["device_pixel_ratio"] == scale, f"expected a scale of {scale}: {context}"
     assert QT_STEPS <= set(result["steps"]), f"missing steps {QT_STEPS - set(result['steps'])}"
+
+
+GTK_APP_STEPS = frozenset(
+    {
+        "app.window_created",
+        "open.empty_page_first",
+        "open.model_loaded",
+        "open.info_filled",
+        "open.frame",
+        "navigate.broken_files_toast",
+        "navigate.frame",
+        "view.actions_change_the_picture",
+        "view.no_operation_failed",
+        "settings.applied",
+        "settings.dialog_round_trip",
+        "settings.grid_toggle_is_shared",
+        "settings.saved",
+        "input.orbit_changes_the_picture",
+        "input.scroll_changes_the_picture",
+        "input.pinch_changes_the_picture",
+        "input.twist_changes_the_picture",
+        "input.double_click_resets",
+        "shortcuts.plain_keys_are_bubble_phase",
+        "windows.settings_reach_every_window",
+        "windows.first_survives_closing_the_second",
+        "ui.shortcuts_dialog_builds",
+        "quit.exit_status",
+        "quit.no_window_left",
+    }
+)
+"""Steps of the real GTK frontend: a check that silently did not run must not read as a pass."""
+
+
+@pytest.mark.window
+@pytest.mark.parametrize("display, env, scale", GTK_CELLS)
+def test_gtk_app(display: str, env: dict[str, str], scale: int, tmp_path: Path) -> None:
+    _gtk_app(display, env, tmp_path, "quit")
+
+
+@pytest.mark.window
+@pytest.mark.parametrize("display, env, scale", GTK_CELLS[:1])
+def test_gtk_app_close(display: str, env: dict[str, str], scale: int, tmp_path: Path) -> None:
+    """Closing every window with win.close ends the application by itself."""
+    _gtk_app(display, env, tmp_path, "close")
+
+
+def _gtk_app(display: str, env: dict[str, str], tmp_path: Path, exit_mode: str) -> None:
+    if not os.environ.get("SOLID_GTK_STAGING"):
+        pytest.skip(
+            "SOLID_GTK_STAGING is not set: the build has no GTK frontend (SOLID_FRONTEND=gtk)"
+        )
+    # The application keeps its preferences in the XDG directories: never the user's own.
+    isolated = {
+        **env,
+        "XDG_CONFIG_HOME": str(tmp_path / "config"),
+        "XDG_STATE_HOME": str(tmp_path / "state"),
+    }
+    result, stdout, stderr, status = _run_app(
+        "gtk", "gtk_app.py", display, isolated, ("--exit", exit_mode)
+    )
+    _check(result, stdout, stderr, status, "gtk_app.py", GTK_APP_STEPS)
