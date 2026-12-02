@@ -1,28 +1,125 @@
 # Solid app: Qt & Kirigami GUI/Frontend
 
-The KDE frontend of Solid. Logic is written in Python (PySide6). The interface is written in QML.
-The GTK frontend and the Qt frontend must offer the same features.
+The KDE frontend of Solid. Logic is written in Python (PySide6) on top of the `libsolid` Python
+binding. Every layout is QML, never Python source. The only C++ is the QML plugin `Solid.Viewer`
+(the 3D view). The GTK frontend and the Qt frontend must offer the same features.
 
-## Integration
+## Building and running
 
-The 3D view is the C++ item `SolidView` of the QML module `Solid.Viewer`, in `src/qt/plugin/`. It is
-the only C++ GUI code of the project. Python does not subclass `QQuickFramebufferObject`: PySide6
-cannot host it safely (framebuffer ownership and GIL deadlocks at render-thread teardown).
+Building the app stages the Python package and the QML files in the build tree and generates the
+launcher and the desktop file. The QML plugin is compiled. There are no install rules yet.
 
-- The plugin is built only with `SOLID_FRONTEND=qt`, and it links the same `libsolid.so` as the
-  Python module.
+```sh
+uv sync --no-install-project
+cmake --preset debug -DSOLID_BUILD_PYTHON=ON -DSOLID_FRONTEND=qt \
+      -DPython_EXECUTABLE="$PWD/.venv/bin/python"
+cmake --build build -j
+build/bin/solid [MODEL...]
+```
+
+| Requirement | Notes |
+| --- | --- |
+| Qt 6.8+ | Core, Gui, Qml, Quick, QuickControls2, OpenGL, Widgets, Network. |
+| PySide6, numpy, pydantic | For the interpreter that runs the app. The project `.venv` has no PySide6 (a system package), so CMake uses the first interpreter that has everything: `-DSOLID_QT_PYTHON`, then `Python_EXECUTABLE`, then `/usr/bin/python3`. |
+| Kirigami, Kirigami Addons (FormCard), KI18n, KCoreAddons | QML modules, checked at configure time (Arch: `kirigami`, `kirigami-addons`, `ki18n`, `kcoreaddons`). |
+| `qqc2-desktop-style` | Recommended. It gives the Breeze look (`org.kde.desktop`). Without it the app runs with the Fusion style, and only the look differs. `QT_QUICK_CONTROLS_STYLE` overrides the choice. |
+| `qmllint` (`qt6-tools`) | Only for the `qt.qmllint` check. |
+
+The launcher `build/bin/solid` sets `GLIBC_TUNABLES=glibc.rtld.optional_static_tls=4096` before the
+interpreter starts (see [libsolid/README.md](../../libsolid/README.md#python-import-and-glibc_tunables)),
+the `PYTHONPATH` of the build tree, and `XDG_DATA_DIRS` so that KI18n finds the compiled
+translations. Do not run `python -m solid_qt` by hand without them.
+
+## Features
+
+The same as the GTK frontend:
+
+- Open a model: file dialog (Ctrl+O), command line, drag and drop. The file filter lists the
+  navigable formats of libsolid.
+- Previous and next model of the same folder (buttons over the view, Left/Right, Page Up/Down),
+  with the position `3 / 12`.
+- Mouse: left drag orbits, middle drag or Shift+left pans, right drag or Ctrl+left dollies, wheel
+  zooms, double click resets the view. Touch: one finger orbits, pinch zooms, twist turns around
+  the vertical axis.
+- View menu: standard views, orthographic projection, reset view, grid, edges, fullscreen (F11).
+- Model information dialog.
+- Preferences page (Kirigami Addons FormCard), applied at once to every window and kept in
+  `$XDG_CONFIG_HOME/solid/settings.json`; window size, maximized state and last folder in
+  `$XDG_STATE_HOME/solid/state.json`. Both files are the ones of the GTK frontend, so the two
+  frontends share the user's settings.
+- Keyboard shortcuts page and About page (with the libsolid, f3d, VTK and plugin versions).
+- Several windows. A second launch hands its files to the running instance (a local socket in
+  `$XDG_RUNTIME_DIR`) and exits; `--no-single-instance` disables this (tests). The running
+  instance acts on a request only after the second launch confirmed that it got the
+  acknowledgement, so a launch that gave up waiting for an instance that was still starting runs
+  on its own and nothing is opened twice. The socket is closed as soon as the application starts
+  to quit: a launch after that becomes the new running instance. Files are read as GLib reads a
+  command line argument (relative to the working directory, symbolic links kept, `file:` URIs
+  accepted; a URI of another computer gives the message "Only files on this computer can be
+  opened."). A file or toast goes to the window that was active last among the open ones.
+- Translations: the catalog `translations/po/solid.pot` is shared with the GTK frontend. QML
+  strings use `Tr.i18n(...)` (KI18n), Python strings use gettext.
+
+## Layout of the code
+
+| Path | Role |
+| --- | --- |
+| `solid_qt/__main__.py`, `bootstrap.py` | Entry point. `QApplication` (the KDE desktop style draws through `QStyle`), translations, style. |
+| `solid_qt/application.py` | The QML engine, the shared state, the life cycle, SIGINT. |
+| `solid_qt/backend.py` | `Backend`, the object QML talks to (QML module `Solid.Backend`). |
+| `solid_qt/single_instance.py`, `instance_message.py` | The local socket and the message format (parsing and validation have no Qt). |
+| `solid_qt/shortcuts.py`, `shortcut_labels.py` | The one table of keys and gestures; native key text. |
+| `solid_qt/options.py`, `preferences.py`, `files.py`, `input.py`, `about.py` | Toolkit-free logic, unit-tested without Qt: engine options, preference edits, file filters, drag and wheel arithmetic, About texts. |
+| `qml/*.qml` | Every layout: `Main` (window manager), `SolidWindow`, `ViewArea`, preferences, shortcuts, About, model information. |
+| `plugin/` | The C++ QML plugin `Solid.Viewer` (`SolidView`, `SolidGraphics`). |
+| `../common/solid_common/` | Code shared with the GTK frontend: settings files, app state with delayed saving, file filters, load error messages, i18n. |
+
+Each key sequence is declared once, in `shortcuts.py`; the actions and the shortcuts page read it
+through the backend. The modules that import Qt are imported explicitly, so the toolkit-free ones
+run under the project `.venv`, which has no PySide6.
+
+### Integration with the 3D view
+
+The 3D view is the C++ item `SolidView`. Python does not subclass `QQuickFramebufferObject`:
+PySide6 cannot host it safely (framebuffer ownership and GIL deadlocks at render-thread teardown).
+
 - Call `SolidGraphics.configure()` **before the first window is created**: it selects desktop
-  OpenGL 3.2 core with depth and stencil buffers. Calling it from inside the QML file is too late.
-- Add the build tree's QML import path (`<build>/qml`, the CMake cache variable
-  `SOLID_QML_IMPORT_PATH`) before loading the QML file.
-- Drive the view through its properties, signals and invokables. Read properties with
-  `view.property(name)` from PySide6. Pass enumerations as `int`.
-- The plugin has no install rules yet. Use the build tree.
+  OpenGL 3.2 core with depth and stencil buffers.
+- Drive the view through its properties, signals and invokables. Pass enumerations as `int`.
+- A failure to attach the graphics is reported by `SolidView.graphicsFailed(message)` once per
+  view, and the window shows an error page.
 
-The full recipe, with PySide6 and QML examples, the API tables and the design rationale, is in
-[libsolid/README.md](../../libsolid/README.md#qt-recipe). The verified facts behind it are in
-[Integration notes](../../libsolid/README.md#integration-notes).
+The full recipe, the API tables and the design rationale are in
+[libsolid/README.md](../../libsolid/README.md#qt-recipe).
 
-Run the Qt window tests with `cmake --preset debug -DSOLID_FRONTEND=qt ...` and then
-`ctest --test-dir build -L window`. Without the plugin, the `window.qt.*` cells skip with the reason
-(a skip is not a pass). See [Running the tests](../../libsolid/README.md#running-the-tests).
+Lifecycle rules (learned the hard way):
+
+- Closing a window is not destroying it: the window is hidden, the app waits until the view
+  released its graphics (`hasGraphics` is false), then destroys it. At the last window the QML
+  engine is deleted and the app quits. `quitOnLastWindowClosed` stays false.
+- Qt keeps the scene graph of a hidden window by default, so the backend turns that off
+  (`setPersistentGraphics(false)`, `setPersistentSceneGraph(false)`).
+- Dialogs open with `pageStack.pushDialogLayer` (a separate window, so the view keeps rendering).
+  It does not count in `layers.depth`: a dialog sets `modalOpen` to block the actions and keys.
+- Several windows render on several render threads. libsolid serializes the f3d calls with a
+  process-wide lock (see libsolid/README.md), so windows do not render in parallel.
+
+## Tests
+
+- `ctest --test-dir build -L qt`: the plugin tests (headless) and the static checks of the app (the
+  desktop file, the metainfo, the translation file list, `qmllint`).
+- `ctest --test-dir build -R python.test_qt`: the toolkit-free logic, no display needed.
+- `ctest --test-dir build -R window.qt`: `qt_window` (the bare view) and `qt_app` (the real
+  application) on Wayland and X11, at scale 1 and 2. They need a graphical session, and a skip is
+  not a pass. See [Running the tests](../../libsolid/README.md#running-the-tests).
+
+## Known limitations
+
+- No install rules: the desktop file points at the launcher of the build tree.
+- The touch gestures and the sign of the twist are not verified on real touch hardware.
+- A second launch passes `XDG_ACTIVATION_TOKEN`, but Qt has no public API to use it on an already
+  shown window, so the compositor may not raise the window.
+- The file filter label of the open dialog shows the whole list of patterns (Qt prints it).
+- Kirigami prints "Calling closeDialog is deprecated" when Esc closes a dialog, and the About page
+  prints an empty line from `libformcardplugin`; neither can be silenced from here.
+- The desktop file and the metainfo are not translated yet (no language is shipped).

@@ -18,8 +18,11 @@
 /// - every callF3d(), hence creation, resizing, rendering, snapshots and option changes;
 /// - the loading of a model and the test of a file name;
 /// - the destruction of the f3d engine (EngineCore::~EngineCore()).
-/// Runtime does not take it: it initializes f3d before any engine exists and only reads the
-/// static tables afterwards.
+/// Not covered, on purpose: Runtime (it initializes f3d before any engine exists and only reads
+/// the static tables afterwards) and a few reads of the state of one engine, namely the
+/// coordinate conversions of the camera controller and the option queries of the render
+/// settings. They are not known to reach the ImGui context or any other state shared between
+/// engines. A new call that renders, creates, loads or destroys must still take the lock.
 ///
 /// Contract of the lock.
 /// - It is the innermost lock of libsolid. Code that holds it must not take a Viewer mutex, nor
