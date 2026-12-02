@@ -12,6 +12,8 @@ QtObject {
     // The closed ones, polled until their view released its graphics.
     property var closing: []
     property var lastActive: null
+    // Python writes a toast to the standard error unless a visible window can show it.
+    onLastActiveChanged: Backend.setToastAvailable(root.lastActive !== null)
     property bool shuttingDown: false
 
     readonly property Component windowComponent: Component {
@@ -88,6 +90,19 @@ QtObject {
         target: Backend
         function onOpenRequested(path) {
             root.openInActive(path);
+        }
+        function onNewWindowRequested() {
+            if (!root.shuttingDown) {
+                root.createWindow("");
+            }
+        }
+        function onToast(text) {
+            const target = root.lastActive;
+            if (target !== null && target.visible) {
+                target.showToast(text);
+            } else {
+                console.warn("solid: " + text);
+            }
         }
         function onQuitRequested() {
             root.shuttingDown = true;

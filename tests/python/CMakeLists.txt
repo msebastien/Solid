@@ -43,6 +43,10 @@ set(_python_path "${SOLID_PYTHON_STAGING}:${SOLID_COMMON_STAGING}")
 if(SOLID_FRONTEND STREQUAL "gtk")
     list(APPEND _python_tests test_gestures)
     set(_python_path "${_python_path}:${SOLID_GTK_STAGING}")
+elseif(SOLID_FRONTEND STREQUAL "qt")
+    # solid_qt imports no Qt unless a Qt module is imported explicitly, so these run in the venv.
+    list(APPEND _python_tests test_qt_input)
+    set(_python_path "${_python_path}:${SOLID_QT_STAGING}")
 endif()
 
 foreach(_test IN LISTS _python_tests)

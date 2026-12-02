@@ -8,6 +8,7 @@ graphics, and the application quits only after the last one, then deletes the en
 
 from __future__ import annotations
 
+import signal
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -16,11 +17,15 @@ from pathlib import Path
 import libsolid
 from PySide6.QtCore import QObject, QTimer, QUrl
 from PySide6.QtQml import QQmlApplicationEngine
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QMessageBox
 from solid_common import AppState, FileFilter, build_file_filter
+from solid_common.i18n import dgettext as _
 
 from . import _config
 from .backend import Backend, register
+
+SIGINT_POLL_MS = 200
+"""How often the event loop gives Python the chance to run the SIGINT handler."""
 
 
 @dataclass(frozen=True)
@@ -77,6 +82,9 @@ class SolidApplication(QObject):
         self._engine: QQmlApplicationEngine | None = None
         self._quitting = False
         self._status = 0
+        self._interrupted = False
+        self._previous_sigint: object = None
+        self._sigint_timer: QTimer | None = None
 
     @property
     def state(self) -> AppState:
@@ -105,6 +113,7 @@ class SolidApplication(QObject):
         if not self._start_engine():
             return 1
         status = int(self._app.exec())
+        self._restore_sigint_handler()
         self._state.flush()
         return self._status or status
 
@@ -116,7 +125,13 @@ class SolidApplication(QObject):
             )
             return False
         first = self._options.files[0] if self._options.files else None
-        backend = Backend(self._state, self._on_windows_closed, str(first) if first else "")
+        backend = Backend(
+            self._state,
+            self._file_filter,
+            self._on_windows_closed,
+            self._on_fatal,
+            str(first) if first else "",
+        )
         register(backend)
         self._backend = backend
         engine = QQmlApplicationEngine()
@@ -133,6 +148,7 @@ class SolidApplication(QObject):
         if not engine.rootObjects():
             print("solid: cannot load the interface.", file=sys.stderr)
             return False
+        self._install_sigint_handler()
         return True
 
     def _on_warnings(self, warnings: list[object]) -> None:
@@ -140,7 +156,62 @@ class SolidApplication(QObject):
             print(f"solid: qml: {warning}", file=sys.stderr)
 
     def _report_save_failure(self, error: OSError) -> None:
-        print(f"solid: cannot save preferences: {error}", file=sys.stderr)
+        """Show the failure in the active window, or on the standard error if there is none."""
+        if self._backend is not None:
+            self._backend.report_save_failure(error)
+        else:
+            print(f"solid: cannot save preferences: {error}", file=sys.stderr)
+
+    # -- fatal errors and signals -----------------------------------------------------------
+
+    def _on_fatal(self, message: str) -> None:
+        """Qt Quick cannot start its scene graph (no OpenGL 3.2): tell the user and leave.
+
+        No QML page can be drawn in this case, so the message is a dialog of the widgets
+        module. The first error counts; the exit status is 1.
+        """
+        if self._status:
+            return
+        self._status = 1
+        text = f"{_('OpenGL 3.2 Is Required')}\n\n{message}"
+        print(f"solid: {text}", file=sys.stderr)
+        QMessageBox.critical(None, "Solid", text)
+        self.request_quit()
+
+    def request_quit(self) -> None:
+        """Close every window and quit, as the Quit action does."""
+        if self._backend is not None and not self._quitting:
+            self._backend.requestQuit()
+
+    def _install_sigint_handler(self) -> None:
+        """Make Ctrl+C in the terminal quit like Ctrl+Q.
+
+        Python runs a signal handler only when the interpreter executes bytecode, which does not
+        happen while the Qt event loop sits in C++: a timer gives it the chance.
+        """
+        self._previous_sigint = signal.signal(signal.SIGINT, self._on_sigint)
+        timer = QTimer(self)
+        timer.setInterval(SIGINT_POLL_MS)
+        timer.timeout.connect(self._poll_sigint)
+        timer.start()
+        self._sigint_timer = timer
+
+    def _on_sigint(self, signum: int, frame: object) -> None:
+        self._interrupted = True
+        # A second Ctrl+C while the first is still being served is not swallowed.
+        signal.signal(signal.SIGINT, signal.default_int_handler)
+
+    def _poll_sigint(self) -> None:
+        if self._interrupted:
+            self._interrupted = False
+            self.request_quit()
+
+    def _restore_sigint_handler(self) -> None:
+        if self._sigint_timer is not None:
+            self._sigint_timer.stop()
+            self._sigint_timer = None
+        if self._previous_sigint is not None:
+            signal.signal(signal.SIGINT, self._previous_sigint)  # type: ignore[arg-type]
 
     # -- life cycle -------------------------------------------------------------------------
 
