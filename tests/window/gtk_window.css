@@ -1,0 +1,4 @@
+/* The overlay widget: an opaque color that the 3D scene never contains. */
+.solid-marker {
+  background: #ff00ff;
+}
