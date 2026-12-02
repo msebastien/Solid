@@ -38,7 +38,7 @@ The graphical interface/frontend is selected at build time. This makes it possib
 - **Configure & Build:** `cmake -B build -DCMAKE_BUILD_TYPE=Debug && cmake --build build -j`
 - **Sanitizer Build (ASan + UBSan):** `cmake --preset asan-ubsan && cmake --build build-san -j` (a ThreadSanitizer build is `cmake --preset tsan` in `build-tsan/`, tested with `ctest --test-dir build-tsan -R viewer`)
 - **Test Suite:** `ctest --test-dir build --output-on-failure`
-- **Format & Static Analysis:** `clang-format --dry-run --Werror libsolid/solid/*.hpp libsolid/solid/*.cpp libsolid/python/*.cpp src/qt/plugin/*.cpp src/qt/plugin/*.hpp tests/cpp/*.cpp tests/cpp/*.hpp tests/qt/*.cpp` and `clang-tidy -p build libsolid/solid/*.cpp` (the Qt plugin sources need `--header-filter='.*/src/qt/.*'` and a build configured with `-DSOLID_FRONTEND=qt`)
+- **Format & Static Analysis:** `clang-format --dry-run --Werror libsolid/include/solid/*.hpp libsolid/src/internal/*.hpp libsolid/src/*.cpp libsolid/src/internal/*.cpp libsolid/python/*.cpp src/qt/plugin/*.cpp src/qt/plugin/*.hpp tests/cpp/*.cpp tests/cpp/*.hpp tests/qt/*.cpp` and `clang-tidy -p build libsolid/src/*.cpp libsolid/src/internal/*.cpp` (the Qt plugin sources need `--header-filter='.*/src/qt/.*'` and a build configured with `-DSOLID_FRONTEND=qt`)
 
 ### Python (`uv` / `pytest`)
 
@@ -93,13 +93,14 @@ The graphical interface/frontend is selected at build time. This makes it possib
 - **Libraries:** Private headers must not be exported.
 - **libsolid code organization:**
   - All `libsolid` code (core and Python binding) lives directly in the namespace `solid`. Nothing is declared in the global namespace, except what a library forces (the `NB_MODULE` entry point, nanobind `type_caster` specializations).
-  - Do not use unnamed namespaces, and do not create sub-namespaces. Use `static` for file-local functions and constants, and give file-local types names that are unique across the whole process.
+  - Do not use unnamed namespaces.
+  - Use `static` for file-local functions and constants, and give file-local types names that are unique across the whole process.
   - **Public headers** are located in `libsolid/include/`. Public headers must not expose f3d types; the private headers (`engine_core.hpp`, `f3d_boundary.hpp`, `gl_context.hpp`, `c_numeric_locale.hpp`) are not installed.
   - **Private headers** should be located in the `libsolid/src/internal` directory.
   - For each nested namespace, a dedicated subdirectory is created in `libsolid/include/` (public headers) and `libsolid/src/` (source files).
   - The `solid::qt` namespace is dedicated to the C++ QML Plugin for the Qt6 + Kirigami frontend.
   - The `solid::internal` namespace is dedicated to private headers (not exported).
-  - The `solid::utils` namespace is dedicated to utility classes, structs and functions (header + source files). They should be located in the `libsolid/solid/utils` directory.
+  - The `solid::utils` namespace is dedicated to public utility classes, structs and functions (header + source files). They should be located in the `libsolid/src/utils/` and `libsolid/include/utils/` directories.
 
 ### Python
 
