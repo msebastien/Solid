@@ -18,6 +18,6 @@ Checks: >
   -cppcoreguidelines-pro-bounds-constant-array-index,
   -modernize-use-trailing-return-type,
   -modernize-use-designated-initializers
-HeaderFilterRegex: '.*/libsolid/solid/.*'
+HeaderFilterRegex: '.*/libsolid/(include|src)/.*'
 FormatStyle: file
 ...

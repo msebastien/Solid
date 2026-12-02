@@ -18,9 +18,10 @@ nanobind) are built from the same library.
 
 ## Architecture
 
-Headers and sources share `libsolid/solid/` and everything lives in the `solid` namespace.
-The private headers (`engine_core.hpp`, `f3d_boundary.hpp`, `gl_context.hpp`,
-`c_numeric_locale.hpp`) expose f3d types and are not installed. Only the types marked
+The public headers live in `libsolid/include/solid/` and the sources in `libsolid/src/`. The
+public API lives in the `solid` namespace. The private headers (`engine_core.hpp`,
+`f3d_boundary.hpp`, `gl_context.hpp`, `c_numeric_locale.hpp`) live in `libsolid/src/internal/`,
+in the `solid::internal` namespace: they expose f3d types and are not installed. Only the types marked
 `SOLID_EXPORT` are visible: the library is a shared object (`libsolid.so`, SOVERSION 0) that the
 Python module and the Qt plugin load together, so both share one copy of its state.
 
