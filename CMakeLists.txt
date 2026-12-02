@@ -47,14 +47,15 @@ if(SOLID_BUILD_PYTHON AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/libsolid/python/CM
     add_subdirectory(libsolid/python)
 endif()
 
-# The only C++ GUI code: the QML plugin of the Qt frontend. GTK or no frontend never needs Qt.
-if(SOLID_FRONTEND STREQUAL "qt")
-    add_subdirectory(src/qt/plugin)
-endif()
-
 # Shared by both frontends and by their tests.
 if(SOLID_BUILD_PYTHON)
     add_subdirectory(src/common)
+endif()
+
+# The Qt6 + Kirigami frontend: the C++ QML plugin (the only C++ GUI code) and the Python
+# application. GTK or no frontend never needs Qt. After src/common, whose staging it uses.
+if(SOLID_FRONTEND STREQUAL "qt")
+    add_subdirectory(src/qt)
 endif()
 
 # The GTK4 + libadwaita frontend is Python only: configuring it only probes the Python

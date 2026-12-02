@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Solid
+GenericName=3D Model Viewer
+Comment=View 3D models
+Icon=@SOLID_APP_ID@
+Exec=@SOLID_LAUNCHER@ %F
+Terminal=false
+StartupNotify=true
+Categories=Graphics;3DGraphics;Viewer;Qt;KDE;
+Keywords=3D;model;mesh;viewer;glTF;OBJ;STL;
+MimeType=@SOLID_MIME_TYPES@
