@@ -37,6 +37,13 @@ set(_window_environment
     "TMPDIR=${_tmp_dir}"
     "PYTHONPYCACHEPREFIX=${_pycache_dir}")
 
+# The GTK frontend (SOLID_FRONTEND=gtk): its packages are imported from the build tree.
+if(TARGET solid_gtk_package)
+    list(APPEND _window_environment
+        "SOLID_COMMON_STAGING=${SOLID_COMMON_STAGING}"
+        "SOLID_GTK_STAGING=${SOLID_GTK_STAGING}")
+endif()
+
 # The Qt plugin (SOLID_FRONTEND=qt) is imported from the build tree: the Qt app adds this
 # directory to the QML import path (`import Solid.Viewer`).
 if(TARGET solid_qt_viewer)
@@ -56,6 +63,13 @@ set(_cells
     "gtk_window|wayland"
     "gtk_window|x11"
     "gtk_window|x11-scale2")
+if(TARGET solid_gtk_package)
+    list(APPEND _cells
+        "gtk_app|wayland"
+        "gtk_app|x11"
+        "gtk_app|x11-scale2"
+        "gtk_app_close|wayland")
+endif()
 # The Qt cells need the QML plugin of the build tree: a build without it (SOLID_FRONTEND=gtk)
 # must not list them, not even as skipped.
 if(TARGET solid_qt_viewer)
