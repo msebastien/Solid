@@ -1,0 +1,15 @@
+# LeakSanitizer suppressions for third-party GPU stacks used by the asan-ubsan preset.
+# Never add libsolid frames here.
+# OpenUSD (loaded by libf3d) never frees some of its static initialization data.
+leak:libusd_ms.so
+leak:libEGL_mesa.so
+leak:libgallium
+leak:libLLVM
+leak:libdrm
+leak:libGLX_mesa.so
+leak:libEGL_nvidia.so
+leak:libnvidia
+# The EGL driver stack opens a D-Bus connection and never releases it.
+leak:libdbus-1.so
+# VTK's PLY reader leaks its header buffers when it rejects a truncated file.
+leak:vtkPLY::ply_read

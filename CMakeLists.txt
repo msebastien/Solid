@@ -1,0 +1,57 @@
+cmake_minimum_required(VERSION 3.28)
+
+project(Solid
+    VERSION 0.1.0
+    DESCRIPTION "Native 3D model viewer powered by libf3d"
+    LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 23)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
+
+option(SOLID_BUILD_PYTHON "Build the nanobind Python module" OFF)
+option(SOLID_BUILD_TESTS "Build the test suites" ON)
+option(SOLID_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
+
+set(SOLID_FRONTEND "none" CACHE STRING "Graphical frontend to build: gtk, qt or none")
+set_property(CACHE SOLID_FRONTEND PROPERTY STRINGS gtk qt none)
+if(NOT SOLID_FRONTEND MATCHES "^(gtk|qt|none)$")
+    message(FATAL_ERROR "SOLID_FRONTEND must be 'gtk', 'qt' or 'none' (got '${SOLID_FRONTEND}')")
+endif()
+
+list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
+include(SolidWarnings)
+
+find_package(f3d 4.0 QUIET COMPONENTS library)
+if(NOT f3d_FOUND)
+    message(FATAL_ERROR
+        "libf3d >= 4.0 was not found: install your distribution's `f3d` package "
+        "(provides headers + CMake config)")
+endif()
+message(STATUS "Found f3d ${f3d_VERSION} (${f3d_DIR})")
+
+add_subdirectory(libsolid)
+
+if(SOLID_BUILD_PYTHON AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/libsolid/python/CMakeLists.txt")
+    add_subdirectory(libsolid/python)
+endif()
+
+# The only C++ GUI code: the QML plugin of the Qt frontend. GTK or no frontend never needs Qt.
+if(SOLID_FRONTEND STREQUAL "qt")
+    add_subdirectory(src/qt/plugin)
+endif()
+
+if(SOLID_BUILD_TESTS)
+    enable_testing()
+    add_subdirectory(tests/cpp)
+    if(SOLID_FRONTEND STREQUAL "qt")
+        add_subdirectory(tests/qt)
+    endif()
+    if(SOLID_BUILD_PYTHON AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/python/CMakeLists.txt")
+        add_subdirectory(tests/python)
+    endif()
+    if(SOLID_BUILD_PYTHON AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/window/CMakeLists.txt")
+        add_subdirectory(tests/window)
+    endif()
+endif()

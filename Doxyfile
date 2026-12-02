@@ -1,0 +1,29 @@
+# Doxygen configuration, scoped to the public API of libsolid.
+PROJECT_NAME           = libsolid
+PROJECT_BRIEF          = "C++ 3D visualization engine of Solid, powered by libf3d"
+OUTPUT_DIRECTORY       = build/doxygen
+CREATE_SUBDIRS         = NO
+INPUT                  = libsolid/solid
+FILE_PATTERNS          = *.hpp
+RECURSIVE              = YES
+STRIP_FROM_PATH        = libsolid
+JAVADOC_AUTOBRIEF      = YES
+BUILTIN_STL_SUPPORT    = YES
+EXTRACT_ALL            = NO
+HIDE_UNDOC_MEMBERS     = NO
+EXCLUDE                = libsolid/solid/c_numeric_locale.hpp \
+                         libsolid/solid/engine_core.hpp \
+                         libsolid/solid/f3d_boundary.hpp \
+                         libsolid/solid/gl_context.hpp
+GENERATE_HTML          = YES
+GENERATE_LATEX         = NO
+QUIET                  = YES
+WARNINGS               = YES
+WARN_IF_UNDOCUMENTED   = YES
+WARN_IF_DOC_ERROR      = YES
+WARN_AS_ERROR          = FAIL_ON_WARNINGS
+HAVE_DOT               = NO
+ENABLE_PREPROCESSING   = YES
+MACRO_EXPANSION        = YES
+EXPAND_ONLY_PREDEF     = YES
+PREDEFINED             = SOLID_EXPORT=
