@@ -1,7 +1,7 @@
 // OpenGL context detection through dlopen()/dlsym(), without linking libEGL or libGLX.
 // The EGL headers are only used for types and constants: the library is resolved at run time.
 
-#include "gl_context.hpp"
+#include "internal/gl_context.hpp"
 
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
@@ -11,7 +11,7 @@
 
 #include <dlfcn.h>
 
-namespace solid {
+namespace solid::internal {
 
 // --- dlopen helpers ---
 
@@ -110,4 +110,4 @@ bool offscreenEglAvailable() noexcept {
     return getDisplay != nullptr && canInitializeDisplay(library, getDisplay(EGL_DEFAULT_DISPLAY));
 }
 
-} // namespace solid
+} // namespace solid::internal

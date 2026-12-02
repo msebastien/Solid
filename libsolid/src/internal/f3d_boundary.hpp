@@ -17,7 +17,7 @@
 #include <string_view>
 #include <utility>
 
-namespace solid {
+namespace solid::internal {
 
 /// Runs @p function and translates every f3d exception into a libsolid one.
 ///
@@ -52,4 +52,4 @@ decltype(auto) callF3d(std::string_view operation, Function&& function) {
     }
 }
 
-} // namespace solid
+} // namespace solid::internal

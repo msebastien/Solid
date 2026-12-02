@@ -30,13 +30,13 @@ set(SOLID_F3D_PLUGIN_DIR "${_solid_f3d_plugin_dir}" CACHE PATH
 # SHARED: the Python module and the Qt plugin of one process must share a single copy of the
 # libsolid state (Runtime initialization, plugins). Only the API marked SOLID_EXPORT is visible.
 add_library(solid SHARED
-    solid/camera_controller.cpp
-    solid/engine.cpp
-    solid/gl_context.cpp
-    solid/model_navigator.cpp
-    solid/render_settings.cpp
-    solid/runtime.cpp
-    solid/viewer.cpp)
+    src/camera_controller.cpp
+    src/engine.cpp
+    src/internal/gl_context.cpp
+    src/model_navigator.cpp
+    src/render_settings.cpp
+    src/runtime.cpp
+    src/viewer.cpp)
 add_library(Solid::solid ALIAS solid)
 
 # Run path: next to the consumers (the Python extension, the Qt plugin, a prefix lib dir), plus
@@ -69,11 +69,15 @@ generate_export_header(solid
     BASE_NAME SOLID
     EXPORT_FILE_NAME "${CMAKE_CURRENT_BINARY_DIR}/include/solid/export.hpp")
 target_compile_features(solid PUBLIC cxx_std_23)
+# include/ holds the public headers only. src/ (private headers in src/internal/, included as
+# "internal/<name>.hpp") is private to the library and is never installed.
 target_include_directories(solid
     PUBLIC
-        "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>"
+        "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>"
         "$<BUILD_INTERFACE:${CMAKE_CURRENT_BINARY_DIR}/include>"
-        "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>")
+        "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>"
+    PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_compile_definitions(solid PRIVATE
     SOLID_VERSION="${PROJECT_VERSION}"
     SOLID_F3D_PLUGIN_DIR="${SOLID_F3D_PLUGIN_DIR}")
@@ -88,19 +92,9 @@ if(SKBUILD)
     install(TARGETS solid LIBRARY DESTINATION libsolid NAMELINK_SKIP)
 else()
     install(TARGETS solid LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}")
-    # Headers and sources share one directory, so the public headers are listed explicitly: the
-    # others (engine_core, f3d_boundary, gl_context, c_numeric_locale) expose f3d types.
-    install(FILES
-            solid/camera_controller.hpp
-            solid/camera_math.hpp
-            solid/engine.hpp
-            solid/errors.hpp
-            solid/model_navigator.hpp
-            solid/render_settings.hpp
-            solid/runtime.hpp
-            solid/scene_model.hpp
-            solid/types.hpp
-            solid/viewer.hpp
-            "${CMAKE_CURRENT_BINARY_DIR}/include/solid/export.hpp"
+    # Only include/ is installed: the private headers (src/internal/) expose f3d types.
+    install(DIRECTORY include/solid DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}"
+        FILES_MATCHING PATTERN "*.hpp")
+    install(FILES "${CMAKE_CURRENT_BINARY_DIR}/include/solid/export.hpp"
         DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/solid")
 endif()

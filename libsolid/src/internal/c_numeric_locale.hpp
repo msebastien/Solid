@@ -12,7 +12,7 @@
 // NOLINTNEXTLINE(modernize-deprecated-headers): the POSIX locale_t API is not in <clocale>.
 #include <locale.h>
 
-namespace solid {
+namespace solid::internal {
 
 /// Forces LC_NUMERIC to "C" on the calling thread during its lifetime.
 ///
@@ -52,4 +52,4 @@ private:
     locale_t previous_{};
 };
 
-} // namespace solid
+} // namespace solid::internal

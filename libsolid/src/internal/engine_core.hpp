@@ -6,7 +6,7 @@
 
 #pragma once
 
-#include "gl_context.hpp"
+#include "internal/gl_context.hpp"
 
 #include "solid/camera_math.hpp"
 #include "solid/types.hpp"
@@ -26,7 +26,7 @@
 #include <string_view>
 #include <vector>
 
-namespace solid {
+namespace solid::internal {
 
 // --- f3d option names used internally ---
 
@@ -114,4 +114,4 @@ struct EngineCore {
     void frameModel(const ViewOrientation& orientation);
 };
 
-} // namespace solid
+} // namespace solid::internal
