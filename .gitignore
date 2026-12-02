@@ -64,3 +64,7 @@ compile_commands.json
 .mypy_cache/
 .pytest_cache/
 .coverage
+
+# Generated Doxygen documentation
+docs/doxygen/
+docs/doxygen-internal/
