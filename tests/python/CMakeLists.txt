@@ -45,7 +45,7 @@ if(SOLID_FRONTEND STREQUAL "gtk")
     set(_python_path "${_python_path}:${SOLID_GTK_STAGING}")
 elseif(SOLID_FRONTEND STREQUAL "qt")
     # solid_qt imports no Qt unless a Qt module is imported explicitly, so these run in the venv.
-    list(APPEND _python_tests test_qt_input)
+    list(APPEND _python_tests test_qt_input test_qt_options)
     set(_python_path "${_python_path}:${SOLID_QT_STAGING}")
 endif()
 

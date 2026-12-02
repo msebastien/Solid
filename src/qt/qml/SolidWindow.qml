@@ -25,10 +25,11 @@ Kirigami.ApplicationWindow {
     // Whether the previous/next buttons are shown (they hide 2.5 s after the pointer stopped).
     readonly property bool controlsShown: viewArea.controlsShown
 
-    // Set by whoever opens another modal surface (preferences, shortcuts, about).
+    // True while one of the pages below is open: it is a window of its own (a dialog layer), which
+    // `pageStack.layers.depth` does not count, and the view behind keeps rendering.
     property bool modalOpen: false
 
-    // Hooks of the main menu: the pages are added by the code that shows them.
+    // The entries of the main menu.
     signal preferencesRequested
     signal shortcutsRequested
     signal aboutRequested
@@ -77,6 +78,35 @@ Kirigami.ApplicationWindow {
         } else if (!window.hasModel) {
             window.showView = false;
         }
+    }
+
+    // Shows a page in a window of its own (a Kirigami dialog layer), over this one. The view
+    // behind stays visible and keeps rendering, so the effect of a preference can be watched.
+    function showDialogPage(component, title, width, height) {
+        if (window.modalOpen || window.closed) {
+            return;
+        }
+        window.modalOpen = true;
+        // The page is created in the window first: Kirigami would create it without a parent,
+        // and Qt then warns about an item that was not placed in the scene.
+        const page = component.createObject(window.pageStack, {});
+        let pushed = false;
+        let done = false;
+        page.released.connect(() => {
+            // Pushing moves the page from this window to its dialog window, and a window being
+            // destroyed takes its pages with it: only the closing of the dialog counts.
+            if (pushed && !done && !window.closed) {
+                done = true;
+                window.modalOpen = false;
+                page.destroy();
+            }
+        });
+        window.pageStack.pushDialogLayer(page, {}, {
+                "title": title,
+                "width": width,
+                "height": height
+            });
+        pushed = true;
     }
 
     function openUrl(url) {
@@ -176,6 +206,15 @@ Kirigami.ApplicationWindow {
     }
 
     // -- actions --------------------------------------------------------------------------
+
+    // Kirigami.ApplicationWindow has a quit action of its own (Ctrl+Q) that closes the application
+    // whatever `blocked` says, also from a dialog. It is turned off: solidQuitAction below is the
+    // one declaration of the key, and it is under the guard.
+    Binding {
+        target: window.quitAction
+        property: "enabled"
+        value: false
+    }
 
     Kirigami.Action {
         id: openAction
@@ -405,7 +444,7 @@ Kirigami.ApplicationWindow {
         onTriggered: window.aboutRequested()
     }
     Kirigami.Action {
-        id: quitAction
+        id: solidQuitAction
         text: Tr.i18n("Quit")
         icon.name: "application-exit"
         shortcut: window.primary("quit")
@@ -440,6 +479,22 @@ Kirigami.ApplicationWindow {
         id: infoDialog
     }
 
+    Component {
+        id: preferencesPage
+        PreferencesPage {}
+    }
+    Component {
+        id: shortcutsPage
+        ShortcutsPage {}
+    }
+    Component {
+        id: aboutPage
+        AboutSolidPage {}
+    }
+    onPreferencesRequested: window.showDialogPage(preferencesPage, Tr.i18n("Preferences"), Kirigami.Units.gridUnit * 34, Kirigami.Units.gridUnit * 36)
+    onShortcutsRequested: window.showDialogPage(shortcutsPage, Tr.i18n("Keyboard Shortcuts"), Kirigami.Units.gridUnit * 30, Kirigami.Units.gridUnit * 36)
+    onAboutRequested: window.showDialogPage(aboutPage, Tr.i18n("About Solid"), Kirigami.Units.gridUnit * 30, Kirigami.Units.gridUnit * 36)
+
     DropArea {
         anchors.fill: parent
         onEntered: drag => {
@@ -464,7 +519,7 @@ Kirigami.ApplicationWindow {
             shortcutsAction,
             aboutAction,
             separatorAction,
-            quitAction
+            solidQuitAction
         ]
     }
 

@@ -43,8 +43,8 @@ extend-exclude = "_core\\.pyi|^/?(\\.agents|\\.venv|build[^/]*|docs)/"
 [tool.mypy]
 strict = true
 python_version = "3.12"
-mypy_path = ["libsolid/python", "src/common", "src/gtk", "tests/python", "tests/window"]
-files = ["libsolid/python", "src/common", "src/gtk", "tests/python", "tests/window"]
+mypy_path = ["libsolid/python", "src/common", "src/gtk", "src/qt", "tests/python", "tests/window"]
+files = ["libsolid/python", "src/common", "src/gtk", "src/qt", "tests/python", "tests/window"]
 explicit_package_bases = true
 
 [[tool.mypy.overrides]]
@@ -55,7 +55,13 @@ disallow_any_generics = false
 [[tool.mypy.overrides]]
 # The window test apps use the system toolkits, which the development environment does not
 # install (they are not dependencies of libsolid) and which are Any-typed or untyped.
-module = ["gi", "gi.*", "PySide6", "PySide6.*", "shiboken6", "shiboken6.*", "gtk_window", "qt_window", "solid_gtk", "solid_gtk.*"]
+module = [
+    "gi", "gi.*", "PySide6", "PySide6.*", "shiboken6", "shiboken6.*", "gtk_window", "qt_window",
+    "solid_gtk", "solid_gtk.*",
+    # The modules of the Qt frontend that import PySide6 (the others stay fully checked).
+    "solid_qt.application", "solid_qt.backend", "solid_qt.bootstrap", "solid_qt.shortcut_labels",
+    "solid_qt.single_instance",
+]
 ignore_missing_imports = true
 disallow_subclassing_any = false
 disallow_untyped_decorators = false
