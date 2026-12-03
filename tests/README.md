@@ -1,0 +1,300 @@
+# Tests
+
+What each test checks, and what it does not prove. The commands, the labels and the environment
+are in [libsolid/README.md](../libsolid/README.md#running-the-tests).
+
+| Label | Where | Display | What a pass means |
+| --- | --- | --- | --- |
+| `unit` | `tests/cpp/` (40 tests) | none | The engine logic is right on headless engines: camera math, model information, errors, the navigator, option handling, the locale guard, the runtime tables. |
+| `viewer` | `tests/cpp/viewer_test.cpp` (16 tests) | none | The thread-safe `Viewer` facade queues, coalesces, reports and locks correctly. This is the suite run under ThreadSanitizer. |
+| `gpu` | `tests/cpp/gpu_*.cpp` (23 tests) | EGL | What is drawn is right: pixels of snapshots, camera behaviour, lights, restore, threads. **Skipped when offscreen EGL is unavailable, and a skip is not a pass.** |
+| `qt` | `tests/qt/` (27 tests, plus 4 static checks) | offscreen Qt | The QML plugin converts values and behaves as a QML item without any OpenGL. |
+| `python` | `tests/python/` | none | The Python binding, the toolkit-free frontend code and the shared `solid_common` package. |
+| `gtk` | `tests/gtk/` (4 checks) | none | The GTK data files are valid and complete. |
+| `window` | `tests/window/` (13 cells) | graphical session | The real toolkits and the real applications work end to end. |
+
+Test models are in `tests/data/`: `cube.obj` (6 cells), `asym.obj` (two triangles, one large and
+one tiny, so that a flipped or mirrored picture is detected), and the broken files `broken.obj`,
+`broken.glb` and `truncated.ply`.
+
+## C++ unit tests (`unit`)
+
+### `camera_math_test.cpp`: the pure camera arithmetic
+
+- `BasisFollowsTheUpDirection`: the front and right vectors for +Y and +Z up, and the fallback
+  for a null up vector.
+- `PoseRoundTrips`: for five up directions, many azimuths and elevations, a pose turned into a
+  camera frame and back gives the same focal point, distance and angles, and the frame has no roll.
+- `HundredOrbitStepsDoNotDriftInRoll`: a hundred orbit steps, feeding each result back as the next
+  pose, never accumulate roll or change the distance.
+- `ElevationIsClamped`: the elevation stops at plus or minus 89 degrees, also for a placement exactly
+  on the pole, whose azimuth is kept.
+- `AzimuthWrapsAndDollyIsExponential`: angle wrapping, and zoom steps that multiply (a step in and
+  a step out cancel).
+
+### `engine_open_test.cpp`: opening models on a headless engine
+
+- `ReportsModelInformation`: path, number of files, points and cells of `asym.obj`; the same
+  information through `modelInfo()` and the scene model.
+- `ReplacesAndReloadsModels`: opening a second model replaces the first; opening the same file again
+  gives the same information.
+- `ReportsEveryErrorKindWithoutAPreviousModel`: each failure (not found, unsupported format,
+  unsupported content, reader failure) has its own `LoadErrorKind` and a non-empty message, and
+  leaves no model.
+- `AFailedOpenKeepsThePreviousModel`: f3d clears its scene on a failed load; libsolid reloads the
+  previous model and keeps its lights.
+- `ReportsModelClearedWhenThePreviousModelVanished`: if the old file disappeared too, the error is
+  `ModelCleared` and the engine is empty but still usable.
+- `RestoreReplacesTheWholeState`: restoring a scene model replaces model, options and lights, and
+  restoring an empty one goes back to the presets.
+- `RestoreKeepsSettingsWhenTheFileVanished`: the settings and lights are restored even when the model
+  file is gone, and `NotFound` is returned.
+
+### `model_navigator_test.cpp`: browsing the files of a folder
+
+- `NaturalSort.IsNumericAwareAndCaseInsensitive`: `model2` sorts before `model10`, case is ignored,
+  and the order is strict and total.
+- `SortsFiltersAndWrapsAround`: only model files are listed, `next` and `previous` wrap around.
+- `HandlesCompoundExtensionsAndPinsTheOpenedFile`: `brain.nii.gz` is a model; a file the filter would
+  reject stays in the list when it is the one that was opened.
+- `DeletedCurrentFileGivesWayToItsNeighbor`: after the current file is deleted, `next` goes to the
+  successor without skipping it, and at the end it takes the previous file.
+- `EmptyOrMissingDirectory`: nothing to navigate, no exception, and a requested file stays current
+  even if it does not exist.
+- `AMissingRequestedFileStaysCurrentAndKeepsItsNeighbors`: a missing file is current but not
+  listed, and its neighbors are not skipped.
+- `ADirectoryThatCannotBeListedStillHoldsTheCurrentFile`: a folder that is traversable but not
+  readable still lets its file be opened; the incomplete listing is reported once.
+- `IndexOfMatchesTheWholePath`: the same file name in another folder is not the same file.
+- `ScanErrorsAreTakenOnce`: a failed scan is reported once, then cleared.
+- `NavigatingReusesTheListingOfAnUnchangedDirectory`: `next` and `previous` do not list the folder
+  again when its modification time did not change, and a changed folder or `refresh()` does.
+- `DefaultFilterSkipsTextures`: in a folder with `model.OBJ`, `other.glb`, `texture.png` and `environment.hdr`, only the two models are listed (the extension match ignores case).
+
+### `render_settings_test.cpp`: the options of the renderer
+
+- `SolidPresetsAreNotOverrides`: libsolid's defaults (tone mapping, FXAA, no grid) are not recorded
+  as user overrides in the scene model.
+- `TypedValuesRoundTrip`: each typed getter and setter (HDRI file with non-ASCII name, skybox,
+  colors, intensity, anti-aliasing and so on) gives back what was set.
+- `GenericBridgeAndUnsetOptionals`: the by-name option API; an optional option can be unset, and
+  that removes it from the scene model.
+- `AnEmptyListCanBeSetOnAnIntegerListOption`: an empty list (all that Python and QML can send) is
+  accepted for integer list options, and only the empty list.
+- `RejectsInvalidValuesWithoutChangingThem`: wrong type, unparsable text or out-of-range values raise
+  `OptionError` and leave the option unchanged.
+- `UnknownNamesSuggestTheClosestOption`: a misspelled option name gives an error that names the
+  closest real option.
+- `DescribesDomains`: the type, range, optionality and enumeration of an option.
+- `EveryValueSurvivesAGenericRoundTrip`: over 50 options, each one read then set again gives the
+  same value.
+- `LightsHaveStableIdentifiers`: light identifiers are never reused, and updating or removing an
+  unknown one is an error.
+- `HeadlessEngineHasNoWindowOperations`: camera, render, resize and snapshot raise on a headless
+  engine, but options that only set a flag still work.
+- `EngineFactory.ExternalEngineNeedsACurrentContext`: creating an engine for a toolkit context
+  fails with `ContextError` when none is current.
+
+### `locale_test.cpp`: comma-decimal locales
+
+- `RawF3dParsingFailsSoTheGuardIsNeeded`: with a comma-decimal locale, f3d alone cannot parse
+  `"1.5"`. This proves the problem exists.
+- `LibsolidParsesAndFormatsIndependentlyOfTheLocale`: libsolid still reads and writes numbers
+  with a point, loads a model, and leaves the application's locale unchanged afterwards.
+
+### `runtime_test.cpp`: process-wide f3d state
+
+- `InitializationIsIdempotent`: a second call is harmless, and a bad plugin directory does not fail.
+- `ListsFormats`: the supported formats are listed once and cached; `glb` is among them.
+- `MatchesFileNamesBySuffix`: suffix rules (case, compound names, `.obj` alone, `model.obj.bak`)
+  and which names are navigable (images are supported but not navigable).
+- `ReportsLibraryVersions`: libsolid, f3d (4.x) and VTK versions and the native plugin.
+
+## C++ viewer tests (`viewer`)
+
+All use headless engines and the `Viewer` facade that a GUI thread drives.
+
+- `RequestsAreKeptWhileDetached`: requests made before any engine is attached are kept and applied
+  at attach.
+- `OpenAndNavigationRequestsAreCoalesced`: ten clicks on "next" move the navigator ten times, tell the
+  GUI ten times, but load the model once.
+- `NavigationWithoutAnotherFileDoesNothing`: no event, no redraw when there is only one file.
+- `FailuresBecomeEvents`: a file that cannot be read becomes a `LoadFailed` event; the previous
+  model stays.
+- `AMissingRequestedFileDoesNotBecomeItsNeighbor`: asking for a missing file fails with `NotFound`
+  and the GUI is told which file is really shown.
+- `AFailedOpenInAnotherDirectoryKeepsTheStateOfTheLoadedModel`: a failed open elsewhere does not
+  change the folder state of the model that is shown.
+- `AFailedFirstOpenPublishesNoCurrentFile`: nothing is current if nothing ever loaded.
+- `ABrokenFileInTheMiddleDoesNotStopTheBrowsing`: after a broken file, "next" still reaches the file
+  after it.
+- `AFileInAnUnlistableDirectoryIsLoadedAndNavigable`: the model loads, and the incomplete listing
+  is reported.
+- `TheDefaultFilterIsPrimedBeforeAnyLockIsTaken`: f3d is initialized before a viewer lock is held
+  (a lock-order rule).
+- `SceneSurvivesReleasingTheGraphics`: releasing the graphics keeps the model, options and lights,
+  also if released twice before a frame.
+- `ReportsAModelThatVanishedWhileDetached`: a file deleted while no graphics were attached is
+  reported at the next attach, and the options are kept.
+- `NotifierIsCalledWithoutAnyLockHeld`: the GUI notifier can call back into the viewer without
+  deadlocking.
+- `RejectsMisuse`: attaching a null engine, attaching graphics without a context, or twice, raises.
+- `GuiAndGraphicsThreadsRunConcurrently`: a GUI thread and a graphics thread run at the same time and
+  really interleave; this test exists to give ThreadSanitizer something to find.
+- `ViewersOnSeveralThreads.EachGraphicsThreadLoadsAndReleasesItsOwnScene`: several viewers on several
+  threads do not mix their scenes (it exercises the process-wide f3d lock under TSan; it does not fail
+  without the lock because headless engines have no ImGui).
+
+## C++ GPU tests (`gpu`)
+
+Offscreen EGL; pixel counts use a small tolerance.
+
+- **Snapshots:** `IsTopDownRgba` (size, black corner, the large triangle on top and the tiny one at
+  the bottom), `HasTheRequestedChannelOrderAndTransparency` (red stays red, transparent snapshots
+  have alpha 0), `IsSavedAsPng` (PNG signature, and an unwritable path raises), `RenderAndResize`.
+- **Camera:** `HundredOrbitStepsLeaveNoHiddenState` (the picture after 100 orbit steps equals the
+  picture of a camera placed on that pose, so no roll accumulated), `DragDirectionsAndStandardViews`,
+  `PanFollowsTheCursorInPerspective` and `...InOrthographic`, `ZoomsInPerspective` and
+  `...InOrthographic` (two wheel steps in make the object's area grow by the expected factor, the
+  distance or half-height changes by exactly the dolly factor, a dolly drag upwards zooms in, and a
+  pinch keeps the point under its center in place), `ProjectionAndEdgesCanBeUnset` (the projection
+  changes the picture and can be unset).
+- **Opening:** `AFailedOpenKeepsThePreviousPictureAndCamera` (for each broken file, the picture and
+  the camera are unchanged), `ANewModelIsFramedFromTheFront`.
+- **Lights and settings:** `TheGlobalLightIntensityAppliesToThem` (intensity 0 switches libsolid's
+  lights off, as in f3d), `HdriSkyboxCanBeSetAndUnset` (a generated greenish sky shows, and unsetting
+  it brings the black background back).
+- **Restore:** `ReproducesTheSnapshotAfterTeardownWithLights` (a convoluted history, then a restore on
+  a new engine, gives the same picture), `KeepsTheCameraOfAVanishedModel`, `RestoresAnOrthographicCamera`.
+- **Facade and context:** `TheFrontendFacadeDrawsAndSurvivesReattaching` (a viewer draws, coalesces
+  camera updates, and survives release and re-attach); `GpuExternal.DrawsIntoTheToolkitFramebufferAcrossReattaching`
+  (the way the frontends use it: drawing into a framebuffer of a context owned by a fake toolkit, over
+  several attach cycles) and `GpuExternal.EngineWithoutItsContextIsLeakedInsteadOfDestroyed` (destroying
+  an engine without its context leaks it and says so, rather than crashing).
+- **Threads:** `EnginesOnDifferentThreadsCreateRenderAndDestroyConcurrently` and
+  `ViewersOnDifferentThreadsRenderFramesConcurrently`: engines and viewers on several threads
+  create, render and destroy at the same time. Without the process-wide f3d lock these abort in
+  ImGui (10 out of 10 runs).
+
+## Qt plugin tests (`qt`)
+
+`tests/qt/` uses the offscreen Qt platform and no OpenGL, so the rendering is not covered here (the
+window tests do that).
+
+- `conversions_test.cpp`: `OptionConversion` (QML values become option values: `null` and invalid
+  unset the option, bool is tested before int, integers that fit are ints, floats never become ints,
+  strings and URLs, lists are integer lists only if every element is an integer, unsupported types
+  are errors, JavaScript values arrive converted), `LightConversion` (defaults for missing keys, all
+  keys, invalid maps), `PathConversion` (file URLs and plain paths), `ModelInfoConversion`.
+- `view_test.cpp`: the QML type and its enums and invokables exist; the initial state; `modelLoaded`
+  reaches the GUI thread as signals and properties; `open()` returns whether the request was queued;
+  a graphics failure is one typed event, delivered once, with no `operationFailed`, and a handler may
+  delete the item; load failures carry their kind; invalid arguments are reported, not thrown;
+  engine-side errors come back as `operationFailed`; options and lights are queued; gestures,
+  navigation and views never throw without graphics; destroying the item with queued notifications
+  is safe; an exception inside the viewer never leaves an invokable; `SolidGraphics` selects desktop
+  OpenGL before a window exists.
+
+## Python tests (`python`)
+
+Run in the project `.venv`, which has no PyGObject and no PySide6, so they test only code that
+imports no toolkit.
+
+- `test_import.py`: the public names, the exception hierarchy, a failed import with the static TLS
+  error is explained (it mentions the `GLIBC_TUNABLES` fix), other import errors are left alone,
+  `LoadError` survives pickling, and a real import without the tunable gives the helpful message.
+- `test_runtime.py`, `test_navigator.py`, `test_filenames.py`: the runtime and navigator through
+  Python, and non-UTF-8 file names everywhere (opening, errors, events, option strings, an
+  unlistable folder).
+- `test_settings.py` (render options through Python): types map to the right alternatives, optional
+  options unset to `None`, vectors are lists, invalid values raise `OptionError` without changing
+  state, unknown names suggest the closest, domains are described, every option survives a round trip.
+- `test_viewer_settings.py` (the Pydantic model): defaults equal a fresh engine, apply and read back,
+  JSON round trip with readable names, unknown keys and invalid values are rejected, assignment is
+  validated, and `to_options()` has every option with plain types and gives the same engine state as
+  `apply()` on headless and offscreen engines.
+- `test_engine.py`, `test_viewer.py`: the same behaviours as the C++ tests through the binding, plus
+  what is specific to Python: every C++ exception is a `libsolid.Error`, snapshots are NumPy arrays
+  that own their memory, the GIL is released during a snapshot, notifiers may be called from a Python
+  thread or one Python did not create, and exceptions in a notifier are reported and swallowed.
+- `test_lifetime.py`: closing, garbage collection and interpreter shutdown: proxies fail cleanly after
+  `close()`, a viewer is collected even with a self-referencing notifier, a notifier firing while the
+  interpreter exits does not hang, and closing races with attaching.
+- `test_stubs.py`: the committed `_core.pyi` equals a freshly generated one, and `py.typed` is shipped.
+  It does not check that the stub is right, only that it is current.
+- `test_solid_common.py`: XDG directories, settings and state files (defaults, corrupt, invalid,
+  unknown keys, a failed save leaves the old file), the file filter (merging, MIME types, no images),
+  and the load error messages (naming the file, going through the translator).
+- `test_app_state.py`: the delayed saving of `AppState` with a fake scheduler: written once after the
+  delay, flushed at shutdown, a failed save is reported and retried, the last folder, window size
+  rules (kept while maximized, ignored in fullscreen or when absurd), the Qt error kinds follow the
+  plugin order, and translation falls back to the message.
+- `test_gestures.py` (GTK only): the input arithmetic of the GTK frontend: device ratio, drag kind
+  (buttons beat modifiers), scroll steps, pinch and twist increments.
+- `test_qt_input.py` and `test_qt_options.py` (Qt only): the Qt frontend's input arithmetic
+  (same drag rules as GTK, Shift over Ctrl), the shortcut table (no key declared twice), the
+  preference edits, the options adapter, the file filter and command-line path rules (symlinks are not
+  followed, `file:` URIs), the single-instance message (encoding, validation of about twenty malformed
+  messages, the server name, the confirmation step) and the About texts.
+
+## Static checks
+
+- GTK (`gtk.*`): `desktop_file` and `metainfo` are validated by `desktop-file-validate` and
+  `appstreamcli`; `resources` checks that the compiled bundle holds every `.ui` file and the icon;
+  `potfiles` checks that every listed file exists and that every source with translatable strings is
+  listed.
+- Qt (`qt.*`): the same `desktop_file`, `metainfo` and `potfiles`, and `qmllint` over the QML files
+  (syntax and type errors; the check fails on a broken file).
+
+## Window tests (`window`)
+
+These start real windows on the desktop (a window briefly appears). Each cell runs the toolkit in its
+own process with a hard timeout. A missing display or toolkit is reported as a skip, **and a skip is
+not a pass**. The cells for a frontend are registered only when that frontend is built.
+
+- `window.pixel_checks`: the pixel analysis itself, on synthetic images: a good frame passes, a
+  vertically flipped model, a missing or altered overlay and a wrong background are detected, and an
+  empty view is not "upright".
+- `window.gtk.*` and `window.qt.*` (Wayland, X11 and X11 at scale 2; the Qt one also on Wayland at
+  scale 2): a bare toolkit window with the 3D view and a native overlay. They check that the graphics
+  attach on their own, that the model arrives without any input, that the composited picture has the
+  right background, overlay and orientation, that resizing gives a new frame, that releasing and
+  recreating the view brings the model back, and that closing exits with status 0. The Qt cell also
+  checks that `libsolid.so` is loaded once although Python and the plugin both use it, that `hide()`,
+  `show()` and `close()` never block, and that settings applied through `SolidView.setOption` reach
+  the pixels.
+- `window.gtk_app.*` (Wayland, X11, X11 at scale 2) and `window.gtk_app_close.wayland`: the real GTK
+  application, driven through its actions and public methods rather than by clicking: open a model,
+  browse past the two unreadable files and expect their toasts, change the view and check the picture
+  follows, change the preferences and check the picture, the dialog's round trip and the saved file,
+  and quit with nothing leaked. The close cell checks that closing every window leaves the application.
+- `window.qt_app.*` (Wayland, X11, X11 at scale 2): the real Qt application started through its real
+  entry point, with real key, mouse and wheel events and the pixels of `grabWindow`:
+  - opening from the command line, browsing past the broken files (the toast texts are asserted),
+    the view keys, a drag with each button and modifier (the gesture kind is asserted through a spy,
+    and the picture must change), the wheel (notch and touchpad), double click resets the view;
+  - fullscreen and Esc, the information dialog blocking the actions;
+  - a second window with Ctrl+N: grid and edges reach it, checked by the pixels and by the state of
+    the action in the other window;
+  - the preferences page: the controls, a real click on a switch, a slider reaching both windows, a
+    change made elsewhere reloading the open dialog, Restore Defaults keeping grid and edges, the
+    saved `settings.json`, and the flush at quit (the delayed save is held back for ten minutes, the
+    file is still old, and quitting writes it);
+  - the shortcuts and About pages, Ctrl+W, quitting with Ctrl+Q, status 0, and stderr free of
+    anything outside one named allow-list.
+- `window.qt_app_close.wayland`: a window closed before its view attached graphics, a window with a
+  model closed while another stays, then the last one: the application must leave by itself.
+- `window.qt_app_processes.wayland`: real processes. A second launch with a file exits 0 and the first
+  process opens the file; a launch without a file exits 0; SIGINT quits like Ctrl+Q, removes the
+  socket and saves the state.
+
+### What the window tests do not prove
+
+- "The picture changed" is how most view actions and gestures are checked. The orientation and the
+  background are checked precisely only on the first frame; a later change is detected, not verified
+  to be the right change. The direction of a drag is tested at the level of the engine (`gpu`).
+- Not tested: touch input and the sign of the twist on real hardware, the real file chooser
+  (a portal dialog), drag and drop from a file manager, a real HiDPI screen (a scale of 2 is simulated),
+  and whether a compositor raises a window on a second launch.
+- The Qt application cells need the display to themselves: another program taking the keyboard focus
+  fails them (they wait for the focus before sending keys).
