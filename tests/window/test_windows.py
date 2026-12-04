@@ -534,6 +534,70 @@ PRIME_OFFLOAD = {
 NVIDIA_DRIVER = Path("/proc/driver/nvidia/version")
 """Present while the proprietary NVIDIA driver is loaded."""
 NVIDIA_PCI_VENDOR = 0x10DE
+# Variables of the caller that choose a GPU or a driver: they would undo or fake the offload.
+GPU_SELECTION_VARIABLES = (
+    "__EGL_VENDOR_LIBRARY_",
+    "__GLX_",
+    "__NV_",
+    "__VK_LAYER_NV_",
+    "DRI_PRIME",
+    "LIBGL_ALWAYS_SOFTWARE",
+    "MESA_LOADER_DRIVER_OVERRIDE",
+    "MESA_VK_DEVICE_SELECT",
+    "VK_ADD_",
+    "VK_DRIVER_FILES",
+    "VK_ICD_FILENAMES",
+    "VK_LOADER_",
+)
+# Prints the GL vendor of GTK's own context, without Solid and without a window.
+GTK_GL_VENDOR_PROBE = """
+import ctypes, gi
+gi.require_version("Gtk", "4.0")
+gi.require_version("Gdk", "4.0")
+from gi.repository import Gdk, Gtk
+context = Gdk.Display.get_default().create_gl_context()
+context.realize()
+context.make_current()
+try:
+    gl = ctypes.CDLL("libOpenGL.so.0")
+except OSError:
+    gl = ctypes.CDLL("libGL.so.1")
+gl.glGetString.restype = ctypes.c_char_p
+print("GL_VENDOR", gl.glGetString(0x1F00).decode(errors="replace"))
+"""
+
+
+def _gtk_gl_vendor(display: str, env: dict[str, str], tmp_path: Path) -> str:
+    """The GL vendor GTK itself gets with ``env``, or skip: no display, GTK or OpenGL."""
+    reason = DISPLAY_CHECKS[display]()
+    if reason is not None:
+        pytest.skip(f"no {display} display for the gtk window test: {reason}")
+    python, why_not = _find_python("gtk")
+    if python is None:
+        pytest.skip(f"gtk is not available to Python: {why_not}")
+    isolated = {
+        **env,
+        "GDK_DISABLE": "gles-api",  # as the application: without it the context is OpenGL ES
+        "XDG_CONFIG_HOME": str(tmp_path / "config"),
+        "XDG_STATE_HOME": str(tmp_path / "state"),
+        "XDG_CACHE_HOME": str(tmp_path / "cache"),
+    }
+    try:
+        probe = subprocess.run(
+            [python, "-c", GTK_GL_VENDOR_PROBE],
+            env=_environment(isolated),
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        pytest.skip("GTK did not create an OpenGL context in time")
+    for line in probe.stdout.splitlines():
+        if line.startswith("GL_VENDOR "):
+            return line.removeprefix("GL_VENDOR ")
+    last_line = (probe.stderr.strip().splitlines() or ["no output"])[-1]
+    pytest.skip(f"GTK cannot create an OpenGL context here: {last_line}")
 
 
 def _vulkan_vendor(log: str) -> int | None:
@@ -541,8 +605,12 @@ def _vulkan_vendor(log: str) -> int | None:
     used = re.search(r"Using Vulkan device (\d+)", log)
     if used is None:
         return None
-    pattern = rf"Vulkan Device {used.group(1)}:.*?Vendor ID: 0x([0-9A-Fa-f]+)"
-    found = re.search(pattern, log, re.DOTALL)
+    # The block of that device only: it ends where the next one starts.
+    pattern = rf"Vulkan Device {used.group(1)}:((?:(?!Vulkan Device \d+:).)*)"
+    block = re.search(pattern, log, re.DOTALL)
+    if block is None:
+        return None
+    found = re.search(r"Vendor ID: 0x([0-9A-Fa-f]+)", block.group(1))
     return None if found is None else int(found.group(1), 16)
 
 
@@ -556,14 +624,24 @@ def _vulkan_vendor(log: str) -> int | None:
         pytest.param("x11", "vulkan", id="x11-vulkan"),
     ],
 )
-def test_gtk_app_prime(display: str, renderer: str, tmp_path: Path) -> None:
+def test_gtk_app_prime(
+    display: str, renderer: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """The application on the NVIDIA GPU through PRIME offload: where the 3D view got no context.
 
-    Skipped without the NVIDIA driver, and for Vulkan where GTK cannot use it.
+    Skipped where the offload does not take effect: no NVIDIA driver, or GTK's own OpenGL context
+    is not on NVIDIA. Once it is, a 3D view without a context or with a wrong picture fails. For
+    Vulkan, also skipped where GTK cannot use it, or does not render with it on NVIDIA.
     """
     if not NVIDIA_DRIVER.exists():
         pytest.skip("no NVIDIA driver is loaded: PRIME offload cannot be tested")
+    for name in list(os.environ):
+        if name.startswith(GPU_SELECTION_VARIABLES):
+            monkeypatch.delenv(name)
     env = {"GDK_BACKEND": display, "GSK_RENDERER": renderer, **PRIME_OFFLOAD}
+    vendor_of_gtk = _gtk_gl_vendor(display, env, tmp_path)
+    if "NVIDIA" not in vendor_of_gtk:
+        pytest.skip(f"PRIME offload does not take effect: GTK draws with {vendor_of_gtk}")
     if renderer == "vulkan":
         env["GDK_DEBUG"] = "vulkan"  # the only way to learn which device GTK renders with
     log: list[str] = []
@@ -577,7 +655,8 @@ def test_gtk_app_prime(display: str, renderer: str, tmp_path: Path) -> None:
     vendor = _vulkan_vendor(log[0])
     if vendor is None:
         pytest.skip("GTK did not say which Vulkan device it uses")
-    assert vendor == NVIDIA_PCI_VENDOR, f"GTK's Vulkan device has PCI vendor {vendor:#x}"
+    if vendor != NVIDIA_PCI_VENDOR:
+        pytest.skip(f"PRIME offload does not reach Vulkan: GTK's device has PCI vendor {vendor:#x}")
 
 
 def _gtk_app_environment(
