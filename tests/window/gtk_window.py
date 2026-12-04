@@ -430,6 +430,10 @@ class App:
             if area is not None:
                 area.viewer = None
         self.area = self.closing_area = None
+        # The notifier may have queued a drain after the main loop quit. GLib holds it, and
+        # through it this object and the viewer: run what is pending.
+        while context.iteration(False):
+            pass
         self.events.clear()
         self.loaded.clear()
         self._script.close()
