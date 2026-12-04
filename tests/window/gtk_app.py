@@ -17,8 +17,8 @@ attach restores the model; a window closes at once during a load, and ``app.quit
 makes the windows disappear at once, then waits for the load and exits cleanly.
 
 ``--scenario view`` is the short one, for the cells that change GTK's environment: step 1, the
-check of step 2, then step 6. It reports the GSK renderer in use and the ``GDK_DISABLE`` value of
-the process, which test_windows.py judges.
+check of step 2, then step 6. It reports the GSK renderer in use, the GL vendor of the 3D view and
+the ``GDK_DISABLE`` value of the process, which test_windows.py judges.
 
 ``--scenario no-gl`` expects a ``GDK_DISABLE`` that leaves GTK without OpenGL (``all``): no context
 can be created, opening a model shows the error page, and the application still quits cleanly.

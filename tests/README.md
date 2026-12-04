@@ -304,11 +304,11 @@ not a pass**. The cells for a frontend are registered only when that frontend is
   and, before that, that a window whose graphics fail shows the error page.
 - `window.gtk_app_renderer.*`: a short run of the real GTK application (check that the display
   context is desktop OpenGL, open a model, check the picture, quit with nothing leaked) with
-  `GSK_RENDERER` set: `gl`, `vulkan` and `cairo` on Wayland, `vulkan` on X11. Each checks that GTK really uses
-  that renderer, because it falls back to another one without failing. The `vulkan` and `cairo`
-  cells are skipped where GTK cannot use their renderer. The `gl` cell fails there: without desktop
-  OpenGL the application shows no model. A desktop OpenGL context or picture that is wrong fails
-  every one of them.
+  `GSK_RENDERER` set: `gl`, `vulkan` and `cairo` on Wayland, `vulkan` on X11. Each checks that GTK
+  really uses that renderer, because it falls back to another one without failing. The `vulkan` and
+  `cairo` cells are skipped where GTK cannot use their renderer. The `gl` cell fails there: without
+  desktop OpenGL the application shows no model. A desktop OpenGL context or picture that is wrong
+  fails every one of them.
 - `window.gtk_app_user_disable.wayland-vulkan`: the same run with `GDK_DISABLE=vulkan` set by the
   user. In the process the value is `vulkan:gles-api`, GTK does not render with Vulkan and the
   picture is right.
@@ -316,9 +316,11 @@ not a pass**. The cells for a frontend are registered only when that frontend is
   OpenGL at all. Creating a context fails, opening a model shows the error page, and the application
   quits with status 0. There is no picture to check.
 - `window.gtk_app_prime.*` (`gl` and `vulkan` on Wayland and X11): the same short run on the NVIDIA
-  GPU, with the variables that `prime-run` sets. The 3D view must be drawn by NVIDIA, and so must
-  GTK in the `vulkan` cells. They are skipped without the proprietary NVIDIA driver, and the
-  `vulkan` ones also where GTK cannot use Vulkan or does not say which device it uses.
+  GPU, with the variables that `prime-run` sets, and without those of the caller that choose a GPU
+  or a driver. They are skipped where the offload does not take effect: no proprietary NVIDIA
+  driver, or GTK's own OpenGL context is not on NVIDIA. Once it is, a 3D view that is not drawn by
+  NVIDIA, or not drawn right, fails. The `vulkan` cells are also skipped where GTK cannot use
+  Vulkan, does not say which device it uses, or uses another one than NVIDIA's.
 - `window.qt_app.*` (Wayland, X11, X11 at scale 2): the real Qt application started through its real
   entry point, with real key, mouse and wheel events and the pixels of `grabWindow`:
   - opening from the command line, browsing past the broken files (the toast texts are asserted),
@@ -360,8 +362,8 @@ not a pass**. The cells for a frontend are registered only when that frontend is
 - On the machine where the `window.gtk_app_renderer.*` cells were chosen (AMD, GTK 4.24: Vulkan by
   default on Wayland, GL on X11), `wayland-vulkan` asks for the default renderer: it is there for
   information, and the others ask for a non-default one. Where GTK has other defaults, another cell
-  may test the default again, and `window.gtk_app_user_disable.*` proves less if Vulkan was not going to
-  be used anyway.
+  may test the default again, and `window.gtk_app_user_disable.*` proves less if Vulkan was not
+  going to be used anyway.
 - On Wayland, no client can ask whether a window is gone: the quit during a load only shows that the
   application had no window left when it started to wait.
 - The Qt application cells need the display to themselves: another program taking the keyboard focus
@@ -386,16 +388,17 @@ ctest --test-dir build-check-$F -L window --output-on-failure
 A run counts only if all those tests are listed (a test that is not registered is not reported as
 skipped) and the summary lists no skipped test: **a skip is not a pass**. The exceptions are a
 `window.gtk_app_renderer.*` cell skipped because GTK cannot use that renderer, and the
-`window.gtk_app_prime.*` cells on a machine without an NVIDIA GPU: note them. Note the GPU, the
-driver, the GTK or Qt version and the compositor with the result.
+`window.gtk_app_prime.*` cells on a machine without an NVIDIA GPU: note them, with the reason the
+test gives. Note the GPU, the driver, the GTK or Qt version and the compositor with the result.
 
 - [ ] **NVIDIA as the only or the primary GPU** (the compositor runs on it too). Run the commands
   above with both frontends.
 - [ ] **NVIDIA through PRIME offload** (hybrid laptop):
-  `prime-run ctest --test-dir build-check-$F -L window --output-on-failure`. The compositor stays on the
-  other GPU, so this does not replace the previous item. With a GTK build, the
-  `window.gtk_app_prime.*` cells check that NVIDIA draws, also without `prime-run`: they must pass,
-  not be skipped. The other cells do not report which GPU drew.
+  `prime-run ctest --test-dir build-check-$F -L window --output-on-failure`. The compositor stays on
+  the other GPU, so this does not replace the previous item. With a GTK build, the
+  `window.gtk_app_prime.*` cells check that NVIDIA draws, also without `prime-run`. On such a laptop
+  they must pass: a skip means the offload was not verified (`ctest -V` gives the reason). The other
+  cells do not report which GPU drew.
 - [ ] **Intel graphics.** Run the commands above with both frontends.
 - [ ] **GTK 4.19.4**, the oldest supported version. Run the commands above with the GTK frontend.
 - [ ] **GTK releases newer than 4.24.** The same. GTK does not guarantee its environment variables:
