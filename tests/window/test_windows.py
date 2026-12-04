@@ -275,7 +275,11 @@ def test_gtk_window(display: str, env: dict[str, str], scale: int) -> None:
     assert context["scale"] == scale, f"expected a scale factor of {scale}: {context}"
 
 
-GTK_STEPS = {"settings.applied_through_request_set_option", "settings.restored"}
+GTK_STEPS = {
+    "1.display_context_is_desktop_gl",
+    "settings.applied_through_request_set_option",
+    "settings.restored",
+}
 """Steps only the GTK app has beyond the common ones."""
 
 QT_STEPS = {
@@ -320,6 +324,7 @@ def test_qt_window(display: str, env: dict[str, str], scale: int) -> None:
 GTK_APP_STEPS = frozenset(
     {
         "app.window_created",
+        "app.display_context_is_desktop_gl",
         "open.empty_page_first",
         "open.model_loaded",
         "open.info_filled",

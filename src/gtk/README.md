@@ -19,7 +19,7 @@ build/bin/solid [MODEL]
 
 | Requirement | Notes |
 | --- | --- |
-| GTK >= 4.14, libadwaita >= 1.8 | `AdwShortcutsDialog` needs 1.8. Only the introspection data (`gir`) is needed, not the `-dev` packages. |
+| GTK >= 4.19.4, libadwaita >= 1.8 | `AdwShortcutsDialog` needs libadwaita 1.8, which needs GTK 4.19.4. Only the introspection data (`gir`) is needed, not the `-dev` packages. |
 | PyGObject, numpy, pydantic | For the interpreter that runs the app. The project `.venv` has no PyGObject (a system package), so CMake uses the first interpreter that has it: `-DSOLID_GTK_PYTHON`, then `Python_EXECUTABLE`, then `/usr/bin/python3`. |
 | `SOLID_APP_ID` | Reverse-DNS ID, `io.github.msebastien.Solid` by default. It names the resource prefix, the icon, the desktop file and the D-Bus service. |
 
@@ -62,6 +62,7 @@ the others, which keep showing their last one.
 | Path | Role |
 | --- | --- |
 | `solid_gtk/__main__.py`, `bootstrap.py` | Entry point. `bootstrap.prepare()` binds the translations and registers the GResource **before** any template module is imported. |
+| `solid_gtk/opengl.py` | Disables OpenGL ES before GTK is imported (see [Desktop OpenGL](#desktop-opengl)). No GTK, unit-tested. |
 | `solid_gtk/application.py` | `Adw.Application`: shared preferences, windows, app actions, saving (debounced). |
 | `solid_gtk/window.py` | `SolidWindow`: owns one `Viewer`, actions, event routing, drag and drop. |
 | `solid_gtk/view.py` | `SolidGLArea`: the GL lifecycle and the input controllers. |
@@ -82,6 +83,14 @@ the event drain with `GLib.idle_add`. Two more rules learned here:
   graphics. `app.quit` destroys the windows first, otherwise `Gio.Application.quit()` would leave
   every engine to be leaked.
 
+## Desktop OpenGL
+
+The entry point sets `GDK_DISABLE=gles-api` before GTK initializes, keeping any value already set.
+Every GL context shares with the display's context, which is OpenGL ES by default since GTK 4.14,
+and NVIDIA refuses to share it with the desktop OpenGL context of the 3D view. GTK has no API for
+this choice and does not guarantee that its environment variables stay stable; the window tests
+check the API of the display context.
+
 ## Translations
 
 `translations/po/POTFILES.in` lists the files with translatable strings. `cmake --build build
@@ -94,8 +103,9 @@ domain, which `i18n.py` binds in the C library as well as in Python.
 
 - `ctest --test-dir build -L gtk`: the desktop file, the metainfo, the resource bundle and the
   translation file list.
-- `ctest --test-dir build -R python.test_gestures` and `python.test_solid_common`: input arithmetic
-  and preferences files, no display needed.
+- `ctest --test-dir build -R python.test_gestures`, `python.test_gtk_opengl` and
+  `python.test_solid_common`: input arithmetic, the OpenGL ES setting and preferences files, no
+  display needed.
 - `ctest --test-dir build -R window.gtk`: `gtk_window` (the GL recipe) and `gtk_app` (the real
   application, driven through its actions) on Wayland, X11 and X11 at scale 2. They need a graphical
   session, and a skip is not a pass. The app test keeps its preferences in a temporary directory.
@@ -114,5 +124,3 @@ the window test builds every template for real.
   open its files.
 - NVIDIA driver: the first frame of a large new model can stall the interface for about a tenth
   of a second.
-- NVIDIA through PRIME offload: the desktop OpenGL area gets no context.
-  `GDK_DISABLE=gles-api` avoids it (see TODO.md).

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import sys
 
-from . import bootstrap
+from . import bootstrap, opengl
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -16,6 +16,7 @@ def main(argv: list[str] | None = None) -> int:
     Returns:
         The exit status.
     """
+    opengl.disable_opengl_es()  # before anything imports Gtk
     try:
         bootstrap.prepare()
     except RuntimeError as error:

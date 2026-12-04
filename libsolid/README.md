@@ -114,7 +114,7 @@ engines.
 | EGL development files (`EGL/egl.h`, `EGL/eglext.h`) | **Required to build libsolid** (the context probe includes `<EGL/egl.h>`); libEGL itself is only loaded at run time. Configuration stops with a clear error if the headers are missing. |
 | Qt 6.8+ | Only for `SOLID_FRONTEND=qt` (Core, Gui, Qml, Quick, OpenGL). |
 | PySide6, Kirigami, Kirigami Addons, KI18n, KCoreAddons | Only for the Qt application (`SOLID_FRONTEND=qt` with the Python binding; see [src/qt/README.md](../src/qt/README.md)). `qqc2-desktop-style` is recommended for the Breeze look. |
-| GTK 4.14+, libadwaita 1.8+, PyGObject | Only for `SOLID_FRONTEND=gtk` (introspection data; see [src/gtk/README.md](../src/gtk/README.md)). |
+| GTK 4.19.4+, libadwaita 1.8+, PyGObject | Only for `SOLID_FRONTEND=gtk` (introspection data; see [src/gtk/README.md](../src/gtk/README.md)). |
 | uv, Python 3.12+ | Only for the Python binding and its tests. The project develops on Python 3.14. |
 
 ### Presets
@@ -253,7 +253,8 @@ Facts verified with f3d 4.0.1, VTK 9.7.2 and Mesa 26.2, by the embedding experim
   own, shared with the toolkit's. External engines have no interactor, so libsolid implements the
   camera input (`CameraController`).
 - **Desktop OpenGL 3.2 core only.** GLES is not supported. GTK: `set_required_version(3, 2)`,
-  `allowed-apis` set to GL, depth buffer enabled. Qt: `SolidGraphics.configure()` (see the Qt
+  `allowed-apis` set to GL, depth buffer enabled, and `GDK_DISABLE=gles-api` in the environment
+  before `Gtk` is imported (see the GTK recipe). Qt: `SolidGraphics.configure()` (see the Qt
   recipe).
 - **Backend per toolkit.** `GlBackend.AUTO` probes EGL first, then GLX, by looking for the current
   context of each library (`dlopen` with `RTLD_NOLOAD`).
@@ -348,8 +349,17 @@ The GL area owns the lifetime of graphics: attach in `realize`, present in `rend
 `unrealize`, always with the context current. libsolid draws on its own thread; the notifier asks
 for a repaint when a frame is ready.
 
+Set `GDK_DISABLE=gles-api` before `Gtk` is imported. Otherwise GTK's display context is OpenGL ES,
+and on NVIDIA the desktop OpenGL area gets no context. GTK 4.16 and later read this variable. GTK
+4.14 does not: it takes `GDK_DEBUG=gl-disable-gles` instead.
+
 ```python
 from __future__ import annotations
+
+import os
+
+# Before the import of Gtk, which initializes GTK.
+os.environ["GDK_DISABLE"] = "gles-api"
 
 import libsolid
 from gi.repository import Gdk, GLib, Gtk

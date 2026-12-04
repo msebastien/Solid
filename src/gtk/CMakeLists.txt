@@ -21,10 +21,10 @@ include(SolidTranslations)
 # module and loads in any Python >= 3.12.
 set(SOLID_GTK_PYTHON "" CACHE FILEPATH
     "Python interpreter with PyGObject (GTK 4, libadwaita), numpy and pydantic")
-# GTK >= 4.14 and libadwaita >= 1.8 (AdwShortcutsDialog) are checked through the introspection
-# data the application really uses, so no -dev package is needed.
+# GTK >= 4.19 and libadwaita >= 1.8 (AdwShortcutsDialog, which needs GTK 4.19.4) are checked through
+# the introspection data the application really uses, so no -dev package is needed.
 set(_gtk_probe
-    "import gi; gi.require_version('Gtk','4.0'); gi.require_version('Adw','1'); from gi.repository import Gtk, Adw; import numpy, pydantic; assert Gtk.get_minor_version() >= 14 and (Adw.get_major_version(), Adw.get_minor_version()) >= (1, 8)")
+    "import gi; gi.require_version('Gtk','4.0'); gi.require_version('Adw','1'); from gi.repository import Gtk, Adw; import numpy, pydantic; assert Gtk.get_minor_version() >= 19 and (Adw.get_major_version(), Adw.get_minor_version()) >= (1, 8)")
 set(_gtk_python "")
 foreach(_candidate IN ITEMS "${SOLID_GTK_PYTHON}" "${Python_EXECUTABLE}" "/usr/bin/python3")
     if(_candidate AND EXISTS "${_candidate}")

@@ -261,6 +261,8 @@ imports no toolkit.
   plugin order, and translation falls back to the message.
 - `test_gestures.py` (GTK only): the input arithmetic of the GTK frontend: device ratio, drag kind
   (buttons beat modifiers), scroll steps, pinch and twist increments.
+- `test_gtk_opengl.py` (GTK only): the `GDK_DISABLE` value that disables OpenGL ES, the refusal once
+  `Gtk` is imported, and that the entry point sets it first.
 - `test_qt_input.py` and `test_qt_options.py` (Qt only): the Qt frontend's input arithmetic
   (same drag rules as GTK, Shift over Ctrl), the shortcut table (no key declared twice), the
   preference edits, the options adapter, the file filter and command-line path rules (symlinks are not
@@ -292,7 +294,8 @@ not a pass**. The cells for a frontend are registered only when that frontend is
   recreating the view brings the model back, and that closing exits with status 0. The Qt cell also
   checks that `libsolid.so` is loaded once although Python and the plugin both use it, that `hide()`,
   `show()` and `close()` never block, and that settings applied through `SolidView.setOption` reach
-  the pixels.
+  the pixels. The GTK cells, and those of `window.gtk_app.*`, also check that GTK's display context
+  is desktop OpenGL, which NVIDIA needs.
 - `window.gtk_app.*` (Wayland, X11, X11 at scale 2) and `window.gtk_app_close.wayland`: the real GTK
   application, driven through its actions and public methods rather than by clicking: open a model,
   browse past the two unreadable files and expect their toasts, change the view and check the picture
