@@ -9,25 +9,18 @@
 
 #include "internal/gl_context.hpp"
 
+#include "internal/dl_library.hpp"
+
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
 #include <array>
 #include <initializer_list>
-#include <memory>
 
 #include <dlfcn.h>
 
 namespace solid::internal {
 
-// --- dlopen helpers ---
-
-/// Deleter of a library handle returned by dlopen().
-struct DlHandleCloser {
-    void operator()(void* handle) const noexcept {
-        dlclose(handle);
-    }
-};
-using DlHandle = std::unique_ptr<void, DlHandleCloser>;
+// --- Helpers ---
 
 /// Calls the zero-argument function @p symbol of @p libraryName if that library is already
 /// loaded.
@@ -41,18 +34,8 @@ static void* queryCurrentContext(const char* libraryName, const char* symbol) no
         return nullptr;
     }
     using Query = void* (*)();
-    // POSIX makes the dlsym() result convertible to a function pointer.
-    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): see above.
-    const auto query = reinterpret_cast<Query>(dlsym(library.get(), symbol));
+    const auto query = lookupSymbol<Query>(library.get(), symbol);
     return query != nullptr ? query() : nullptr;
-}
-
-/// Resolves @p name in @p library as a function pointer of type @p Function (or null).
-/// @tparam Function Function pointer type of the symbol; it is not checked against the library.
-template <typename Function>
-static Function lookupSymbol(void* library, const char* name) noexcept {
-    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): see queryCurrentContext.
-    return reinterpret_cast<Function>(dlsym(library, name));
 }
 
 /// Whether @p display is, or can be made, an initialized EGL display.

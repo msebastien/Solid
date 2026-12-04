@@ -2,3 +2,7 @@
 # Never add libsolid frames here.
 # oneTBB (VTK's thread pool) is not instrumented: TSan cannot see its synchronization.
 race:libtbb.so
+# The OpenGL drivers of Mesa and NVIDIA run their own threads and are not instrumented either:
+# the gpu.internal tests report accesses made by the driver on both sides.
+race:libgallium
+race:libnvidia-glcore
