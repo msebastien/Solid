@@ -42,6 +42,7 @@ The same as the GTK frontend:
   zooms, double click resets the view. Touch: one finger orbits, pinch zooms, twist turns around
   the vertical axis.
 - View menu: standard views, orthographic projection, reset view, grid, edges, fullscreen (F11).
+- A spinner over the view while a model loads; the previous model stays on screen.
 - Model information dialog.
 - Preferences page (Kirigami Addons FormCard), applied at once to every window and kept in
   `$XDG_CONFIG_HOME/solid/settings.json`; window size, maximized state and last folder in
@@ -84,7 +85,8 @@ The 3D view is the C++ item `SolidView`. Python does not subclass `QQuickFramebu
 PySide6 cannot host it safely (framebuffer ownership and GIL deadlocks at render-thread teardown).
 
 - Call `SolidGraphics.configure()` **before the first window is created**: it selects desktop
-  OpenGL 3.2 core with depth and stencil buffers.
+  OpenGL 3.2 core with depth and stencil buffers. It sets no renderable type yet, see "Known
+  limitations".
 - Drive the view through its properties, signals and invokables. Pass enumerations as `int`.
 - A failure to attach the graphics is reported by `SolidView.graphicsFailed(message)` once per
   view, and the window shows an error page.
@@ -126,3 +128,8 @@ Lifecycle rules (learned the hard way):
 - Kirigami prints "Calling closeDialog is deprecated" when Esc closes a dialog, and the About page
   prints an empty line from `libformcardplugin`; neither can be silenced from here.
 - The desktop file and the metainfo are not translated yet (no language is shipped).
+- Quitting during a load hides the windows, then waits for the load to finish.
+- NVIDIA driver: the first frame of a large new model can stall the interface for about a tenth
+  of a second.
+- NVIDIA on Wayland: Qt creates an OpenGL ES context and the window shows the graphics error
+  page (see TODO.md).

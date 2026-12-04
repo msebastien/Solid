@@ -290,6 +290,9 @@ public:
     /// current, else leaked. The render thread then finishes what it started, saves the scene
     /// (final in sceneModel() once hasGraphics() is false), destroys the engine and the shared
     /// context, and calls the notifier.
+    ///
+    /// @note Do not guard this call with hasGraphics(): after Runtime::joinRenderThreads() it
+    ///       is false while the toolkit side objects still exist, and this call frees them.
     void releaseGraphics();
 
     /// @brief Whether a render thread is attached: from the attach until the release is complete

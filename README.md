@@ -6,7 +6,7 @@ GNOME (GTK4 and libadwaita) and KDE (Qt6 and Kirigami).
 
 Status: the `libsolid` core engine, its Python binding, and both application frontends are
 implemented. There are no install rules yet: the applications run from the build tree. The next
-steps (animations, thumbnailer, asynchronous loading) are in [ROADMAP.md](ROADMAP.md).
+steps (animations, thumbnailer) are in [ROADMAP.md](ROADMAP.md).
 
 ## Features
 
@@ -14,6 +14,8 @@ Both frontends offer the same features:
 
 - Open a model (file dialog, command line, drag and drop) and browse the other models of its
   folder with arrow buttons or the keyboard, like an image viewer.
+- Models load in the background: the window stays usable, the previous model stays on screen
+  under a spinner.
 - Orbit, pan and zoom with the mouse, the wheel or touch; double click resets the view. Standard
   views, orthographic projection, grid, edges and fullscreen.
 - PBR rendering, HDRI environments, scene lighting, anti-aliasing and ambient occlusion, set in

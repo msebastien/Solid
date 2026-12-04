@@ -38,6 +38,7 @@ and the `PYTHONPATH` of the build tree. Do not run `python -m solid_gtk` by hand
   zooms, double click resets the view. Touch: one finger orbits, pinch zooms, twist turns around
   the vertical axis.
 - View menu: standard views, orthographic projection, reset view, grid, edges, fullscreen.
+- A spinner over the view while a model loads; the previous model stays on screen.
 - Model information popover (path, points, cells, objects, files).
 - Preferences, applied at once and kept in `$XDG_CONFIG_HOME/solid/settings.json` as
   `libsolid.ViewerSettings`: background color, HDRI file, HDRI background (hidden, visible,
@@ -50,8 +51,11 @@ and the `PYTHONPATH` of the build tree. Do not run `python -m solid_gtk` by hand
   change.
 - Keyboard shortcuts dialog (Ctrl+?), About dialog with the libsolid, f3d and VTK versions.
 
-A load blocks the interface for one frame (known limitation, see TODO.md): the GL area renders on
-the GUI thread.
+libsolid loads and draws on one thread per view, so a long load freezes no window: the GL area only
+shows the newest finished frame, and a spinner covers the view until the load ends. libsolid
+serializes the f3d calls with a process-wide lock (see
+[libsolid/README.md](../../libsolid/README.md)), so a load in one window delays the new frames of
+the others, which keep showing their last one.
 
 ## Layout of the code
 
@@ -105,3 +109,8 @@ the window test builds every template for real.
 - No install rules: the desktop file points at the launcher of the build tree.
 - The twist direction and the touch gestures are not verified on real touch hardware.
 - The desktop file and the metainfo are not translated yet (no language is shipped).
+- Quitting during a load hides the windows, then waits for the load to finish.
+- NVIDIA driver: the first frame of a large new model can stall the interface for about a tenth
+  of a second.
+- NVIDIA through PRIME offload: the desktop OpenGL area gets no context.
+  `GDK_DISABLE=gles-api` avoids it (see TODO.md).
