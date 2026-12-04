@@ -567,7 +567,8 @@ rendering and release stay off the GUI thread.
 
 - **HiDPI:** only a simulated scale of 2 was tested. Real HiDPI screens and fractional scales are
   not verified.
-- **GTK renderers:** `GSK_RENDERER` variants are not tested.
+- **GTK renderers:** the `GSK_RENDERER` variants only get a short run (open one model, check the
+  picture). The `vulkan` and `cairo` cells are skipped where GTK cannot use their renderer.
 - **TSan on Qt:** the `tsan` preset runs only the `viewer` suite. The Qt plugin is not run under TSan.
 - **Sanitizers and Python:** the Python and window tests are not registered under ASan or TSan.
 - **Plugin install:** `src/qt/plugin` has no install rules. Use the build tree (`SOLID_QML_IMPORT_PATH`).
