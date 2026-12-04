@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cstddef>
 #include <format>
 #include <future>
 #include <mutex>
@@ -24,6 +25,7 @@ namespace {
 using solid::Engine;
 using solid::GraphicsFailed;
 using solid::LoadFailed;
+using solid::LoadStarted;
 using solid::ModelLoaded;
 using solid::NavigatorChanged;
 using solid::OperationFailed;
@@ -34,6 +36,7 @@ using solid::test::eventually;
 using solid::test::NotifierProbe;
 using solid::test::only;
 using solid::test::pumpUntilSettled;
+using solid::test::releaseAndWait;
 using solid::test::RenderThreadsJoined;
 using solid::test::ScopedPermissions;
 using solid::test::settleTimeout;
@@ -105,7 +108,7 @@ TEST_F(ViewerTest, OpenAndNavigationRequestsAreCoalesced) {
     ASSERT_TRUE(pumpUntilSettled(viewer_));
 
     // The render thread is held after the first load: the ten clicks meet a busy thread.
-    probe.close();
+    probe.close(1); // past LoadStarted
     viewer_.requestOpen(model(0));
     ASSERT_TRUE(probe.waitUntilHeld());
     static_cast<void>(viewer_.drainEvents());
@@ -125,7 +128,7 @@ TEST_F(ViewerTest, OpenAndNavigationRequestsAreCoalesced) {
     ASSERT_EQ(loaded.size(), 1U) << "ten clicks must produce one load";
     EXPECT_EQ(loaded.front().info.path, model(10));
 
-    probe.close();
+    probe.close(1); // past LoadStarted
     viewer_.requestOpen(model(5));
     ASSERT_TRUE(probe.waitUntilHeld());
     static_cast<void>(viewer_.drainEvents());
@@ -412,9 +415,10 @@ TEST_F(ViewerTest, NotifierIsCalledWithoutAnyLockHeld) {
     EXPECT_EQ(calls(), 2);
     viewer_.attachEngine(Engine::createHeadless());
     ASSERT_TRUE(pumpUntilSettled(viewer_));
-    EXPECT_EQ(calls(), 3) << "one call from the render thread, for the one load";
+    EXPECT_EQ(calls(), 4) << "the render thread tells the start of the one load, then its outcome";
     {
         const std::scoped_lock lock{seen->mutex};
+        EXPECT_EQ(only<LoadStarted>(seen->events).size(), 1U);
         EXPECT_EQ(only<ModelLoaded>(seen->events).size(), 1U);
     }
 
@@ -424,7 +428,7 @@ TEST_F(ViewerTest, NotifierIsCalledWithoutAnyLockHeld) {
     viewer_.setNotifier({});
     EXPECT_NO_THROW(viewer_.requestOpen(model(1)));
     ASSERT_TRUE(pumpUntilSettled(viewer_));
-    EXPECT_EQ(calls(), 3);
+    EXPECT_EQ(calls(), 4);
 }
 
 TEST_F(ViewerTest, RejectsMisuse) {
@@ -559,7 +563,7 @@ TEST_F(ViewerTest, AReleaseKeepsTheRequestsNotStartedAndSavesTheScene) {
     probe.install(viewer_);
     viewer_.attachEngine(Engine::createHeadless());
     ASSERT_TRUE(pumpUntilSettled(viewer_));
-    probe.close();
+    probe.close(1);
     viewer_.requestOpen(model(0));
     ASSERT_TRUE(probe.waitUntilHeld());
     viewer_.requestOpen(model(1));
@@ -587,7 +591,7 @@ TEST_F(ViewerTest, AReAttachDuringADetachWaitsForTheOldThread) {
     probe.install(viewer_);
     viewer_.attachEngine(Engine::createHeadless());
     ASSERT_TRUE(pumpUntilSettled(viewer_));
-    probe.close();
+    probe.close(1); // past LoadStarted
     viewer_.requestOpen(model(0));
     ASSERT_TRUE(probe.waitUntilHeld()); // the old thread cannot finish
     viewer_.releaseGraphics();
@@ -719,6 +723,7 @@ TEST_F(LoadingViewerTest, JoiningTheRenderThreadsWaitsForTheLoadAndIsFinal) {
     EXPECT_FALSE(viewer_.hasGraphics());
     EXPECT_FALSE(viewer_.releaseRequested());
     EXPECT_FALSE(viewer_.waitUntilIdle(settleTimeout));
+    EXPECT_FALSE(viewer_.isLoading()) << "the queued request will not load";
     EXPECT_EQ(viewer_.sceneModel().modelPath, large_) << "the scene is saved";
     auto snapshot = viewer_.requestSnapshot();
     EXPECT_TRUE(failedAtOnce(snapshot));
@@ -740,6 +745,278 @@ TEST_F(LoadingViewerTest, JoiningTheRenderThreadsWaitsForTheLoadAndIsFinal) {
     EXPECT_EQ(only<GraphicsFailed>(toolkit.drainEvents()).size(), 1U);
     solid::Runtime::joinRenderThreads();
     EXPECT_FALSE(created->load());
+}
+
+// -- the loading state -------------------------------------------------------------------------
+
+/// The index of the first event of type Event, or the number of events.
+template <typename Event> std::ptrdiff_t firstOf(const std::vector<ViewerEvent>& events) {
+    return std::ranges::find_if(
+               events,
+               [](const ViewerEvent& event) { return std::holds_alternative<Event>(event); }) -
+           events.begin();
+}
+
+TEST_F(ViewerTest, LoadStartedIsNotifiedBeforeTheLoadAndAfterTheEarlierEvents) {
+    makeModels(1);
+    NotifierProbe probe;
+    probe.install(viewer_);
+    // One batch: the failing option comes before the load.
+    viewer_.requestSetOption("no.such.option", solid::OptionValue{true});
+    viewer_.requestOpen(model(0));
+    probe.close();
+    viewer_.attachEngine(Engine::createHeadless());
+    ASSERT_TRUE(probe.waitUntilHeld()); // in the notification of LoadStarted
+
+    const auto before = viewer_.drainEvents();
+    ASSERT_EQ(before.size(), 3U);
+    ASSERT_EQ(only<LoadStarted>(before).size(), 1U);
+    EXPECT_LT(firstOf<OperationFailed>(before), firstOf<LoadStarted>(before));
+    EXPECT_EQ(only<LoadStarted>(before).front().path, model(0));
+    EXPECT_TRUE(viewer_.isLoading());
+    EXPECT_FALSE(viewer_.sceneModel().modelPath) << "the load has not started";
+    probe.open();
+    ASSERT_TRUE(pumpUntilSettled(viewer_));
+    EXPECT_FALSE(viewer_.isLoading());
+    const auto after = viewer_.drainEvents();
+    EXPECT_EQ(only<ModelLoaded>(after).size(), 1U);
+    EXPECT_TRUE(only<LoadStarted>(after).empty());
+}
+
+TEST_F(LoadingViewerTest, LoadStartedArrivesWhileTheLoadIsStillRunning) {
+    NotifierProbe probe;
+    probe.install(viewer_);
+    EXPECT_FALSE(viewer_.isLoading());
+    viewer_.requestOpen(large_);
+    EXPECT_TRUE(viewer_.isLoading()) << "already when the request returns";
+    // The first call of the render thread; the next one is for the outcome, a second later.
+    ASSERT_TRUE(probe.waitForForeignCall(0, settleTimeout));
+    const auto events = viewer_.drainEvents();
+    EXPECT_FALSE(viewer_.waitUntilIdle(milliseconds{0})) << "the load goes on";
+    ASSERT_EQ(only<LoadStarted>(events).size(), 1U);
+    EXPECT_EQ(only<LoadStarted>(events).front().path, large_);
+    EXPECT_TRUE(only<ModelLoaded>(events).empty());
+    EXPECT_TRUE(viewer_.isLoading());
+    ASSERT_TRUE(pumpUntilSettled(viewer_));
+    EXPECT_FALSE(viewer_.isLoading());
+    EXPECT_EQ(only<ModelLoaded>(viewer_.drainEvents()).size(), 1U);
+}
+
+TEST_F(ViewerTest, IsLoadingStaysTrueUntilTheOutcomeOfTheLastPendingOpen) {
+    makeModels(2);
+    NotifierProbe probe;
+    probe.install(viewer_);
+    viewer_.attachEngine(Engine::createHeadless());
+    ASSERT_TRUE(pumpUntilSettled(viewer_));
+    probe.close();
+    viewer_.requestOpen(model(0));
+    ASSERT_TRUE(probe.waitUntilHeld()); // LoadStarted of the first
+    EXPECT_TRUE(viewer_.requestNext());
+    probe.open();
+    ASSERT_TRUE(pumpUntilSettled(viewer_));
+    EXPECT_FALSE(viewer_.isLoading());
+    static_cast<void>(viewer_.drainEvents());
+
+    // Held after the first load: its outcome is out, the second still waits.
+    probe.close(1);
+    viewer_.requestOpen(model(0));
+    ASSERT_TRUE(probe.waitUntilHeld());
+    viewer_.requestOpen(model(1));
+    EXPECT_EQ(only<ModelLoaded>(viewer_.drainEvents()).size(), 1U);
+    EXPECT_TRUE(viewer_.isLoading());
+    probe.open();
+    ASSERT_TRUE(pumpUntilSettled(viewer_));
+    EXPECT_FALSE(viewer_.isLoading());
+    const auto events = viewer_.drainEvents();
+    ASSERT_EQ(only<LoadStarted>(events).size(), 1U);
+    EXPECT_EQ(only<LoadStarted>(events).front().path, model(1));
+}
+
+TEST_F(ViewerTest, IsLoadingNeverFlickersWhileTheThreadWorksThroughABatch) {
+    makeModels(2);
+    NotifierProbe probe;
+    probe.install(viewer_);
+    viewer_.attachEngine(Engine::createHeadless());
+    ASSERT_TRUE(pumpUntilSettled(viewer_));
+    probe.close(1);
+    viewer_.requestOpen(model(0));
+    ASSERT_TRUE(probe.waitUntilHeld());
+    static_cast<void>(viewer_.drainEvents());
+    // The open comes last in a long batch: the thread holds it for a while before its turn.
+    for (int count = 0; count < 20000; ++count) {
+        viewer_.requestSetOption("render.grid.enable", solid::OptionValue{count % 2 == 0});
+    }
+    viewer_.requestOpen(model(1));
+    probe.open();
+
+    const auto deadline = std::chrono::steady_clock::now() + settleTimeout;
+    while (true) {
+        const bool loading = viewer_.isLoading(); // read before the events, on purpose
+        if (!only<ModelLoaded>(viewer_.drainEvents()).empty()) {
+            break;
+        }
+        ASSERT_TRUE(loading) << "false before the outcome was published";
+        ASSERT_LT(std::chrono::steady_clock::now(), deadline);
+    }
+    EXPECT_FALSE(viewer_.isLoading()) << "published with the outcome";
+}
+
+TEST_F(ViewerTest, IsLoadingIsFalseAfterAFailedLoad) {
+    makeModels(0);
+    viewer_.attachEngine(Engine::createHeadless());
+    ASSERT_TRUE(pumpUntilSettled(viewer_));
+    for (const auto& file : {model(7), dataFile("truncated.ply")}) {
+        viewer_.requestOpen(file);
+        ASSERT_TRUE(pumpUntilSettled(viewer_));
+        EXPECT_FALSE(viewer_.isLoading());
+        const auto events = viewer_.drainEvents();
+        ASSERT_EQ(only<LoadStarted>(events).size(), 1U);
+        EXPECT_EQ(only<LoadStarted>(events).front().path, file);
+        EXPECT_EQ(only<LoadFailed>(events).size(), 1U);
+        EXPECT_LT(firstOf<LoadStarted>(events), firstOf<LoadFailed>(events));
+    }
+}
+
+TEST_F(ViewerTest, IsLoadingFollowsTheReleaseAndTheRequestsMadeWhileDetached) {
+    makeModels(2);
+    EXPECT_FALSE(viewer_.isLoading());
+    viewer_.requestOpen(model(0));
+    EXPECT_TRUE(viewer_.isLoading()) << "queued before the first attach";
+    EXPECT_TRUE(only<LoadStarted>(viewer_.drainEvents()).empty());
+
+    NotifierProbe probe;
+    probe.install(viewer_);
+    viewer_.attachEngine(Engine::createHeadless());
+    ASSERT_TRUE(pumpUntilSettled(viewer_));
+    EXPECT_FALSE(viewer_.isLoading());
+    static_cast<void>(viewer_.drainEvents());
+
+    // Released with a load running and another one queued.
+    probe.close();
+    viewer_.requestOpen(model(0));
+    ASSERT_TRUE(probe.waitUntilHeld());
+    viewer_.requestOpen(model(1));
+    viewer_.releaseGraphics();
+    EXPECT_FALSE(viewer_.isLoading()) << "while the release goes on";
+    const int held = probe.foreignCalls();
+    probe.open();
+    ASSERT_TRUE(pumpUntilSettled(viewer_));
+    // The outcome, then the release: both made before the probe is closed again.
+    ASSERT_TRUE(probe.waitForForeignCall(held + 1, settleTimeout));
+    ASSERT_FALSE(viewer_.hasGraphics());
+    EXPECT_FALSE(viewer_.isLoading()) << "the queued request is kept, but nothing loads";
+
+    // A request made while detached shows at once.
+    viewer_.requestOpen(model(1));
+    EXPECT_TRUE(viewer_.isLoading());
+    viewer_.releaseGraphics(); // nothing to release: no change
+    EXPECT_TRUE(viewer_.isLoading());
+    static_cast<void>(viewer_.drainEvents());
+
+    // The restore of model 0 comes first, then the queued open.
+    probe.close(1); // held in LoadStarted of the second
+    viewer_.attachEngine(Engine::createHeadless());
+    ASSERT_TRUE(probe.waitUntilHeld());
+    EXPECT_TRUE(viewer_.isLoading());
+    probe.open();
+    ASSERT_TRUE(pumpUntilSettled(viewer_));
+    EXPECT_FALSE(viewer_.isLoading());
+    const auto events = viewer_.drainEvents();
+    const auto started = only<LoadStarted>(events);
+    ASSERT_EQ(started.size(), 2U);
+    EXPECT_EQ(started.front().path, model(0)) << "the restored model";
+    EXPECT_EQ(started.back().path, model(1));
+    EXPECT_EQ(only<ModelLoaded>(events).size(), 2U);
+    EXPECT_LT(firstOf<LoadStarted>(events), firstOf<ModelLoaded>(events));
+}
+
+TEST_F(ViewerTest, ARestoreIsLoadingFromTheAttach) {
+    makeModels(1);
+    NotifierProbe probe;
+    probe.install(viewer_);
+    viewer_.attachEngine(Engine::createHeadless());
+    viewer_.requestOpen(model(0));
+    ASSERT_TRUE(pumpUntilSettled(viewer_));
+    ASSERT_TRUE(releaseAndWait(viewer_, probe));
+    static_cast<void>(viewer_.drainEvents());
+    EXPECT_FALSE(viewer_.isLoading());
+
+    std::promise<void> release;
+    viewer_.attachEngine([released = release.get_future().share()] {
+        released.wait();
+        return Engine::createHeadless();
+    });
+    EXPECT_TRUE(viewer_.isLoading()) << "before the engine exists";
+    probe.close();
+    release.set_value();
+    ASSERT_TRUE(probe.waitUntilHeld());
+    const auto events = viewer_.drainEvents();
+    ASSERT_EQ(only<LoadStarted>(events).size(), 1U);
+    EXPECT_EQ(only<LoadStarted>(events).front().path, model(0));
+    EXPECT_TRUE(only<ModelLoaded>(events).empty());
+    probe.open();
+    ASSERT_TRUE(pumpUntilSettled(viewer_));
+    EXPECT_FALSE(viewer_.isLoading());
+
+    // With nothing to restore, an attach loads nothing.
+    Viewer empty;
+    std::promise<void> never;
+    empty.attachEngine([released = never.get_future().share()] {
+        released.wait();
+        return Engine::createHeadless();
+    });
+    EXPECT_FALSE(empty.isLoading());
+    never.set_value();
+}
+
+TEST_F(ViewerTest, AReAttachDuringALoadStaysLoadingAndTheEndIsNotified) {
+    makeModels(0);
+    NotifierProbe probe;
+    probe.install(viewer_);
+    viewer_.attachEngine(Engine::createHeadless());
+    ASSERT_TRUE(pumpUntilSettled(viewer_));
+    probe.close();
+    viewer_.requestOpen(model(0)); // missing: nothing will be left to restore
+    ASSERT_TRUE(probe.waitUntilHeld());
+    viewer_.releaseGraphics();
+    viewer_.attachEngine(Engine::createHeadless());
+    EXPECT_TRUE(viewer_.isLoading()) << "the old thread still holds the load";
+    const int calls = probe.foreignCalls();
+    probe.open();
+    // The failure, the end of the old thread, and the new thread: no event, yet it must say
+    // that it stopped loading.
+    ASSERT_TRUE(probe.waitForForeignCall(calls + 2, settleTimeout));
+    ASSERT_TRUE(pumpUntilSettled(viewer_));
+    EXPECT_FALSE(viewer_.isLoading());
+    EXPECT_EQ(only<LoadFailed>(viewer_.drainEvents()).size(), 1U);
+}
+
+TEST_F(ViewerTest, IsLoadingIsFalseWhenTheGraphicsCannotLoad) {
+    makeModels(1);
+    viewer_.requestOpen(model(0));
+    ASSERT_TRUE(viewer_.isLoading());
+    EXPECT_THROW(viewer_.attachGraphics(), solid::ContextError);
+    EXPECT_FALSE(viewer_.isLoading()) << "no context";
+
+    viewer_.attachEngine(Engine::createHeadless()); // a later attach works
+    ASSERT_TRUE(pumpUntilSettled(viewer_));
+    EXPECT_EQ(only<ModelLoaded>(viewer_.drainEvents()).size(), 1U);
+    viewer_.releaseGraphics();
+    ASSERT_TRUE(pumpUntilSettled(viewer_));
+    viewer_.requestOpen(model(0));
+    EXPECT_TRUE(viewer_.isLoading());
+
+    std::promise<void> fail;
+    viewer_.attachEngine([failed = fail.get_future().share()]() -> std::unique_ptr<Engine> {
+        failed.wait();
+        throw solid::Error("no graphics today");
+    });
+    EXPECT_TRUE(viewer_.isLoading());
+    fail.set_value();
+    EXPECT_FALSE(viewer_.waitUntilIdle(settleTimeout));
+    EXPECT_FALSE(viewer_.isLoading()) << "GraphicsFailed";
+    viewer_.requestOpen(model(0));
+    EXPECT_FALSE(viewer_.isLoading()) << "latched";
 }
 
 TEST_F(ViewerTest, GuiAndGraphicsThreadsRunConcurrently) {

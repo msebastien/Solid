@@ -221,7 +221,7 @@ TEST_P(ViewerGpuTest, OneFrameAtMostWaitsWhenNothingPresents) {
 
 TEST_P(ViewerGpuTest, AFrameOfAnotherSizeIsScaled) {
     attach();
-    probe_.close();
+    probe_.close(1); // past LoadStarted
     viewer_->requestOpen(dataFile("cube.obj"));
     ASSERT_TRUE(probe_.waitUntilHeld()); // the thread draws nothing from here on
     EXPECT_TRUE(present());
@@ -337,7 +337,7 @@ TEST_P(ViewerGpuTest, AReleaseDuringALoadDoesNotWait) {
 
 TEST_P(ViewerGpuTest, AReAttachDuringADetachRestoresTheScene) {
     attach();
-    probe_.close();
+    probe_.close(1); // past LoadStarted
     viewer_->requestOpen(dataFile("asym.obj"));
     ASSERT_TRUE(probe_.waitUntilHeld()); // the old thread cannot finish
     viewer_->releaseGraphics();
@@ -354,6 +354,29 @@ TEST_P(ViewerGpuTest, AReAttachDuringADetachRestoresTheScene) {
     EXPECT_EQ(unexpectedFailures(events), "");
     EXPECT_TRUE(present());
     EXPECT_TRUE(showsAModel());
+}
+
+TEST_P(ViewerGpuTest, ARestoredModelHasItsFrameBeforeTheNextLoadIsAnnounced) {
+    attach();
+    viewer_->requestOpen(dataFile("asym.obj"));
+    settle();
+    target_->bind();
+    ASSERT_TRUE(solid::test::releaseAndWait(*viewer_, probe_));
+    static_cast<void>(viewer_->drainEvents());
+    viewer_->requestOpen(dataFile("cube.obj"));
+
+    // The restore and the queued open are one batch.
+    probe_.close(1); // held in LoadStarted of the queued open
+    target_->bind();
+    viewer_->attachGraphics(GetParam());
+    ASSERT_TRUE(probe_.waitUntilHeld());
+    EXPECT_EQ(only<ModelLoaded>(viewer_->drainEvents()).size(), 1U) << "the restored model";
+    EXPECT_TRUE(viewer_->needsRedraw());
+    EXPECT_TRUE(present());
+    EXPECT_TRUE(showsAModel());
+    probe_.open();
+    settle();
+    EXPECT_EQ(only<ModelLoaded>(viewer_->drainEvents()).size(), 1U);
 }
 
 TEST_P(ViewerGpuTest, DestroyingTheViewerDuringALoadDoesNotWait) {

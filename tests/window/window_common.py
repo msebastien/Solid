@@ -296,6 +296,37 @@ class Script:
         self._steps.close()
 
 
+SPINNER_COVER = 200
+"""Pixels under the spinner and its backdrop that must differ from the picture without them."""
+SPINNER_MOTION = 15
+"""Pixels that must differ between two captures of a turning spinner."""
+
+
+def changed_in(first: Image, second: Image, rect: Rect) -> int:
+    """How many pixels of ``rect`` differ between two pictures."""
+    left, top, right, bottom = rect
+    a = first[top:bottom, left:right, :3].astype(np.int16)
+    b = second[top:bottom, left:right, :3].astype(np.int16)
+    return int((np.abs(a - b).max(axis=-1) > BACKGROUND_TOLERANCE).sum())
+
+
+def without(image: Image, rect: Rect) -> Image:
+    """A copy of the picture with ``rect`` blanked, to compare two pictures apart from it."""
+    left, top, right, bottom = rect
+    result = image.copy()
+    result[top:bottom, left:right] = 0
+    return result
+
+
+def colors_around(image: Image, view: Rect, box: Rect) -> int:
+    """How many colors the view has outside of ``box``."""
+    outside = np.ones(image.shape[:2], dtype=bool)
+    outside[box[1] : box[3], box[0] : box[2]] = False
+    left, top, right, bottom = view
+    pixels = image[top:bottom, left:right][outside[top:bottom, left:right]]
+    return len(np.unique(pixels, axis=0))
+
+
 def shown(viewer: "libsolid.Viewer", area: Any, count: int = 1) -> Wait:
     """Wait until the requests made so far are applied and on screen, then for ``count`` renders.
 

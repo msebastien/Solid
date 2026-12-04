@@ -148,6 +148,7 @@ def test_events_work_with_isinstance_and_match(tmp_path: Path) -> None:
     viewer.request_set_option("no.such.option", True)
     viewer.attach_engine(libsolid.Engine.create_headless())
     settle(viewer)
+    assert not viewer.is_loading, "a failed load is over"
 
     seen: set[str] = set()
     for event in viewer.drain_events():
@@ -156,6 +157,10 @@ def test_events_work_with_isinstance_and_match(tmp_path: Path) -> None:
             case libsolid.NavigatorChanged(state):
                 assert state.count >= 1
                 seen.add("navigator")
+            case libsolid.LoadStarted(path):
+                assert path == data_file("truncated.ply")
+                assert "failed" not in seen, "published before the outcome"
+                seen.add("started")
             case libsolid.ModelLoaded(info):
                 seen.add("loaded")
                 assert info.path
@@ -169,7 +174,75 @@ def test_events_work_with_isinstance_and_match(tmp_path: Path) -> None:
                 seen.add("operation")
             case _:
                 raise AssertionError(f"unexpected event {event!r}")
-    assert seen == {"navigator", "failed", "operation"}, "only the last open request is loaded"
+    expected = {"navigator", "started", "failed", "operation"}
+    assert seen == expected, "only the last open request is loaded"
+    viewer.close()
+
+
+def test_is_loading_lasts_from_the_request_to_the_outcome(tmp_path: Path) -> None:
+    """Also while detached; a release ends it, an attach with a model to restore begins it."""
+    model = make_models(tmp_path, 1)[0]
+    outcome_types = (libsolid.LoadStarted, libsolid.ModelLoaded)
+    with libsolid.Viewer() as viewer:
+        assert not viewer.is_loading
+        viewer.request_open(model)
+        assert viewer.is_loading, "a request queued before the first attach counts"
+        viewer.attach_engine(libsolid.Engine.create_headless())
+        settle(viewer)
+        assert not viewer.is_loading
+        started, loaded = [e for e in viewer.drain_events() if isinstance(e, outcome_types)]
+        assert isinstance(started, libsolid.LoadStarted) and started.path == model
+        assert isinstance(loaded, libsolid.ModelLoaded) and loaded.info.path == model
+        assert str(model) in repr(started)
+
+        viewer.release_graphics()
+        assert not viewer.is_loading
+        settle(viewer)
+
+        gate = NotifierGate()  # holds the render thread before it restores the model
+        viewer.set_notifier(gate)
+        try:
+            viewer.attach_engine(libsolid.Engine.create_headless())
+            assert viewer.is_loading, "the model is going to be restored"
+        finally:
+            gate.open()
+        settle(viewer)
+        assert not viewer.is_loading
+        restored = [type(e) for e in viewer.drain_events() if isinstance(e, outcome_types)]
+        assert restored == [libsolid.LoadStarted, libsolid.ModelLoaded]
+
+
+def test_is_loading_has_no_gap_between_consecutive_loads(tmp_path: Path) -> None:
+    first, second = make_models(tmp_path, 2)
+    outcomes: list[tuple[Path, bool]] = []
+    viewer = libsolid.Viewer()
+
+    def notifier() -> None:
+        for event in viewer.drain_events():
+            match event:
+                case libsolid.LoadStarted(path) if path == first:
+                    viewer.request_open(second)  # while the first one is being loaded
+                case libsolid.ModelLoaded(info):
+                    outcomes.append((info.path, viewer.is_loading))
+
+    viewer.set_notifier(notifier)
+    viewer.request_open(first)
+    viewer.attach_engine(libsolid.Engine.create_headless())
+    settle(viewer)
+    assert outcomes == [(first, True), (second, False)]
+    viewer.close()
+
+
+def test_is_loading_is_false_once_the_graphics_failed(tmp_path: Path) -> None:
+    model = make_models(tmp_path, 1)[0]
+    viewer = libsolid.Viewer()
+    viewer.request_open(model)
+    assert viewer.is_loading
+    viewer.attach_offscreen(0, 0)  # the engine cannot be created
+    assert viewer.wait_until_idle(30) is False
+    assert viewer.graphics_error is not None and not viewer.is_loading
+    viewer.request_open(model)
+    assert not viewer.is_loading, "nothing is ever going to load it"
     viewer.close()
 
 
@@ -359,10 +432,13 @@ def test_concurrent_requests_and_frames_do_not_deadlock(tmp_path: Path) -> None:
 
 def test_attach_graphics_without_a_context_raises_context_error() -> None:
     viewer = libsolid.Viewer()
+    viewer.request_open(data_file("cube.obj"))
+    assert viewer.is_loading
     with pytest.raises(libsolid.ContextError) as excinfo:
         viewer.attach_graphics()
     assert type(excinfo.value) is libsolid.ContextError
     assert not viewer.has_graphics
+    assert not viewer.is_loading, "without a context nothing is going to be loaded"
     viewer.close()
     with pytest.raises(libsolid.Error, match="closed"):
         viewer.attach_graphics()
@@ -602,10 +678,13 @@ def test_joining_the_render_threads_is_final() -> None:
 
         late = libsolid.Viewer()
         late.attach_engine(libsolid.Engine.create_headless())
+        assert not late.is_loading
         [event] = late.drain_events()
         assert isinstance(event, libsolid.GraphicsFailed), event
         assert "shutting down" in event.message == late.graphics_error, event
         assert not late.has_graphics
+        late.request_open("model.obj")
+        assert not late.is_loading
         try:
             late.attach_engine(libsolid.Engine.create_headless())
         except libsolid.Error:

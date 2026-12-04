@@ -330,6 +330,29 @@
                             <property name="allowed-apis">gl</property>
                           </object>
                         </property>
+                        <!-- Shown while a model loads, over the previous one or over an empty view.
+                             The "osd" box keeps the spinner readable on any background. -->
+                        <child type="overlay">
+                          <object class="GtkBox" id="loading_box">
+                            <property name="visible">False</property>
+                            <property name="halign">center</property>
+                            <property name="valign">center</property>
+                            <property name="can-target">False</property>
+                            <style>
+                              <class name="osd"/>
+                              <class name="toolbar"/>
+                            </style>
+                            <child>
+                              <object class="AdwSpinner" id="loading_spinner">
+                                <property name="width-request">32</property>
+                                <property name="height-request">32</property>
+                                <accessibility>
+                                  <property name="label" translatable="yes">Loading…</property>
+                                </accessibility>
+                              </object>
+                            </child>
+                          </object>
+                        </child>
                         <child type="overlay">
                           <object class="GtkRevealer" id="previous_revealer">
                             <property name="halign">start</property>

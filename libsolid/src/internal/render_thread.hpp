@@ -80,6 +80,7 @@ struct ViewerCommand final {
     ViewerCommandKind kind;
     /// Runs on the render thread, with no lock held. Must not own the ViewerState.
     std::function<void(const ViewerCommandTarget&)> apply;
+    std::filesystem::path file{}; ///< Open only: the file to load, announced beforehand.
 };
 
 /// @brief A Viewer::requestSnapshot() that is not answered yet.
@@ -109,6 +110,9 @@ struct RenderSession final {
     bool stopRequested = false;
     bool idle = false;      ///< The thread found nothing to do and waits.
     bool frameOwed = false; ///< A frame waits for the toolkit to take the published one.
+    /// The thread holds a load it has not published the outcome of, or has one to restore.
+    /// Cleared with the events of the batch, under the same lock.
+    bool loading = false;
     std::optional<std::pair<int, int>> appliedSize; ///< The size the thread has seen.
 
     /// Set (under ViewerState::mutex) once the engine and the GL objects are destroyed.
@@ -146,11 +150,20 @@ struct ViewerState final {
     std::optional<std::string> graphicsError; ///< Latched: no attach is accepted any more.
     std::shared_ptr<RenderSession> session;   ///< The latest attach, if any.
     bool abandoned = false;                   ///< The Viewer was destroyed.
+    bool attachRefused = false;               ///< attachGraphics() threw: nothing will load.
+    /// releaseGraphics() was called and no open requested since: the queued ones are kept, but
+    /// do not count as loading until the next attach.
+    bool releasedSinceOpen = false;
 
     /// @brief Calls the notifier, if any. The caller holds no lock. Whatever it throws is
     ///        logged and dropped.
     void notify() noexcept;
 };
+
+/// @brief Whether a load is running or waits for a thread that will run it. Requires
+///        ViewerState::mutex.
+/// @see Viewer::isLoading()
+[[nodiscard]] bool viewerLoading(const ViewerState& state) noexcept;
 
 /// @brief Installs @p session as the one of @p state and starts its thread.
 ///

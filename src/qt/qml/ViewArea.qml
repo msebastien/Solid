@@ -1,5 +1,6 @@
-// The 3D view, the pointer input that moves its camera, and the previous/next buttons that float
-// over it. SolidWindow decides when the view is shown and what the buttons do.
+// The 3D view, the spinner of a load, the pointer input that moves the camera, and the
+// previous/next buttons that float over it. SolidWindow decides when the view is shown and what
+// the buttons do.
 import QtQuick
 import QtQuick.Controls as Controls
 import org.kde.kirigami as Kirigami
@@ -49,6 +50,30 @@ Item {
         id: solidView
         anchors.fill: parent
         visible: root.showView && !root.failed
+    }
+
+    // Shown while a model loads, over the previous one or over an empty view. The backdrop keeps
+    // the spinner readable on any background. It comes before the input item, which stays above:
+    // the spinner never takes the pointer.
+    Rectangle {
+        id: loadingBox
+        objectName: "loadingBox"
+        anchors.centerIn: parent
+        visible: solidView.visible && solidView.loading
+        Kirigami.Theme.inherit: false
+        Kirigami.Theme.colorSet: Kirigami.Theme.Complementary
+        width: busyIndicator.width + Kirigami.Units.largeSpacing * 2
+        height: busyIndicator.height + Kirigami.Units.largeSpacing * 2
+        radius: Kirigami.Units.largeSpacing
+        color: Qt.alpha(Kirigami.Theme.backgroundColor, 0.8)
+
+        Controls.BusyIndicator {
+            id: busyIndicator
+            objectName: "busyIndicator"
+            anchors.centerIn: parent
+            running: loadingBox.visible
+            Accessible.name: Tr.i18n("Loading…")
+        }
     }
 
     // The pointer handlers are on their own item, below the buttons: a handler on the parent

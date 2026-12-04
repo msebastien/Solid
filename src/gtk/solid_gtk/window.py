@@ -8,6 +8,10 @@ only schedules ``_drain`` on the GUI thread with ``GLib.idle_add``. It is called
 each new frame and when a release of the graphics completes; ``_drain`` queues a render when a frame
 is waiting. Requests are applied by libsolid as they are made, so nothing here waits for them, and
 closing a window does not wait for a load in progress.
+
+Loading: the spinner and "Loading…" follow ``Viewer.is_loading``, never a flag of their own. It is
+read after the events are drained (and before they are handled), and after every request, attach
+and release made from here or from the GL area, as not all of those call the notifier.
 """
 
 from __future__ import annotations
@@ -91,6 +95,8 @@ class SolidWindow(Adw.ApplicationWindow):  # type: ignore[misc]
     stack = Gtk.Template.Child()
     gl_area = Gtk.Template.Child()
     view_overlay = Gtk.Template.Child()
+    loading_box = Gtk.Template.Child()
+    loading_spinner = Gtk.Template.Child()
     previous_revealer = Gtk.Template.Child()
     next_revealer = Gtk.Template.Child()
     error_page = Gtk.Template.Child()
@@ -122,6 +128,9 @@ class SolidWindow(Adw.ApplicationWindow):  # type: ignore[misc]
 
         self.gl_area.viewer = self._viewer
         self.gl_area.connect("graphics-failed", self._on_graphics_failed)
+        # The area attaches in "realize" and releases in "unrealize": read the state after it.
+        for signal in ("realize", "unrealize"):
+            self.gl_area.connect_after(signal, lambda *_args: self._refresh_loading())
         self._viewer.set_notifier(self._notify)
         self.apply_settings(host.settings, None)
 
@@ -202,7 +211,7 @@ class SolidWindow(Adw.ApplicationWindow):  # type: ignore[misc]
         except libsolid.Error as error:
             self.show_toast(str(error))
             return
-        self._set_loading()
+        self._refresh_loading()
         self._host.remember_open(path)
         self.gl_area.queue_render()
 
@@ -270,20 +279,25 @@ class SolidWindow(Adw.ApplicationWindow):  # type: ignore[misc]
             return
         self.stack.set_visible_child_name("view")  # a hidden GL area never renders
         try:
-            requested = (
-                self._viewer.request_next() if next_model else self._viewer.request_previous()
-            )
+            if next_model:
+                self._viewer.request_next()
+            else:
+                self._viewer.request_previous()
         except libsolid.Error as error:
             self.show_toast(str(error))
             return
-        if requested:
-            self._set_loading()
+        self._refresh_loading()
         self.gl_area.queue_render()
 
-    def _set_loading(self) -> None:
-        """Show "Loading…" until the model arrives."""
-        self._loading = True
-        self.window_title.set_subtitle(_("Loading…"))
+    def _refresh_loading(self) -> None:
+        """Show the spinner and "Loading…" for as long as libsolid is loading."""
+        if self._closing:
+            return
+        # After a failure nothing is shown any more, whatever the viewer still has queued (the
+        # GL area can fail before it ever asks the viewer to attach).
+        self._loading = not self._graphics_failed and self._viewer.is_loading
+        self.loading_box.set_visible(self._loading)
+        self._show_subtitle(self._viewer.navigator_state)
 
     def _dialog_open(self) -> bool:
         """Whether a dialog is showing: the single-key shortcuts must not steal its typing."""
@@ -359,7 +373,11 @@ class SolidWindow(Adw.ApplicationWindow):  # type: ignore[misc]
     def _drain(self) -> bool:
         if self._closing:
             return GLib.SOURCE_REMOVE
-        for event in self._viewer.drain_events():
+        # Drained BEFORE the state is read: the outcome of a load that ends in between waits for
+        # the next call, so no handler of an outcome still shows that load as running.
+        events = self._viewer.drain_events()
+        self._refresh_loading()
+        for event in events:
             self._handle_event(event)
         if self._viewer.needs_redraw:
             self.gl_area.queue_render()
@@ -379,8 +397,12 @@ class SolidWindow(Adw.ApplicationWindow):  # type: ignore[misc]
                 self._on_graphics_failed(self.gl_area, event.message)
 
     def _on_model_loaded(self, info: libsolid.ModelInfo) -> None:
+        # Also after a new attach, which loads the model again: nothing here may be done twice
+        # (the folder is remembered, and toasts are shown, elsewhere).
         self._has_model = True
-        self._loading = False
+        if not self._graphics_failed:
+            # An earlier failure of this drain may have left the empty page up.
+            self.stack.set_visible_child_name("view")
         self._set_model_actions(True)
         name = info.path.name
         self.window_title.set_title(name)
@@ -394,12 +416,12 @@ class SolidWindow(Adw.ApplicationWindow):  # type: ignore[misc]
         self._show_navigation(self._viewer.navigator_state)
 
     def _on_load_failed(self, path: Path, error: libsolid.LoadError) -> None:
-        self._loading = False
         self.show_toast(describe_load_failure(path, error, _))
         if error.kind == libsolid.LoadErrorKind.MODEL_CLEARED:
             self._has_model = False
         if not self._has_model:
-            self.stack.set_visible_child_name("empty")
+            if not self._loading:  # else the view stays, with its spinner, for the next model
+                self.stack.set_visible_child_name("empty")
             self.window_title.set_title("Solid")
             self.set_title("Solid")
             self._set_model_actions(False)
@@ -410,20 +432,25 @@ class SolidWindow(Adw.ApplicationWindow):  # type: ignore[misc]
         several = state.count > 1
         for name in ("next", "previous"):
             self._actions[name].set_enabled(several)
-        if self._loading:
-            self.window_title.set_subtitle(_("Loading…"))
-        elif several and self._has_model:
-            self.window_title.set_subtitle(f"{state.index + 1} / {state.count}")
-        else:
-            self.window_title.set_subtitle("")
+        self._show_subtitle(state)
         if several:
             self._show_controls()
         else:
             self.previous_revealer.set_reveal_child(False)
             self.next_revealer.set_reveal_child(False)
 
+    def _show_subtitle(self, state: libsolid.NavigatorState) -> None:
+        """Show "Loading…", else the position of the model in its folder."""
+        if self._loading:
+            self.window_title.set_subtitle(_("Loading…"))
+        elif state.count > 1 and self._has_model:
+            self.window_title.set_subtitle(f"{state.index + 1} / {state.count}")
+        else:
+            self.window_title.set_subtitle("")
+
     def _on_graphics_failed(self, area: SolidGLArea, message: str) -> None:
         self._graphics_failed = True
+        self._refresh_loading()
         self.error_page.set_description(message)
         self.stack.set_visible_child_name("error")
         self._set_model_actions(False)
