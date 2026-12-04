@@ -398,7 +398,7 @@ dev = [
     { name = "black" },
     { name = "flake8" },
     { name = "mypy" },
-    { name = "nanobind", specifier = ">=2.9" },
+    { name = "nanobind", specifier = ">=3.1" },
     { name = "pydantic", specifier = ">=2" },
     { name = "pytest" },
     { name = "pytest-cov" },
