@@ -78,6 +78,9 @@ thread to finish the load in progress. `Runtime::joinRenderThreads()` stops and 
 thread and refuses new ones. Call it before the toolkit application or its display is destroyed,
 and before the process exits (the Python package also registers it with `atexit`). The `Viewer`
 destructor must not run concurrently with other calls. `Engine` itself is not thread-safe.
+After a join, `hasGraphics` is false although no release was asked for, and the toolkit side
+objects still exist: call `releaseGraphics` with the context current without testing
+`hasGraphics` first.
 
 **Several viewers.** f3d shares state between all the engines of a process: the current Dear ImGui
 context is a plain global of libf3d, which the creation and the destruction of an engine and its
