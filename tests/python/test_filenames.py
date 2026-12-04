@@ -16,7 +16,7 @@ from pathlib import Path
 import pytest
 
 import libsolid
-from conftest import data_file
+from conftest import data_file, settle
 
 BAD_NAME = b"\xff.obj"
 BAD_TEXT = os.fsdecode(BAD_NAME)
@@ -64,9 +64,9 @@ def test_viewer_events_and_reprs_with_a_non_utf8_name(tmp_path: Path, bad_model:
     with libsolid.Viewer() as viewer:
         viewer.attach_engine(libsolid.Engine.create_headless())
         viewer.request_open(bad_model)
-        viewer.render_frame()
+        settle(viewer)
         viewer.request_open(missing)
-        viewer.render_frame()
+        settle(viewer)
         events = viewer.drain_events()
 
         loaded = [event for event in events if isinstance(event, libsolid.ModelLoaded)]
@@ -129,7 +129,7 @@ def test_an_unlistable_directory_is_reported_and_the_file_still_loads(unlistable
     with libsolid.Viewer() as viewer:
         viewer.attach_engine(libsolid.Engine.create_headless())
         viewer.request_open(model)
-        viewer.render_frame()
+        settle(viewer)
         events = viewer.drain_events()
         loaded = [event for event in events if isinstance(event, libsolid.ModelLoaded)]
         assert [event.info.path for event in loaded] == [model]

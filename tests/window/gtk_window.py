@@ -5,12 +5,14 @@ Steps (see spikes/PLAN.md, "Window tests"):
 
 1. create the GL context (desktop GL 3.2+, depth buffer) and attach graphics in ``realize``;
 2. wire the notifier to ``GLib.idle_add`` and ask for the asymmetric model;
-3. receive ``ModelLoaded`` on the GUI thread without any user input;
+3. receive ``ModelLoaded`` on the GUI thread without any user input, and see a frame presented
+   after it;
 4. capture the composited window with a native overlay widget over the 3D view;
 5. check the background, the overlay and the model orientation in the pixels;
 6. resize the window and check the new frame;
 7. release the graphics, recreate the view and check that the model comes back;
-8. close with the context current in ``release_graphics``; exit status 0.
+8. close with the context current in ``release_graphics``; the release completes, the render
+   threads are joined while the display exists; exit status 0.
 
 Extra step: ``ViewerSettings.to_options()`` applied with ``Viewer.request_set_option``, the same
 settings as the Qt app applies with ``SolidView.setOption``.
@@ -48,6 +50,7 @@ from window_common import (  # noqa: E402
     corner_color,
     current_gl_backend,
     plain_settings,
+    shown,
 )
 
 HERE = Path(__file__).resolve().parent
@@ -66,6 +69,7 @@ class SolidGLArea(Gtk.GLArea):  # type: ignore[misc]
         self.set_required_version(3, 2)
         self.viewer: libsolid.Viewer | None = None
         self.frames = 0
+        self.presented = 0  # renders that showed a frame of the viewer
         self.pixel_size = (0, 0)
         self.attach_error: str | None = None
         self.release_context_current: bool | None = None
@@ -85,9 +89,15 @@ class SolidGLArea(Gtk.GLArea):  # type: ignore[misc]
         context = area.get_context()
         self.gl_version = tuple(context.get_version())  # type: ignore[assignment]
         self.backend = current_gl_backend()
-        assert self.viewer is not None
+        viewer = self.viewer
+        assert viewer is not None
+        if viewer.graphics_error is not None:
+            self.attach_error = f"graphics failed: {viewer.graphics_error}"
+            return
+        if viewer.has_graphics and not viewer.release_requested:
+            return
         try:
-            self.viewer.attach_graphics(libsolid.GlBackend.AUTO)
+            viewer.attach_graphics(libsolid.GlBackend.AUTO)
         except libsolid.Error as error:
             self.attach_error = f"attach_graphics: {error}"
 
@@ -99,7 +109,8 @@ class SolidGLArea(Gtk.GLArea):  # type: ignore[misc]
 
     def _on_render(self, area: Gtk.GLArea, context: Gdk.GLContext) -> bool:
         assert self.viewer is not None
-        self.viewer.render_frame()
+        if self.viewer.present_frame():
+            self.presented += 1
         self.frames += 1
         if self.viewer.needs_redraw:
             area.queue_render()
@@ -109,8 +120,8 @@ class SolidGLArea(Gtk.GLArea):  # type: ignore[misc]
         # The class handler destroys the context after this one: make it current first.
         area.make_current()
         self.release_context_current = Gdk.GLContext.get_current() is not None
-        if self.viewer is not None and self.viewer.has_graphics:
-            self.viewer.release_graphics()
+        if self.viewer is not None:
+            self.viewer.release_graphics()  # does nothing without graphics
 
 
 class App:
@@ -125,7 +136,7 @@ class App:
         self.events: list[libsolid.ViewerEvent] = []
         self.loaded: list[libsolid.ModelLoaded] = []
         self.loaded_threads: list[tuple[bool, bool]] = []
-        self.frames_at_load = 0
+        self.presented_at_load = 0
         self.closing_area: SolidGLArea | None = None
         self._destroyed = False
         self._sources: list[int] = []
@@ -173,7 +184,7 @@ class App:
                 self.loaded.append(event)
                 self.loaded_threads.append((on_gui, True))
                 if self.area is not None:
-                    self.frames_at_load = self.area.frames
+                    self.presented_at_load = self.area.presented
                     self.area.queue_render()
         if self.viewer.needs_redraw and self.area is not None:
             self.area.queue_render()
@@ -265,7 +276,9 @@ class App:
             return
 
         # 3. ModelLoaded reaches the GUI thread with no input of any kind.
-        yield Wait(lambda: bool(self.loaded) and area.frames > self.frames_at_load, "ModelLoaded")
+        yield Wait(
+            lambda: bool(self.loaded) and area.presented > self.presented_at_load, "ModelLoaded"
+        )
         loaded = self.loaded[0]
         report.step(
             "3.model_loaded_on_gui_thread",
@@ -283,12 +296,14 @@ class App:
         before = area.frames
         self.window.set_default_size(*RESIZED)
         yield Wait(lambda: area.get_width() == RESIZED[0] and area.frames > before, "resize")
+        yield self.frames_later(2)  # a frame drawn at the new size, not the old one scaled
         self.check_frame("6.resized")
 
         # 7. Release the graphics (the area is destroyed) and recreate the view.
         loads = len(self.loaded)
         old = area
         self.overlay.set_child(None)
+        yield Wait(lambda: not viewer.has_graphics, "release")
         report.step(
             "7.released",
             not viewer.has_graphics and old.release_context_current is True,
@@ -301,7 +316,9 @@ class App:
         new.viewer = viewer
         self.area = new
         self.overlay.set_child(new)
-        yield Wait(lambda: len(self.loaded) > loads and new.frames > self.frames_at_load, "reload")
+        yield Wait(
+            lambda: len(self.loaded) > loads and new.presented > self.presented_at_load, "reload"
+        )
         report.step("7.attached_again", new.attach_error is None and viewer.has_graphics)
         self.check_frame("7.recreated")
 
@@ -313,18 +330,9 @@ class App:
         self.window.close()
 
     def frames_later(self, count: int) -> Wait:
-        """Ask for a few more frames and wait for them: the last request reached the screen."""
-        area = self.area
-        assert area is not None
-        target = area.frames + count
-
-        def drawn() -> bool:
-            if area.frames >= target:
-                return True
-            area.queue_render()  # one frame per request
-            return False
-
-        return Wait(drawn, "frames")
+        """Wait until the last requests are on screen, then for a few more frames."""
+        assert self.area is not None
+        return shown(self.viewer, self.area, count)
 
     def settings_step(self) -> Generator[Wait, None, None]:
         """Apply ViewerSettings.to_options() option by option, and check that it is rendered."""
@@ -378,6 +386,8 @@ class App:
         self._sources.append(GLib.timeout_add(20, self._tick))
         self._sources.append(GLib.timeout_add_seconds(int(self.timeout), self._on_timeout))
         self.loop.run()
+        # The release asked by the closing completes on the render thread.
+        self.viewer.wait_until_idle(10)
         last = self.closing_area
         self.report.step(
             "8.clean_close",
@@ -391,6 +401,11 @@ class App:
         )
         self.viewer.close()
         self.report.step("8.viewer_closed", self.viewer.closed)
+        # While the display exists, as the application does.
+        display = Gdk.Display.get_default()
+        if display is not None:
+            display.flush()
+        libsolid.Runtime.join_render_threads()
         return self.report.emit()
 
     def _on_timeout(self) -> bool:

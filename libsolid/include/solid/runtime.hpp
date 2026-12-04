@@ -84,6 +84,15 @@ public:
     /// @return Plugin names, in the order the loads failed.
     /// @throws Error if the runtime cannot be initialized.
     [[nodiscard]] static std::vector<std::string> failedPlugins();
+
+    /// @brief Stops and joins the render thread of every Viewer, attached or not.
+    ///
+    /// Call it before the toolkit application or its display is destroyed, and before the
+    /// process exits. Blocks until the loads in progress end; the requests not started yet are
+    /// dropped by the threads that had taken them. Idempotent. It is final: any later attach of
+    /// graphics reports GraphicsFailed and starts no thread. Must not be called from a Viewer
+    /// notifier, where it only requests the stop. Does not initialize the runtime.
+    static void joinRenderThreads() noexcept;
 };
 
 } // namespace solid

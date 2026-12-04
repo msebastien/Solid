@@ -12,6 +12,9 @@ import libsolid
 
 DATA_DIR = Path(__file__).resolve().parents[1] / "data"
 
+SETTLE_TIMEOUT_S = 60.0
+"""Longest wait for the render thread: generous, a slow machine must not fail the tests."""
+
 
 def data_file(name: str) -> Path:
     """Return the path of a model of tests/data."""
@@ -31,6 +34,51 @@ def make_offscreen(width: int = 160, height: int = 160) -> libsolid.Engine:
         return libsolid.Engine.create_offscreen(width, height)
     except libsolid.ContextError as error:
         pytest.skip(f"offscreen EGL rendering is unavailable: {error}")
+
+
+def settle(viewer: libsolid.Viewer, timeout_s: float = SETTLE_TIMEOUT_S) -> None:
+    """Wait until the requests are applied and their events published, or a release is done."""
+    assert viewer.wait_until_idle(
+        timeout_s
+    ), f"the viewer did not settle (graphics_error={viewer.graphics_error!r})"
+
+
+def attach_offscreen(viewer: libsolid.Viewer, width: int = 32, height: int = 32) -> None:
+    """Attach an offscreen engine and wait for it.
+
+    The engine is made on the render thread, so its failure arrives as ``GraphicsFailed``: the
+    test is then skipped, with the reason (EGL is unavailable).
+    """
+    viewer.attach_offscreen(width, height)
+    if not viewer.wait_until_idle(SETTLE_TIMEOUT_S):
+        if viewer.graphics_error is not None:
+            pytest.skip(f"offscreen EGL rendering is unavailable: {viewer.graphics_error}")
+        raise AssertionError("the offscreen viewer did not settle")
+
+
+def write_large_model(path: Path, repeats: int = 20) -> Path:
+    """Write an OBJ file that takes seconds to load, and return its path.
+
+    A wavy grid of vertices whose faces are listed ``repeats`` times: about 80,000 triangles and
+    0.1 s of loading per repeat, for a file that is quick to write.
+    """
+    side = 200
+    vertices = "".join(
+        f"v {x / side - 0.5:.4f} {y / side - 0.5:.4f} {((x * x + y * y) % 37) / 400:.4f}\n"
+        for y in range(side)
+        for x in range(side)
+    )
+    faces = []
+    for y in range(side - 1):
+        for x in range(side - 1):
+            a = y * side + x + 1
+            faces.append(f"f {a} {a + 1} {a + side + 1}\nf {a} {a + side + 1} {a + side}\n")
+    block = "".join(faces)
+    with path.open("w", encoding="ascii") as stream:
+        stream.write(vertices)
+        for _ in range(repeats):
+            stream.write(block)
+    return path
 
 
 @pytest.fixture

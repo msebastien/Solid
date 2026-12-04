@@ -15,7 +15,7 @@ from pathlib import Path
 import pytest
 
 import libsolid
-from conftest import data_file, make_offscreen
+from conftest import attach_offscreen, data_file, make_offscreen, settle
 
 
 def test_engine_context_manager_closes() -> None:
@@ -121,9 +121,9 @@ def test_viewer_with_a_self_referencing_notifier_is_collected() -> None:
 
 def test_collected_viewer_with_an_attached_engine_does_not_crash(tmp_path: Path) -> None:
     viewer = libsolid.Viewer()
-    viewer.attach_engine(make_offscreen(32, 32))
+    attach_offscreen(viewer)
     viewer.request_open(data_file("asym.obj"))
-    viewer.render_frame()
+    settle(viewer)
     reference = weakref.ref(viewer)
     del viewer
     gc.collect()
@@ -161,7 +161,7 @@ def test_interpreter_shutdown_with_a_live_viewer_is_clean() -> None:
         viewer.set_notifier(lambda: viewer.drain_events())  # global, cyclic, never closed
         viewer.attach_engine(libsolid.Engine.create_headless())
         viewer.request_open({data!r})
-        viewer.render_frame()
+        assert viewer.wait_until_idle(60)
         engine = libsolid.Engine.create_headless()
         settings = engine.settings
         """)
@@ -225,6 +225,8 @@ def test_close_racing_with_attach_never_leaves_an_engine_in_a_closed_viewer() ->
             thread.join(30)
         assert not any(thread.is_alive() for thread in threads), "deadlock"
         assert viewer.closed
+        # An attach that won is being released: that completes on its own.
+        viewer.wait_until_idle(30)
         if viewer.has_graphics:
             leaked.append(round_number)
         for error in refused:

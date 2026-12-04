@@ -24,6 +24,7 @@
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
+#include <future>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -51,6 +52,11 @@ using solid::qt::SolidViewTestAccess;
 
 std::filesystem::path model() {
     return std::filesystem::path{SOLID_TEST_DATA_DIR} / "asym.obj";
+}
+
+/// Waits until the thread of @p viewer applied every request.
+bool settle(const solid::Viewer& viewer) {
+    return viewer.waitUntilIdle(std::chrono::seconds{30});
 }
 
 /// Runs the event loop until @p done is true or two seconds passed.
@@ -97,7 +103,7 @@ protected:
         ASSERT_NE(view_, nullptr);
     }
 
-    /// A headless engine plays the render thread (renderFrame applies the requests).
+    /// A headless engine: the thread of libsolid applies the requests, and draws nothing.
     void attachHeadless() {
         view_->viewer()->attachEngine(solid::Engine::createHeadless());
     }
@@ -137,7 +143,7 @@ TEST_F(QmlFixture, TheModuleExposesTheTypeItsEnumsAndItsInvokables) {
     }
     for (const char* property :
          {"navigatorIndex", "navigatorCount", "currentPath", "hasModel", "hasGraphics",
-          "graphicsError", "renderOnGuiThread", "mirrorVertically"}) {
+          "releaseRequested", "graphicsError", "renderOnGuiThread", "mirrorVertically"}) {
         EXPECT_GE(meta->indexOfProperty(property), 0) << property;
     }
     EXPECT_GE(meta->indexOfSignal("graphicsFailed(QString)"), 0);
@@ -151,6 +157,7 @@ TEST_F(QmlFixture, InitialState) {
     EXPECT_TRUE(view_->currentPath().isEmpty());
     EXPECT_FALSE(view_->hasModel());
     EXPECT_FALSE(view_->hasGraphics());
+    EXPECT_FALSE(view_->releaseRequested());
     EXPECT_TRUE(view_->graphicsError().isEmpty());
     EXPECT_FALSE(SolidViewTestAccess::link(*view_).graphicsFailed());
     EXPECT_FALSE(view_->renderOnGuiThread());
@@ -176,11 +183,7 @@ TEST_F(QmlFixture, ModelLoadedReachesTheGuiThreadAsSignalsAndProperties) {
 
     ASSERT_TRUE(QMetaObject::invokeMethod(
         view_, "open", Q_ARG(QString, QString::fromStdString(model().string()))));
-    EXPECT_TRUE(view_->viewer()->needsRedraw());
-    // The render thread: applies the request and notifies from its own thread.
-    std::thread renderThread{[viewer = view_->viewer()] { (void)viewer->renderFrame(); }};
-    renderThread.join();
-
+    // The thread of libsolid applies the request and notifies from there.
     ASSERT_TRUE(waitFor([&] { return !loaded.empty() && navigatorSignals > 0; }));
     EXPECT_EQ(loaded.size(), 1U);
     EXPECT_TRUE(onGuiThread.front());
@@ -197,9 +200,9 @@ TEST_F(QmlFixture, OpenReturnsWhetherTheRequestWasQueued) {
     std::vector<QString> failures;
     QObject::connect(view_, &SolidView::operationFailed, view_,
                      [&](const QString& message) { failures.push_back(message); });
-    EXPECT_FALSE(view_->viewer()->needsRedraw());
+    EXPECT_FALSE(view_->viewer()->navigatorState().current);
     EXPECT_TRUE(view_->open(QString::fromStdString(model().string())));
-    EXPECT_TRUE(view_->viewer()->needsRedraw());
+    EXPECT_EQ(view_->viewer()->navigatorState().current, model());
     EXPECT_TRUE(failures.empty());
 
     // Through the meta-object system, as QML and PySide6 call it.
@@ -280,7 +283,6 @@ TEST_F(QmlFixture, LoadFailuresAreSignalsWithTheKind) {
                          failures.emplace_back(path, kind);
                      });
     view_->open(QStringLiteral("/nonexistent/model.obj"));
-    (void)view_->viewer()->renderFrame();
     ASSERT_TRUE(waitFor([&] { return !failures.empty(); }));
     EXPECT_EQ(failures.front().second, static_cast<int>(SolidView::LoadErrorKind::NotFound));
     EXPECT_FALSE(view_->hasModel());
@@ -304,7 +306,6 @@ TEST_F(QmlFixture, EngineSideErrorsComeBackAsOperationFailed) {
                      [&](const QString& message) { failures.push_back(message); });
     EXPECT_TRUE(view_->setOption(QStringLiteral("no.such.option"), true));
     view_->removeLight(12345);
-    (void)view_->viewer()->renderFrame();
     ASSERT_TRUE(waitFor([&] { return failures.size() >= 2; }));
 }
 
@@ -321,8 +322,61 @@ TEST_F(QmlFixture, OptionsAndLightsAreQueuedInTheViewer) {
     EXPECT_NE(second, first);
     EXPECT_TRUE(view_->updateLight(first, {{QStringLiteral("intensity"), 0.5}}));
     view_->removeLight(second);
+    // Kept until there are graphics, then applied in order.
+    attachHeadless();
+    ASSERT_TRUE(settle(*view_->viewer()));
+    const solid::SceneModel scene = view_->viewer()->sceneModel();
+    EXPECT_EQ(scene.options.count("render.effect.tone_mapping"), 1U);
+    EXPECT_EQ(scene.options.count("render.background.color"), 1U);
+    ASSERT_EQ(scene.lights.size(), 1U);
     view_->removeAllLights();
-    EXPECT_TRUE(view_->viewer()->needsRedraw());
+    ASSERT_TRUE(settle(*view_->viewer()));
+    EXPECT_TRUE(view_->viewer()->sceneModel().lights.empty());
+}
+
+TEST_F(QmlFixture, AFailureOfTheEngineIsAGraphicsFailureNotAnOperationFailure) {
+    std::vector<QString> graphicsFailures;
+    std::vector<QString> operationFailures;
+    std::vector<bool> onGuiThread;
+    QObject::connect(view_, &SolidView::graphicsFailed, view_, [&](const QString& message) {
+        graphicsFailures.push_back(message);
+        onGuiThread.push_back(QThread::isMainThread());
+    });
+    QObject::connect(view_, &SolidView::operationFailed, view_,
+                     [&](const QString& message) { operationFailures.push_back(message); });
+    view_->viewer()->attachEngine(
+        []() -> std::unique_ptr<solid::Engine> { throw std::runtime_error("no graphics today"); });
+    ASSERT_TRUE(waitFor([&] { return !graphicsFailures.empty(); }));
+    EXPECT_EQ(graphicsFailures, std::vector<QString>{QStringLiteral(
+                                    "cannot attach the graphics: no graphics today")});
+    EXPECT_EQ(onGuiThread, std::vector<bool>{true});
+    EXPECT_EQ(view_->graphicsError(), graphicsFailures.front());
+    EXPECT_TRUE(SolidViewTestAccess::link(*view_).graphicsFailed());
+    EXPECT_TRUE(waitFor([&] { return !view_->hasGraphics(); }));
+    EXPECT_TRUE(operationFailures.empty());
+}
+
+TEST_F(QmlFixture, ReleaseRequestedTurnsTrueBeforeTheGraphicsAreGone) {
+    int requestedChanges = 0;
+    QObject::connect(view_, &SolidView::releaseRequestedChanged, view_,
+                     [&] { ++requestedChanges; });
+    std::promise<void> entered;
+    std::promise<void> create;
+    // The engine takes as long as the test wants, as a long load would.
+    view_->viewer()->attachEngine([&entered, created = create.get_future().share()] {
+        entered.set_value();
+        created.wait();
+        return solid::Engine::createHeadless();
+    });
+    entered.get_future().wait();
+    view_->viewer()->releaseGraphics();
+    SolidViewTestAccess::link(*view_).wake(); // as the renderer does
+    EXPECT_TRUE(waitFor([&] { return view_->releaseRequested(); }));
+    EXPECT_TRUE(view_->hasGraphics());
+    EXPECT_TRUE(view_->property("releaseRequested").toBool());
+    EXPECT_EQ(requestedChanges, 1);
+    create.set_value();
+    EXPECT_TRUE(waitFor([&] { return !view_->hasGraphics(); }));
 }
 
 TEST_F(QmlFixture, GesturesNavigationAndViewsNeverThrowWithoutGraphics) {
@@ -349,15 +403,16 @@ TEST_F(QmlFixture, DestroyingTheItemWithQueuedNotificationsIsSafe) {
     attachHeadless();
     auto viewer = view_->viewer();
     view_->open(QString::fromStdString(model().string()));
-    (void)viewer->renderFrame(); // queues a wake-up for the item
-    object_.reset();             // the item dies before the function runs
+    ASSERT_TRUE(settle(*viewer)); // the thread of libsolid queued a wake-up for the item
+    object_.reset();              // the item dies before the function runs
     view_ = nullptr;
     QCoreApplication::processEvents();
     QCoreApplication::processEvents();
     // The Viewer outlives the item (the renderer would still own it) and stays usable.
     viewer->requestOpen(model());
-    (void)viewer->renderFrame();
+    ASSERT_TRUE(settle(*viewer));
     viewer->releaseGraphics();
+    ASSERT_TRUE(settle(*viewer));
     EXPECT_FALSE(viewer->hasGraphics());
     QCoreApplication::processEvents();
 }

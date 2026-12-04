@@ -48,7 +48,9 @@ struct EngineCore;
 ///       never overlaps a frame, a load or a destruction of another. The lock is not held
 ///       between two calls, and it does not change the current OpenGL context of the waiting
 ///       thread. Costs: with several busy engines their f3d work is serialized (no
-///       parallelism gain), and a long model load stalls the frames of the other engines.
+///       parallelism gain), and a long model load delays the new frames of the other engines.
+///       A Viewer runs its engine on a thread of its own, so that this delays no toolkit
+///       thread.
 /// @warning An external engine destroyed without its context current is deliberately leaked,
 ///          with a warning on stderr, because releasing GL resources then would be undefined
 ///          behavior.

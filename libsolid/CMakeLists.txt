@@ -44,6 +44,7 @@ add_library(solid SHARED
     src/camera_controller.cpp
     src/engine.cpp
     src/internal/f3d_lock.cpp
+    src/internal/render_thread.cpp
     src/model_navigator.cpp
     src/render_settings.cpp
     src/runtime.cpp

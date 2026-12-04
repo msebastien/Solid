@@ -3,8 +3,8 @@
 /// @file viewer.hpp
 /// @brief Thread-safe facade used by the graphical frontends.
 ///
-/// A Viewer accepts requests from any thread, applies them on the GL thread when a frame is
-/// rendered, and reports what happened as events. It owns the Engine and the model navigator.
+/// A Viewer accepts requests from any thread, applies them on a render thread of its own, and
+/// reports what happened as events. The toolkit thread only presents the newest finished frame.
 
 #include "solid/camera_controller.hpp"
 #include "solid/errors.hpp"
@@ -13,22 +13,29 @@
 #include "solid/scene_model.hpp"
 #include "solid/types.hpp"
 
-#include <atomic>
+#include <chrono>
 #include <cstddef>
 #include <filesystem>
 #include <functional>
+#include <future>
 #include <memory>
-#include <mutex>
 #include <optional>
 #include <string>
 #include <string_view>
-#include <utility>
 #include <variant>
 #include <vector>
 
 namespace solid {
 
 class Engine;
+
+namespace internal {
+/// @cond INTERNAL
+/// Opaque here: defined in the private header internal/render_thread.hpp, never installed.
+struct RenderSession;
+struct ViewerState;
+/// @endcond
+} // namespace internal
 
 // --- Events ---
 
@@ -65,39 +72,61 @@ struct OperationFailed {
     std::string message; ///< Details.
 };
 
+/// @brief The graphics could not be set up: the render thread has no engine.
+///
+/// Reported once. The viewer then refuses every attach, see Viewer::graphicsError().
+struct GraphicsFailed {
+    std::string message; ///< Details.
+};
+
 /// @brief Notification delivered to the GUI through Viewer::drainEvents().
-using ViewerEvent = std::variant<ModelLoaded, LoadFailed, NavigatorChanged, OperationFailed>;
+using ViewerEvent =
+    std::variant<ModelLoaded, LoadFailed, NavigatorChanged, OperationFailed, GraphicsFailed>;
 
 // --- Viewer ---
 
-/// @brief Thread-safe facade over an Engine.
+/// @brief Thread-safe facade over an Engine that runs on a render thread of its own.
 ///
-/// Requests are queued, then applied in order by renderFrame(). Only the latest pending open
-/// or navigation request is loaded. The queue is kept while graphics are detached, and the
-/// scene is restored on the next engine. Listing a directory that cannot be read completely
-/// is reported by OperationFailed.
+/// Attaching graphics starts the render thread, which owns the Engine: it applies the queued
+/// requests in order, as soon as they are made, and draws. With a toolkit context
+/// (attachGraphics()), it draws into textures of an OpenGL context that shares objects with
+/// that of the toolkit, and presentFrame() copies the newest finished one on the toolkit
+/// thread. Only the latest pending open or navigation request is loaded. The queue is kept
+/// while graphics are detached, and the scene is restored on the next engine. Listing a
+/// directory that cannot be read completely is reported by OperationFailed.
+///
+/// Frames. While a published frame waits to be presented, no other one is drawn for camera
+/// input, options or resizes (the requests are still applied), except after a load, whose
+/// frame replaces it. Nothing is drawn into the frames of the toolkit before a size has been
+/// requested.
 ///
 /// @note Thread safety:
 /// - request, input, event and query functions may be called from any thread;
-/// - attachGraphics(), attachEngine(), renderFrame() and releaseGraphics() must be called
-///   from the GL thread, with the context current;
+/// - attachGraphics(), presentFrame() and releaseGraphics() must be called from the toolkit
+///   thread, with its context current;
+/// - attachEngine() needs no context; do not call two attach functions at the same time;
 /// - the destructor must not run concurrently with any other call;
-/// - several viewers may be used at once from different threads, each with its own GL thread
-///   (for example one window per render thread). The f3d work of all of them is serialized by
-///   one process-wide lock, see Engine: attachGraphics(), renderFrame() and releaseGraphics()
-///   can wait for a frame or a load of another viewer. The other functions never take that
-///   lock, so a GUI thread that only queues requests and drains events never waits for a frame.
-/// @warning Call releaseGraphics() on the GL thread before destroying the viewer (GTK: in
-///          "unrealize" after make_current(); Qt: in the renderer destructor). Otherwise an
-///          external engine without its context current is leaked.
-/// @note Ownership: the viewer owns its Engine and its ModelNavigator. No callback is ever
-///       made with a viewer lock held, and f3d is never called with one.
+/// - none of these functions waits for the render thread or takes the f3d lock of the engines
+///   (see Engine): only waitUntilIdle() and the futures of requestSnapshot() wait.
+/// @warning Call releaseGraphics() with the toolkit context current before destroying the
+///          viewer (GTK: in "unrealize" after make_current(); Qt: in the renderer destructor).
+///          Otherwise a framebuffer object of that context may be leaked.
+/// @warning Runtime::joinRenderThreads() must be called before the toolkit application or its
+///          display is destroyed, and before the process exits.
+/// @note Ownership: the viewer shares its state with its render threads, which own their Engine.
+///       No callback is ever made with a viewer lock held, and f3d is never called with one.
 class SOLID_EXPORT Viewer {
 public:
     /// @brief Creates a viewer without graphics.
     /// @param[in] filter Selects the files browsed by requestNext() and requestPrevious().
     ///            When empty, Runtime::isNavigableFileName is used.
     explicit Viewer(ModelNavigator::Filter filter = {});
+
+    /// @brief Never waits: the render thread, if any, is told to stop and is left to
+    ///        Runtime::joinRenderThreads().
+    ///
+    /// The queued requests are dropped, so that only a load already started is finished. The
+    /// notifier is removed; a call of it already running may outlive the viewer.
     ~Viewer();
 
     Viewer(const Viewer&) = delete;
@@ -193,37 +222,92 @@ public:
     void requestRemoveAllLights();
     /// @}
 
-    /// @name Graphics (GL thread, context current)
+    /// @name Graphics
     /// @{
 
-    /// @brief Creates an external engine. The scene is restored by the next renderFrame().
+    /// @brief Creates the engine of the viewer on a new render thread.
+    using EngineFactory = std::function<std::unique_ptr<Engine>()>;
+
+    /// @brief Starts a render thread drawing for the toolkit context current on this thread.
+    ///
+    /// The shared context is created before this returns; the engine is created afterwards, on
+    /// the render thread, and a failure there is reported by GraphicsFailed. While a previous
+    /// attach is still being released, the new thread waits for it before creating its engine.
+    /// Does nothing while an earlier attach has not created its engine yet. After
+    /// Runtime::joinRenderThreads(), only reports GraphicsFailed.
     /// @param[in] backend The kind of context to look for; Auto probes EGL, then GLX.
-    /// @throws ContextError if no context of the requested kind is current.
-    /// @throws Error if graphics are already attached.
+    /// @throws ContextError if no context of the requested kind is current, or none can share
+    ///         its objects.
+    /// @throws Error if graphics are already attached, or after GraphicsFailed.
     void attachGraphics(GlBackend backend = GlBackend::Auto);
 
-    /// @brief Adopts @p engine, for example an offscreen or a headless one.
+    /// @brief Starts a render thread that adopts a headless @p engine.
     ///
-    /// Its state is replaced by the scene of the viewer at the next renderFrame().
-    /// @param[in] engine The engine, whose ownership passes to the viewer.
-    /// @throws Error if @p engine is null or graphics are already attached.
+    /// Its state is replaced by the scene of the viewer. There is nothing to present.
+    /// @param[in] engine The engine, whose ownership passes to the viewer. It is destroyed if
+    ///            the call throws.
+    /// @throws Error if @p engine is null or not headless (the context of another engine belongs
+    ///         to the thread that made it: use an EngineFactory), if graphics are already
+    ///         attached, or after GraphicsFailed.
     void attachEngine(std::unique_ptr<Engine> engine);
 
-    /// @brief Applies the queued requests, then draws.
+    /// @brief Starts a render thread whose engine is made there by @p factory.
     ///
-    /// Failures are reported as OperationFailed and never thrown. The events of one call are
-    /// published together, after the scene snapshot (see sceneModel()).
-    /// @return true if a frame was drawn; false without graphics (the requests stay queued),
-    ///         with a headless engine, or if rendering failed.
-    bool renderFrame();
+    /// For engines with their own context (Engine::createOffscreen()) or none. Nothing is
+    /// presented; a non-headless engine renders after each batch of requests. A factory that
+    /// throws or returns null is reported by GraphicsFailed.
+    /// @param[in] factory Called once, on the render thread.
+    /// @throws Error if @p factory is empty, if graphics are already attached, or after
+    ///         GraphicsFailed.
+    void attachEngine(EngineFactory factory);
 
-    /// @brief Saves the scene and destroys the engine. No effect without graphics.
+    /// @brief Copies the newest finished frame into the bound draw framebuffer.
     ///
-    /// The engine is destroyed even if saving the scene throws.
+    /// The destination has the latest size given to requestResize(); a frame of another size is
+    /// scaled to it. The same frame is presented again until a newer one is ready. The draw
+    /// framebuffer must not be multisampled. Never waits for the render thread.
+    /// @return false, with the framebuffer untouched, before the first frame, without toolkit
+    ///         graphics, once their release was asked for, or if the toolkit context recorded
+    ///         at attach is not current.
+    bool presentFrame();
+
+    /// @brief Asks for the engine to be destroyed. No effect without graphics, or if already
+    ///        asked.
+    ///
+    /// Does not wait. The toolkit side objects are freed at once if the toolkit context is
+    /// current, else leaked. The render thread then finishes what it started, saves the scene
+    /// (final in sceneModel() once hasGraphics() is false), destroys the engine and the shared
+    /// context, and calls the notifier.
     void releaseGraphics();
 
-    /// @brief Whether an engine is attached.
+    /// @brief Whether a render thread is attached: from the attach until the release is complete
+    ///        (or the attach failed).
     [[nodiscard]] bool hasGraphics() const noexcept;
+
+    /// @brief Whether releaseGraphics() was called for the latest attach.
+    [[nodiscard]] bool releaseRequested() const noexcept;
+
+    /// @brief Why the graphics failed, if they did. Latched for the life of the viewer.
+    [[nodiscard]] std::optional<std::string> graphicsError() const;
+
+    /// @brief Waits until the requests are applied and their events published, or until a
+    ///        release that was asked for is complete.
+    ///
+    /// A frame that the toolkit has not presented does not count. Must not be called from the
+    /// notifier.
+    /// @param[in] timeout The longest wait.
+    /// @return false on timeout, without graphics, or after GraphicsFailed.
+    [[nodiscard]] bool waitUntilIdle(std::chrono::milliseconds timeout) const;
+
+    /// @brief Renders the scene to memory on the render thread, after the requests made before.
+    ///
+    /// The future holds an Error at once without graphics, after GraphicsFailed or once a
+    /// release was asked for; a pending one gets it when the graphics are released or the
+    /// viewer destroyed. It also holds the errors of Engine::snapshot(). Do not wait for it in
+    /// the notifier.
+    /// @param[in] transparent Leaves the background transparent instead of drawing it.
+    /// @return An RGBA image whose first row is the top of the picture.
+    [[nodiscard]] std::future<Image> requestSnapshot(bool transparent = false);
     /// @}
 
     /// @name Events and state (any thread)
@@ -231,8 +315,10 @@ public:
 
     /// @brief Sets the callback called whenever events are pending, or removes it when empty.
     ///
-    /// It is called from the thread producing the events, with no viewer lock held, and should
-    /// only schedule a drainEvents() on the GUI thread. A call already running may outlive its
+    /// It is called from the thread producing the events (the render thread, or the one making
+    /// a request) when events are pending, when a frame becomes ready to be presented (see
+    /// needsRedraw()) and when a release completes. No viewer lock is held, and it should only
+    /// schedule that work on the GUI thread. A call already running may outlive its
     /// replacement. A std::exception thrown by it is caught and logged.
     /// @param[in] notifier The callback; it must not block.
     void setNotifier(std::function<void()> notifier);
@@ -241,7 +327,8 @@ public:
     /// @return The events, oldest first. Each event is delivered once.
     [[nodiscard]] std::vector<ViewerEvent> drainEvents();
 
-    /// @brief Whether requests are waiting for renderFrame(): a frame should be scheduled.
+    /// @brief Whether a frame newer than the last presented one is ready: presentFrame() should
+    ///        be scheduled. Always false without toolkit graphics.
     [[nodiscard]] bool needsRedraw() const noexcept;
 
     /// @brief Position inside the directory of the model being loaded.
@@ -249,61 +336,24 @@ public:
     ///         loading the requested file failed.
     [[nodiscard]] NavigatorState navigatorState() const;
 
-    /// @brief The scene as of the last renderFrame() or releaseGraphics().
+    /// @brief The scene as of the last batch of requests applied, or the last release.
     /// @return The scene, empty before the first of them.
     [[nodiscard]] SceneModel sceneModel() const;
     /// @}
 
 private:
     /// @cond INTERNAL
-    struct Commands; ///< Queue of pending requests, defined in viewer.cpp.
-
     /// Moves the navigator cursor and queues the load. @return Whether a load was queued.
     bool navigate(bool forward);
     /// Reads the f3d formats before a lock is taken (default filter only).
     void prepareNavigation() const;
-    /// Command loading @p file, which records the outcome in the navigator state.
-    [[nodiscard]] std::function<void(Engine&, std::vector<ViewerEvent>&)>
-    openCommand(std::filesystem::path file);
-    /// Updates loadedState_ and failed_ after a load, and emits NavigatorChanged if needed.
-    /// @param[in] file The file that was loaded, or that failed to.
-    /// @param[in] failure The reason of the failure, or an empty optional on success.
-    /// @param[in,out] events Receives the NavigatorChanged event, if any.
-    void noteOpenResult(const std::filesystem::path& file, std::optional<LoadErrorKind> failure,
-                        std::vector<ViewerEvent>& events);
-    /// Converts the scan error of the navigator into an event, if it is worth reporting.
-    [[nodiscard]] std::optional<OperationFailed> takeScanProblem();
-    /// navigatorState() for a caller holding navigatorMutex_.
-    [[nodiscard]] NavigatorState navigatorStateLocked() const;
-    /// Appends events to the pending ones.
-    void emit(std::vector<ViewerEvent> events);
-    /// Calls the notifier, if any, with no lock held.
-    void notify();
+    /// Whether a new attach may start; throws if it must be refused.
+    [[nodiscard]] bool mayAttach(bool pendingIsIgnored) const;
+    /// Starts the thread of @p session, or reports GraphicsFailed after a shut down.
+    void start(std::shared_ptr<internal::RenderSession> session);
 
-    // Locking: navigatorMutex_ is taken before mutex_. engine_ and restorePending_ belong to
-    // the GL thread and are not guarded. f3d is never called with a lock held: the formats of
-    // the default navigator filter are read (prepareNavigation()) before a lock is taken, and
-    // engine calls run on the GL thread without any.
-    const bool defaultFilter_;          ///< Whether navigator_ uses the f3d formats.
-    mutable std::mutex navigatorMutex_; ///< Guards navigator_, loadedState_ and failed_.
-    ModelNavigator navigator_;          ///< Browsing cursor: the file last requested.
-    /// State of the model actually shown, kept while the cursor's file could not be loaded.
-    std::optional<NavigatorState> loadedState_;
-    std::optional<std::filesystem::path> failed_; ///< The cursor's file, if its load failed.
-
-    mutable std::mutex mutex_;                              ///< Guards commands_ to nextLightId_.
-    std::unique_ptr<Commands> commands_;                    ///< Pending requests.
-    std::vector<ViewerEvent> events_;                       ///< Events not yet drained.
-    std::shared_ptr<const std::function<void()>> notifier_; ///< Shared, to be called unlocked.
-    SceneModel scene_;                                      ///< Last published scene.
-    LightId nextLightId_ = 1; ///< Next identifier given by requestAddLight().
-
-    std::atomic<bool> needsRedraw_{false}; ///< Requests are pending.
-    std::atomic<bool> hasGraphics_{false}; ///< engine_ is set.
-
-    std::unique_ptr<Engine> engine_;              ///< GL thread only.
-    bool restorePending_ = false;                 ///< The engine must still restore scene_.
-    std::optional<std::pair<int, int>> lastSize_; ///< Re-applied to a re-attached engine.
+    /// Everything the render threads use, which may outlive the viewer.
+    std::shared_ptr<internal::ViewerState> state_;
     /// @endcond
 };
 

@@ -1,5 +1,7 @@
 // Test runner of the Qt plugin: a QGuiApplication on the offscreen platform (no display, and
 // no OpenGL: nothing here renders), then GoogleTest.
+#include "solid/runtime.hpp"
+
 #include <gtest/gtest.h>
 
 #include <QtCore/QByteArray>
@@ -13,5 +15,8 @@ int main(int argc, char** argv) {
     int count = argc;
     const QGuiApplication application(count, arguments.data());
     ::testing::InitGoogleTest(&argc, argv);
-    return RUN_ALL_TESTS();
+    const int result = RUN_ALL_TESTS();
+    // The render threads end before the application object goes.
+    solid::Runtime::joinRenderThreads();
+    return result;
 }

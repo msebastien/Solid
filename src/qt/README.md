@@ -95,14 +95,17 @@ The full recipe, the API tables and the design rationale are in
 Lifecycle rules (learned the hard way):
 
 - Closing a window is not destroying it: the window is hidden, the app waits until the view
-  released its graphics (`hasGraphics` is false), then destroys it. At the last window the QML
+  asked for the release of its graphics (`releaseRequested` is true or `hasGraphics` false), then
+  destroys it. With the basic render loop (`renderOnGuiThread`) it does not wait: the release
+  happens only when the window is destroyed. At the last window the QML
   engine is deleted and the app quits. `quitOnLastWindowClosed` stays false.
 - Qt keeps the scene graph of a hidden window by default, so the backend turns that off
   (`setPersistentGraphics(false)`, `setPersistentSceneGraph(false)`).
 - Dialogs open with `pageStack.pushDialogLayer` (a separate window, so the view keeps rendering).
   It does not count in `layers.depth`: a dialog sets `modalOpen` to block the actions and keys.
-- Several windows render on several render threads. libsolid serializes the f3d calls with a
-  process-wide lock (see libsolid/README.md), so windows do not render in parallel.
+- libsolid loads and draws on one thread per view, so a long load freezes no window. It
+  serializes the f3d calls with a process-wide lock (see libsolid/README.md), so a load in one
+  window delays the new frames of the others, which keep showing their last one.
 
 ## Tests
 

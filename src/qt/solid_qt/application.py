@@ -2,8 +2,10 @@
 
 One process serves every window. The windows are made by ``Main.qml``; Python only asks for
 them through ``Backend`` signals, and is told when the last one is gone. Closing is not
-destroying: a window that was closed is destroyed by ``Main.qml`` once its view released its
-graphics, and the application quits only after the last one, then deletes the engine.
+destroying: a window that was closed is destroyed by ``Main.qml`` once its view asked for the
+release of its graphics, and the application quits only after the last one, then deletes the
+engine. Before the process ends it waits for the render threads of libsolid, hence for the loads
+still in progress.
 """
 
 from __future__ import annotations
@@ -122,12 +124,23 @@ class SolidApplication(QObject):
             if not self._start_engine():
                 return 1
             status = int(self._app.exec())
+            # Written before the wait below, which a load in progress can make long.
+            self._state.flush()
         finally:
             # Whatever happened, the socket file must not outlive the process.
             self._close_instance()
             self._stop_sigint_polling()
-        self._state.flush()
+            self._join_render_threads()
         return self._status or status
+
+    def _join_render_threads(self) -> None:
+        """End the render threads of libsolid, which must happen while the application exists.
+
+        This waits for the loads in progress, so the display is synchronized first: the closed
+        windows disappear at once.
+        """
+        self._app.sync()
+        libsolid.Runtime.join_render_threads()
 
     def _close_instance(self) -> None:
         """Stop serving the next launches and remove the socket file (any number of times).

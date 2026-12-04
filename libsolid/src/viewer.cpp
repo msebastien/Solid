@@ -1,22 +1,22 @@
-// Viewer: queues requests from any thread and applies them on the GL thread in renderFrame().
+// Viewer: the toolkit side. Requests from any thread are queued in the ViewerState, which the
+// render thread (internal/render_thread.cpp) applies; frames are presented from here.
 //
-// Two mutexes guard the state (see the lock order in viewer.hpp). Events produced while the
-// engine runs are collected in a local list and published once, after the scene snapshot, so
-// that a handler never sees an event without its matching scene.
+// The state, its locks and their order are described in internal/render_thread.hpp.
 
 #include "solid/viewer.hpp"
+
+#include "internal/gl_api.hpp"
+#include "internal/render_thread.hpp"
+#include "internal/shared_gl_context.hpp"
 
 #include "solid/engine.hpp"
 #include "solid/runtime.hpp"
 
 #include <algorithm>
-#include <cstdint>
-#include <cstdio>
+#include <chrono>
 #include <deque>
 #include <exception>
 #include <format>
-#include <iterator>
-#include <print>
 #include <system_error>
 #include <utility>
 
@@ -24,125 +24,117 @@ namespace solid {
 
 // --- Command queue ---
 
-/// Events collected while one batch of commands runs, published together by renderFrame().
-using ViewerEvents = std::vector<ViewerEvent>;
+using internal::ViewerCommand;
+using internal::ViewerCommandKind;
+using internal::ViewerCommandTarget;
+using internal::ViewerState;
 
-/// How the queue treats a command when it is pushed.
-enum class ViewerCommandKind : std::uint8_t {
-    Open,          ///< Replaces any pending open command.
-    GestureUpdate, ///< Replaces a directly preceding update.
-    Other          ///< Kept as is, in order.
-};
-
-/// A queued operation on the engine, with the events it may produce.
-struct ViewerCommand final {
-    ViewerCommandKind kind;                            ///< How the queue treats the command.
-    std::function<void(Engine&, ViewerEvents&)> apply; ///< Runs on the GL thread, no lock held.
-};
-
-/// Pending requests. The queue and the size are guarded by Viewer::mutex_.
-struct Viewer::Commands {
-    std::deque<ViewerCommand> queue;         ///< Commands in request order.
-    std::optional<std::pair<int, int>> size; ///< Latest requested size, applied before the queue.
-
-    /// Queues a command, dropping the ones it supersedes. Requires Viewer::mutex_.
-    void push(ViewerCommandKind kind, std::function<void(Engine&, ViewerEvents&)> apply) {
-        if (kind == ViewerCommandKind::Open) {
-            // Only the latest target is worth loading: drop the earlier ones.
-            std::erase_if(queue, [](const ViewerCommand& entry) {
-                return entry.kind == ViewerCommandKind::Open;
-            });
-        } else if (kind == ViewerCommandKind::GestureUpdate && !queue.empty() &&
-                   queue.back().kind == ViewerCommandKind::GestureUpdate) {
-            // Positions are absolute, so consecutive updates collapse into the last one.
-            queue.pop_back();
-        }
-        queue.push_back({kind, std::move(apply)});
+/// Queues a command, dropping the ones it supersedes. Requires ViewerState::mutex.
+static void pushCommand(ViewerState& state, ViewerCommandKind kind,
+                        std::function<void(const ViewerCommandTarget&)> apply) {
+    if (kind == ViewerCommandKind::Open) {
+        // Only the latest target is worth loading: drop the earlier ones.
+        std::erase_if(state.commands, [](const ViewerCommand& entry) {
+            return entry.kind == ViewerCommandKind::Open;
+        });
+    } else if (kind == ViewerCommandKind::GestureUpdate && !state.commands.empty() &&
+               state.commands.back().kind == ViewerCommandKind::GestureUpdate) {
+        // Positions are absolute, so consecutive updates collapse into the last one.
+        state.commands.pop_back();
     }
+    state.commands.push_back({kind, std::move(apply)});
+}
 
-    /// Locks the viewer, queues one command and raises the redraw flag.
-    static void enqueue(Viewer& viewer, ViewerCommandKind kind,
-                        std::function<void(Engine&, ViewerEvents&)> apply) {
-        const std::scoped_lock lock{viewer.mutex_};
-        viewer.commands_->push(kind, std::move(apply));
-        viewer.needsRedraw_.store(true);
+/// Queues one command and wakes the render thread.
+static void enqueue(ViewerState& state, ViewerCommandKind kind,
+                    std::function<void(const ViewerCommandTarget&)> apply) {
+    {
+        const std::scoped_lock lock{state.mutex};
+        pushCommand(state, kind, std::move(apply));
     }
-};
+    state.work.notify_all();
+}
 
 /// Wraps a camera operation into a command. A headless engine has no camera: it is skipped.
 template <typename Operation>
-static std::function<void(Engine&, ViewerEvents&)> cameraCommand(Operation operation) {
-    return [operation = std::move(operation)](Engine& engine, ViewerEvents&) {
-        if (!engine.isHeadless()) {
-            operation(engine.camera());
+static std::function<void(const ViewerCommandTarget&)> cameraCommand(Operation operation) {
+    return [operation = std::move(operation)](const ViewerCommandTarget& target) {
+        if (!target.engine.isHeadless()) {
+            operation(target.engine.camera());
         }
     };
 }
 
-// --- Navigation ---
+// --- Navigator state ---
 
-Viewer::Viewer(ModelNavigator::Filter filter)
-    : defaultFilter_(!filter), navigator_(std::move(filter)),
-      commands_(std::make_unique<Commands>()) {}
-
-Viewer::~Viewer() = default;
-
-void Viewer::prepareNavigation() const {
-    if (defaultFilter_) {
-        // The default filter reads the formats of f3d, whose first use initializes it. That must
-        // happen before any lock is taken: afterwards the formats are cached.
-        static_cast<void>(Runtime::supportedFormats());
+/// The navigator state that is published. Requires ViewerState::navigatorMutex.
+static NavigatorState navigatorStateLocked(const ViewerState& state) {
+    const std::optional<std::filesystem::path> cursor = state.navigator.current();
+    if (state.failed && cursor == state.failed) {
+        // The file the cursor is on could not be loaded: what is shown is the model loaded
+        // before it, with the position it had then (it may be in another directory).
+        return state.loadedState.value_or(NavigatorState{std::nullopt, 0, state.navigator.count()});
     }
+    return {cursor, state.navigator.index(), state.navigator.count()};
 }
 
-std::function<void(Engine&, ViewerEvents&)> Viewer::openCommand(std::filesystem::path file) {
-    return [this, file = std::move(file)](Engine& engine, ViewerEvents& events) {
-        if (const auto result = engine.open(file)) {
-            events.emplace_back(ModelLoaded{*result});
-            noteOpenResult(file, std::nullopt, events);
-        } else {
-            events.emplace_back(LoadFailed{file, result.error()});
-            noteOpenResult(file, result.error().kind, events);
-        }
-    };
-}
-
-void Viewer::noteOpenResult(const std::filesystem::path& file, std::optional<LoadErrorKind> failure,
-                            ViewerEvents& events) {
-    const std::scoped_lock lock{navigatorMutex_};
-    const NavigatorState before = navigatorStateLocked();
+/// Updates loadedState and failed after a load, and emits NavigatorChanged if needed. Render
+/// thread.
+/// @param[in] file The file that was loaded, or that failed to.
+/// @param[in] failure The reason of the failure, or an empty optional on success.
+/// @param[in,out] events Receives the NavigatorChanged event, if any.
+static void noteOpenResult(ViewerState& state, const std::filesystem::path& file,
+                           std::optional<LoadErrorKind> failure, std::vector<ViewerEvent>& events) {
+    const std::scoped_lock lock{state.navigatorMutex};
+    const NavigatorState before = navigatorStateLocked(state);
+    ModelNavigator& navigator = state.navigator;
     if (!failure) {
-        const std::optional<std::filesystem::path> cursor = navigator_.current();
+        const std::optional<std::filesystem::path> cursor = navigator.current();
         if (cursor == file) {
-            loadedState_ = NavigatorState{file, navigator_.index(), navigator_.count()};
+            state.loadedState = NavigatorState{file, navigator.index(), navigator.count()};
         } else {
             // A newer request already moved the cursor: only a file of the cursor's directory
             // has a position in its listing.
             const bool sameDirectory = cursor && cursor->parent_path() == file.parent_path();
-            loadedState_ =
-                NavigatorState{file, sameDirectory ? navigator_.indexOf(file).value_or(0) : 0,
-                               sameDirectory ? navigator_.count() : 1};
+            state.loadedState =
+                NavigatorState{file, sameDirectory ? navigator.indexOf(file).value_or(0) : 0,
+                               sameDirectory ? navigator.count() : 1};
         }
-        if (failed_ == file) {
-            failed_.reset();
+        if (state.failed == file) {
+            state.failed.reset();
         }
     } else {
         if (*failure == LoadErrorKind::ModelCleared) {
-            loadedState_.reset(); // the scene is empty now
+            state.loadedState.reset(); // the scene is empty now
         }
-        if (navigator_.current() == file) {
-            failed_ = file; // otherwise a newer request already moved the cursor
+        if (navigator.current() == file) {
+            state.failed = file; // otherwise a newer request already moved the cursor
         }
     }
-    const NavigatorState after = navigatorStateLocked();
+    const NavigatorState after = navigatorStateLocked(state);
     if (after != before) {
         events.emplace_back(NavigatorChanged{after});
     }
 }
 
-std::optional<OperationFailed> Viewer::takeScanProblem() {
-    const std::optional<std::error_code> error = navigator_.takeScanError();
-    const std::optional<std::filesystem::path> current = navigator_.current();
+/// Command loading @p file, which records the outcome in the navigator state.
+static std::function<void(const ViewerCommandTarget&)> openCommand(std::filesystem::path file) {
+    return [file = std::move(file)](const ViewerCommandTarget& target) {
+        if (const auto result = target.engine.open(file)) {
+            target.events.emplace_back(ModelLoaded{*result});
+            noteOpenResult(target.state, file, std::nullopt, target.events);
+        } else {
+            target.events.emplace_back(LoadFailed{file, result.error()});
+            noteOpenResult(target.state, file, result.error().kind, target.events);
+        }
+    };
+}
+
+/// Converts the scan error of the navigator into an event, if it is worth reporting.
+/// Requires ViewerState::navigatorMutex.
+static std::optional<OperationFailed> takeScanProblem(ViewerState& state) {
+    const std::optional<std::error_code> error = state.navigator.takeScanError();
+    const std::optional<std::filesystem::path> current = state.navigator.current();
     // A missing directory is already reported by the failed load of its file.
     if (!error || !current || *error == std::errc::no_such_file_or_directory ||
         *error == std::errc::not_a_directory) {
@@ -150,6 +142,42 @@ std::optional<OperationFailed> Viewer::takeScanProblem() {
     }
     return OperationFailed{std::format("cannot list the directory '{}': {}",
                                        current->parent_path().string(), error->message())};
+}
+
+// --- Lifetime ---
+
+Viewer::Viewer(ModelNavigator::Filter filter)
+    : state_(std::make_shared<ViewerState>(std::move(filter))) {}
+
+Viewer::~Viewer() {
+    // Destroyed here, with no lock held: the notifier and the commands run foreign destructors.
+    std::shared_ptr<const std::function<void()>> notifier;
+    std::deque<ViewerCommand> commands;
+    std::vector<internal::ViewerSnapshotRequest> snapshots;
+    std::shared_ptr<internal::RenderSession> session;
+    {
+        const std::scoped_lock lock{state_->mutex};
+        state_->abandoned = true;
+        notifier.swap(state_->notifier);
+        commands.swap(state_->commands);
+        snapshots.swap(state_->snapshots);
+        session = state_->session;
+    }
+    state_->work.notify_all();
+    internal::failSnapshots(snapshots, "the viewer was destroyed");
+    if (session && session->ring) {
+        session->ring->releaseReader(); // no effect after releaseGraphics()
+    }
+}
+
+// --- Navigation ---
+
+void Viewer::prepareNavigation() const {
+    if (state_->defaultFilter) {
+        // The default filter reads the formats of f3d, whose first use initializes it. That must
+        // happen before any lock is taken: afterwards the formats are cached.
+        static_cast<void>(Runtime::supportedFormats());
+    }
 }
 
 void Viewer::requestOpen(const std::filesystem::path& path) {
@@ -160,20 +188,20 @@ void Viewer::requestOpen(const std::filesystem::path& path) {
         file = path;
     }
     {
-        const std::scoped_lock navigatorLock{navigatorMutex_};
-        navigator_.setCurrent(file);
-        failed_.reset();
-        const NavigatorState state = navigatorStateLocked();
-        const std::optional<OperationFailed> problem = takeScanProblem();
-        const std::scoped_lock lock{mutex_};
-        commands_->push(ViewerCommandKind::Open, openCommand(file));
-        events_.emplace_back(NavigatorChanged{state});
+        const std::scoped_lock navigatorLock{state_->navigatorMutex};
+        state_->navigator.setCurrent(file);
+        state_->failed.reset();
+        const NavigatorState state = navigatorStateLocked(*state_);
+        const std::optional<OperationFailed> problem = takeScanProblem(*state_);
+        const std::scoped_lock lock{state_->mutex};
+        pushCommand(*state_, ViewerCommandKind::Open, openCommand(file));
+        state_->events.emplace_back(NavigatorChanged{state});
         if (problem) {
-            events_.emplace_back(*problem);
+            state_->events.emplace_back(*problem);
         }
-        needsRedraw_.store(true);
     }
-    notify();
+    state_->work.notify_all();
+    state_->notify();
 }
 
 bool Viewer::requestNext() {
@@ -190,34 +218,36 @@ bool Viewer::navigate(bool forward) {
     bool notifyNeeded = false;
     {
         // Held until the command is queued, so that concurrent navigations stay ordered.
-        const std::scoped_lock navigatorLock{navigatorMutex_};
-        const NavigatorState before = navigatorStateLocked();
-        const auto target = forward ? navigator_.next() : navigator_.previous();
+        const std::scoped_lock navigatorLock{state_->navigatorMutex};
+        const NavigatorState before = navigatorStateLocked(*state_);
+        const auto target = forward ? state_->navigator.next() : state_->navigator.previous();
         // Compared with what is shown, not with the previous cursor position: a failed load
         // leaves the cursor on a file that is not displayed.
         load = target.has_value() && target != before.current;
         if (load) {
-            failed_.reset();
+            state_->failed.reset();
         }
-        const NavigatorState state = navigatorStateLocked();
+        const NavigatorState state = navigatorStateLocked(*state_);
         const bool changed = state != before;
-        const std::optional<OperationFailed> problem = takeScanProblem();
+        const std::optional<OperationFailed> problem = takeScanProblem(*state_);
         notifyNeeded = changed || problem.has_value();
 
-        const std::scoped_lock lock{mutex_};
+        const std::scoped_lock lock{state_->mutex};
         if (load) {
-            commands_->push(ViewerCommandKind::Open, openCommand(*target));
-            needsRedraw_.store(true);
+            pushCommand(*state_, ViewerCommandKind::Open, openCommand(*target));
         }
         if (changed) {
-            events_.emplace_back(NavigatorChanged{state});
+            state_->events.emplace_back(NavigatorChanged{state});
         }
         if (problem) {
-            events_.emplace_back(*problem);
+            state_->events.emplace_back(*problem);
         }
     }
+    if (load) {
+        state_->work.notify_all();
+    }
     if (notifyNeeded) {
-        notify();
+        state_->notify();
     }
     return load;
 }
@@ -228,55 +258,54 @@ void Viewer::requestResize(int widthPx, int heightPx) {
     if (widthPx <= 0 || heightPx <= 0) {
         return;
     }
-    const std::scoped_lock lock{mutex_};
-    commands_->size = {widthPx, heightPx};
-    needsRedraw_.store(true);
+    {
+        const std::scoped_lock lock{state_->mutex};
+        state_->size = {widthPx, heightPx};
+    }
+    state_->work.notify_all();
 }
 
 void Viewer::beginGesture(GestureKind kind, double x, double y) {
-    Commands::enqueue(
-        *this, ViewerCommandKind::Other,
+    enqueue(
+        *state_, ViewerCommandKind::Other,
         cameraCommand([kind, x, y](CameraController& camera) { camera.beginGesture(kind, x, y); }));
 }
 
 void Viewer::updateGesture(double x, double y) {
-    Commands::enqueue(
-        *this, ViewerCommandKind::GestureUpdate,
-        cameraCommand([x, y](CameraController& camera) { camera.updateGesture(x, y); }));
+    enqueue(*state_, ViewerCommandKind::GestureUpdate,
+            cameraCommand([x, y](CameraController& camera) { camera.updateGesture(x, y); }));
 }
 
 void Viewer::endGesture() {
-    Commands::enqueue(*this, ViewerCommandKind::Other,
-                      cameraCommand([](CameraController& camera) { camera.endGesture(); }));
+    enqueue(*state_, ViewerCommandKind::Other,
+            cameraCommand([](CameraController& camera) { camera.endGesture(); }));
 }
 
 void Viewer::scroll(double steps) {
-    Commands::enqueue(*this, ViewerCommandKind::Other,
-                      cameraCommand([steps](CameraController& camera) { camera.scroll(steps); }));
+    enqueue(*state_, ViewerCommandKind::Other,
+            cameraCommand([steps](CameraController& camera) { camera.scroll(steps); }));
 }
 
 void Viewer::pinch(double scaleFactor, double centerX, double centerY) {
-    Commands::enqueue(*this, ViewerCommandKind::Other,
-                      cameraCommand([scaleFactor, centerX, centerY](CameraController& camera) {
-                          camera.pinch(scaleFactor, centerX, centerY);
-                      }));
+    enqueue(*state_, ViewerCommandKind::Other,
+            cameraCommand([scaleFactor, centerX, centerY](CameraController& camera) {
+                camera.pinch(scaleFactor, centerX, centerY);
+            }));
 }
 
 void Viewer::rotate(double degrees) {
-    Commands::enqueue(
-        *this, ViewerCommandKind::Other,
-        cameraCommand([degrees](CameraController& camera) { camera.rotate(degrees); }));
+    enqueue(*state_, ViewerCommandKind::Other,
+            cameraCommand([degrees](CameraController& camera) { camera.rotate(degrees); }));
 }
 
 void Viewer::resetView() {
-    Commands::enqueue(*this, ViewerCommandKind::Other,
-                      cameraCommand([](CameraController& camera) { camera.resetView(); }));
+    enqueue(*state_, ViewerCommandKind::Other,
+            cameraCommand([](CameraController& camera) { camera.resetView(); }));
 }
 
 void Viewer::setStandardView(StandardView view) {
-    Commands::enqueue(
-        *this, ViewerCommandKind::Other,
-        cameraCommand([view](CameraController& camera) { camera.setStandardView(view); }));
+    enqueue(*state_, ViewerCommandKind::Other,
+            cameraCommand([view](CameraController& camera) { camera.setStandardView(view); }));
 }
 
 void Viewer::setOrthographic(bool enabled) {
@@ -285,167 +314,233 @@ void Viewer::setOrthographic(bool enabled) {
 }
 
 void Viewer::requestSetOption(std::string name, std::optional<OptionValue> value) {
-    Commands::enqueue(*this, ViewerCommandKind::Other,
-                      [name = std::move(name), value = std::move(value)](
-                          Engine& engine, ViewerEvents&) { engine.settings().set(name, value); });
+    enqueue(*state_, ViewerCommandKind::Other,
+            [name = std::move(name), value = std::move(value)](const ViewerCommandTarget& target) {
+                target.engine.settings().set(name, value);
+            });
 }
 
 void Viewer::requestSetOptionString(std::string name, std::string value) {
-    Commands::enqueue(
-        *this, ViewerCommandKind::Other,
-        [name = std::move(name), value = std::move(value)](Engine& engine, ViewerEvents&) {
-            engine.settings().setString(name, value);
-        });
+    enqueue(*state_, ViewerCommandKind::Other,
+            [name = std::move(name), value = std::move(value)](const ViewerCommandTarget& target) {
+                target.engine.settings().setString(name, value);
+            });
 }
 
 LightId Viewer::requestAddLight(const LightState& state) {
-    const std::scoped_lock lock{mutex_};
-    const LightId id = nextLightId_++;
-    commands_->push(ViewerCommandKind::Other, [id, state](Engine& engine, ViewerEvents&) {
-        engine.settings().addLight(state, id);
-    });
-    needsRedraw_.store(true);
+    LightId id = 0;
+    {
+        const std::scoped_lock lock{state_->mutex};
+        id = state_->nextLightId++;
+        pushCommand(*state_, ViewerCommandKind::Other,
+                    [id, state](const ViewerCommandTarget& target) {
+                        target.engine.settings().addLight(state, id);
+                    });
+    }
+    state_->work.notify_all();
     return id;
 }
 
 void Viewer::requestUpdateLight(LightId id, const LightState& state) {
-    Commands::enqueue(*this, ViewerCommandKind::Other, [id, state](Engine& engine, ViewerEvents&) {
-        engine.settings().updateLight(id, state);
+    enqueue(*state_, ViewerCommandKind::Other, [id, state](const ViewerCommandTarget& target) {
+        target.engine.settings().updateLight(id, state);
     });
 }
 
 void Viewer::requestRemoveLight(LightId id) {
-    Commands::enqueue(*this, ViewerCommandKind::Other,
-                      [id](Engine& engine, ViewerEvents&) { engine.settings().removeLight(id); });
+    enqueue(*state_, ViewerCommandKind::Other,
+            [id](const ViewerCommandTarget& target) { target.engine.settings().removeLight(id); });
 }
 
 void Viewer::requestRemoveAllLights() {
-    Commands::enqueue(*this, ViewerCommandKind::Other,
-                      [](Engine& engine, ViewerEvents&) { engine.settings().removeAllLights(); });
+    enqueue(*state_, ViewerCommandKind::Other,
+            [](const ViewerCommandTarget& target) { target.engine.settings().removeAllLights(); });
 }
 
-// --- Graphics (GL thread) ---
+// --- Graphics ---
 
-void Viewer::attachGraphics(GlBackend backend) {
-    if (engine_) {
+bool Viewer::mayAttach(bool pendingIsIgnored) const {
+    const std::scoped_lock lock{state_->mutex};
+    if (state_->graphicsError) {
+        throw Error(std::format("the graphics failed: {}", *state_->graphicsError));
+    }
+    const std::shared_ptr<internal::RenderSession>& session = state_->session;
+    if (session && !session->done.load() && !session->releaseRequested && !session->stopRequested) {
+        if (pendingIsIgnored && session->attachPending) {
+            return false;
+        }
         throw Error("graphics are already attached");
     }
-    attachEngine(Engine::createExternal(backend));
+    return true;
+}
+
+void Viewer::start(std::shared_ptr<internal::RenderSession> session) {
+    if (internal::startRenderThread(state_, std::move(session))) {
+        return;
+    }
+    const std::string message = "libsolid is shutting down: the render threads were joined";
+    {
+        const std::scoped_lock lock{state_->mutex};
+        state_->graphicsError = message;
+        state_->events.emplace_back(GraphicsFailed{message});
+    }
+    state_->notify();
+}
+
+void Viewer::attachGraphics(GlBackend backend) {
+    if (!mayAttach(true)) {
+        return;
+    }
+    auto session = std::make_shared<internal::RenderSession>();
+    // After a shut down, start() reports it: no context is needed for that.
+    if (!internal::renderThreadsShutDown()) {
+        session->context = internal::createSharedGlContext(backend);
+        const internal::GlApi gl =
+            internal::loadGlApi([context = session->context.get()](const char* name) {
+                return context->procAddress(name);
+            });
+        session->ring =
+            std::make_unique<internal::FrameRing>(gl, session->context->toolkitContext());
+    }
+    session->attachPending = true;
+    start(std::move(session));
 }
 
 void Viewer::attachEngine(std::unique_ptr<Engine> engine) {
     if (!engine) {
         throw Error("cannot attach a null engine");
     }
-    if (engine_) {
-        throw Error("graphics are already attached");
+    if (!engine->isHeadless()) {
+        throw Error("only a headless engine can be adopted: make others with an engine factory");
     }
-    engine_ = std::move(engine);
-    // The scene is restored by the next renderFrame(), when the toolkit has bound its
-    // framebuffer.
-    restorePending_ = true;
-    hasGraphics_.store(true);
-    needsRedraw_.store(true);
+    static_cast<void>(mayAttach(false));
+    auto session = std::make_shared<internal::RenderSession>();
+    session->engine = std::move(engine);
+    start(std::move(session));
 }
 
-bool Viewer::renderFrame() {
-    if (!engine_) {
-        return false;
+void Viewer::attachEngine(EngineFactory factory) {
+    if (!factory) {
+        throw Error("cannot attach an empty engine factory");
     }
-    std::deque<ViewerCommand> batch;
-    std::optional<std::pair<int, int>> size;
-    {
-        const std::scoped_lock lock{mutex_};
-        batch.swap(commands_->queue);
-        size = std::exchange(commands_->size, std::nullopt);
-        // Cleared under the lock, so that a request queued after the swap raises it again.
-        needsRedraw_.store(false);
-    }
+    static_cast<void>(mayAttach(false));
+    auto session = std::make_shared<internal::RenderSession>();
+    session->factory = std::move(factory);
+    session->attachPending = true;
+    start(std::move(session));
+}
 
-    ViewerEvents events;
-    const auto guarded = [&events](const auto& operation) {
-        try {
-            operation();
-            return true;
-        } catch (const std::exception& exception) {
-            events.emplace_back(OperationFailed{exception.what()});
+bool Viewer::presentFrame() {
+    std::shared_ptr<internal::RenderSession> session;
+    std::pair<int, int> size;
+    {
+        const std::scoped_lock lock{state_->mutex};
+        session = state_->session;
+        if (!session || !session->ring || session->releaseRequested || !state_->size) {
             return false;
         }
-    };
-
-    // The size comes first because it determines how a model is framed. A new engine starts
-    // with the size that was requested last.
-    if (size) {
-        lastSize_ = size;
-    } else if (restorePending_) {
-        size = lastSize_;
+        size = *state_->size;
     }
-    if (size && !engine_->isHeadless()) {
-        guarded([&] { engine_->resize(size->first, size->second); });
+    const internal::FramePresentResult result = session->ring->present(size.first, size.second);
+    if (result.tookFrame) {
+        // The render thread may be waiting for this: taking the mutex it waits with, after
+        // the ring changed, ensures that the wake-up is not lost.
+        {
+            const std::scoped_lock lock{state_->mutex};
+        }
+        state_->work.notify_all();
     }
-    if (restorePending_) {
-        restorePending_ = false;
-        const SceneModel saved = sceneModel();
-        guarded([&] {
-            if (const auto result = engine_->restore(saved); !result) {
-                events.emplace_back(
-                    LoadFailed{saved.modelPath.value_or(std::filesystem::path{}), result.error()});
-            } else if (auto info = engine_->modelInfo()) {
-                events.emplace_back(ModelLoaded{*std::move(info)});
-            }
-        });
-    }
-    for (const ViewerCommand& command : batch) {
-        guarded([&] { command.apply(*engine_, events); });
-    }
-
-    bool drawn = false;
-    if (!engine_->isHeadless()) {
-        drawn = guarded([&] { engine_->render(); });
-    }
-
-    // Published before the events, so that their handlers see the matching scene.
-    guarded([&] {
-        SceneModel scene = engine_->sceneModel();
-        const std::scoped_lock lock{mutex_};
-        scene_ = std::move(scene);
-    });
-    if (!events.empty()) {
-        emit(std::move(events));
-        notify();
-    }
-    return drawn;
+    return result.presented;
 }
 
 void Viewer::releaseGraphics() {
-    if (!engine_) {
-        return;
-    }
-    // The engine goes away on every path, even if saving the scene fails: a Viewer that kept
-    // it would make the next renderer skip the attach and draw on a dead context. The engine
-    // destructor leaks it, with a warning, if its context is not current.
-    const auto detach = [this]() noexcept {
-        engine_.reset();
-        restorePending_ = false;
-        hasGraphics_.store(false);
-    };
-    try {
-        // Before its first frame the engine does not hold the scene yet: scene_ is still the
-        // one to restore.
-        if (!restorePending_) {
-            SceneModel scene = engine_->sceneModel();
-            const std::scoped_lock lock{mutex_};
-            scene_ = std::move(scene);
+    std::shared_ptr<internal::RenderSession> session;
+    std::vector<internal::ViewerSnapshotRequest> snapshots;
+    {
+        const std::scoped_lock lock{state_->mutex};
+        session = state_->session;
+        if (!session || session->releaseRequested) {
+            return;
         }
-    } catch (...) {
-        detach();
-        throw;
+        session->releaseRequested = true;
+        snapshots.swap(state_->snapshots);
     }
-    detach();
+    if (session->ring) {
+        session->ring->releaseReader();
+    }
+    state_->work.notify_all();
+    state_->settled.notify_all();
+    internal::failSnapshots(snapshots, "the graphics are being released");
 }
 
 bool Viewer::hasGraphics() const noexcept {
-    return hasGraphics_.load();
+    const std::scoped_lock lock{state_->mutex};
+    return state_->session && !state_->session->done.load();
+}
+
+bool Viewer::releaseRequested() const noexcept {
+    const std::scoped_lock lock{state_->mutex};
+    return state_->session && state_->session->releaseRequested;
+}
+
+std::optional<std::string> Viewer::graphicsError() const {
+    const std::scoped_lock lock{state_->mutex};
+    return state_->graphicsError;
+}
+
+bool Viewer::waitUntilIdle(std::chrono::milliseconds timeout) const {
+    // A huge timeout would overflow the deadline.
+    constexpr std::chrono::milliseconds longest = std::chrono::hours{24 * 365};
+    std::optional<bool> verdict;
+    std::unique_lock lock{state_->mutex};
+    const auto decided = [this, &verdict] {
+        const std::shared_ptr<internal::RenderSession>& session = state_->session;
+        if (state_->graphicsError || !session) {
+            verdict = false;
+        } else if (session->done.load()) {
+            // Over: as asked, or else stopped by Runtime::joinRenderThreads().
+            verdict = session->releaseRequested;
+        } else if (session->releaseRequested) {
+            return false; // wait for the end of the release
+        } else if (session->idle && state_->commands.empty() && state_->snapshots.empty() &&
+                   state_->size == session->appliedSize &&
+                   !(session->frameOwed && !session->ring->hasUnconsumedFrame())) {
+            verdict = true;
+        }
+        return verdict.has_value();
+    };
+    state_->settled.wait_for(lock, std::clamp(timeout, std::chrono::milliseconds::zero(), longest),
+                             decided);
+    return verdict.value_or(false);
+}
+
+/// Why no snapshot can be taken now, or nullptr. Requires ViewerState::mutex.
+static const char* snapshotRefusal(const internal::ViewerState& state) noexcept {
+    if (state.graphicsError) {
+        return "the graphics failed";
+    }
+    if (!state.session || state.session->done.load()) {
+        return "no graphics are attached";
+    }
+    if (state.session->releaseRequested || state.session->stopRequested) {
+        return "the graphics are being released";
+    }
+    return nullptr;
+}
+
+std::future<Image> Viewer::requestSnapshot(bool transparent) {
+    internal::ViewerSnapshotRequest request{.transparentBackground = transparent, .result = {}};
+    std::future<Image> result = request.result.get_future();
+    {
+        const std::scoped_lock lock{state_->mutex};
+        if (const char* const refusal = snapshotRefusal(*state_); refusal != nullptr) {
+            request.result.set_exception(std::make_exception_ptr(Error(refusal)));
+            return result;
+        }
+        state_->snapshots.push_back(std::move(request));
+    }
+    state_->work.notify_all();
+    return result;
 }
 
 // --- Events and state ---
@@ -456,61 +551,33 @@ void Viewer::setNotifier(std::function<void()> notifier) {
         replacement = std::make_shared<const std::function<void()>>(std::move(notifier));
     }
     {
-        const std::scoped_lock lock{mutex_};
-        notifier_.swap(replacement);
+        const std::scoped_lock lock{state_->mutex};
+        state_->notifier.swap(replacement);
     }
     // The previous notifier is destroyed here, with no lock held: its destructor may take the
     // Python GIL.
 }
 
 std::vector<ViewerEvent> Viewer::drainEvents() {
-    const std::scoped_lock lock{mutex_};
-    return std::exchange(events_, {});
+    const std::scoped_lock lock{state_->mutex};
+    return std::exchange(state_->events, {});
 }
 
 bool Viewer::needsRedraw() const noexcept {
-    return needsRedraw_.load();
+    const std::scoped_lock lock{state_->mutex};
+    const std::shared_ptr<internal::RenderSession>& session = state_->session;
+    return session && session->ring && !session->releaseRequested &&
+           session->ring->hasUnconsumedFrame();
 }
 
 NavigatorState Viewer::navigatorState() const {
-    const std::scoped_lock lock{navigatorMutex_};
-    return navigatorStateLocked();
+    const std::scoped_lock lock{state_->navigatorMutex};
+    return navigatorStateLocked(*state_);
 }
 
 SceneModel Viewer::sceneModel() const {
-    const std::scoped_lock lock{mutex_};
-    return scene_;
-}
-
-NavigatorState Viewer::navigatorStateLocked() const {
-    const std::optional<std::filesystem::path> cursor = navigator_.current();
-    if (failed_ && cursor == failed_) {
-        // The file the cursor is on could not be loaded: what is shown is the model loaded
-        // before it, with the position it had then (it may be in another directory).
-        return loadedState_.value_or(NavigatorState{std::nullopt, 0, navigator_.count()});
-    }
-    return {cursor, navigator_.index(), navigator_.count()};
-}
-
-void Viewer::emit(std::vector<ViewerEvent> events) {
-    const std::scoped_lock lock{mutex_};
-    std::ranges::move(events, std::back_inserter(events_));
-}
-
-void Viewer::notify() {
-    std::shared_ptr<const std::function<void()>> notifier;
-    {
-        const std::scoped_lock lock{mutex_};
-        notifier = notifier_;
-    }
-    if (!notifier) {
-        return;
-    }
-    try {
-        (*notifier)();
-    } catch (const std::exception& exception) {
-        std::println(stderr, "libsolid: error: the viewer notifier threw: {}", exception.what());
-    }
+    const std::scoped_lock lock{state_->mutex};
+    return state_->scene;
 }
 
 } // namespace solid

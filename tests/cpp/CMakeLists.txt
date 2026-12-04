@@ -12,10 +12,14 @@ set(_test_environment
     "XDG_CACHE_HOME=${_cache_dir}"
     "TMPDIR=${_tmp_dir}"
     "UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1")
+# VTK's thread pool (oneTBB) is not instrumented: ThreadSanitizer would report its work.
+if(CMAKE_CXX_FLAGS MATCHES "-fsanitize=thread")
+    list(APPEND _test_environment "VTK_SMP_BACKEND_IN_USE=Sequential")
+endif()
 
 function(solid_add_test_executable name)
     cmake_parse_arguments(ARG "" "PREFIX;LABEL" "SOURCES;LIBRARIES" ${ARGN})
-    add_executable(${name} ${ARG_SOURCES} sanitizer_options.cpp)
+    add_executable(${name} ${ARG_SOURCES} sanitizer_options.cpp render_thread_environment.cpp)
     target_link_libraries(${name} PRIVATE Solid::solid GTest::gtest_main ${ARG_LIBRARIES})
     target_compile_definitions(${name} PRIVATE
         SOLID_TEST_DATA_DIR="${PROJECT_SOURCE_DIR}/tests/data"
@@ -51,10 +55,12 @@ solid_add_test_executable(solid_unit_tests
         runtime_test.cpp
     LIBRARIES f3d::libf3d)
 
-# No GPU involved (headless engines only): this is the suite run under ThreadSanitizer.
+# No GPU involved (headless engines only): this is the suite run under ThreadSanitizer. The
+# private headers of libsolid are needed for the test hook of its render threads.
 solid_add_test_executable(solid_viewer_tests
     PREFIX "viewer." LABEL viewer
     SOURCES viewer_test.cpp)
+target_include_directories(solid_viewer_tests PRIVATE "${PROJECT_SOURCE_DIR}/libsolid/src")
 
 set(_gpu_sources gpu_engine_test.cpp)
 set(_gpu_libraries "")
@@ -68,6 +74,7 @@ solid_add_test_executable(solid_gpu_tests
     PREFIX "gpu." LABEL gpu
     SOURCES ${_gpu_sources}
     LIBRARIES ${_gpu_libraries})
+target_include_directories(solid_gpu_tests PRIVATE "${PROJECT_SOURCE_DIR}/libsolid/src")
 
 # libsolid's private OpenGL code, which libsolid hides: linked from its object library. With
 # EGL on a headless display, and with GLX when there is an X server (skipped without DISPLAY).
@@ -78,4 +85,14 @@ solid_add_test_executable(solid_internal_tests
         gl_toolkit_egl.cpp
         gl_toolkit_glx.cpp
         shared_gl_context_test.cpp
+    LIBRARIES solid_internal OpenGL::EGL OpenGL::GLX X11::X11)
+
+# A Viewer drawing for a toolkit context on its render thread, with the same stand-in toolkits.
+# The prefix matches `ctest -R viewer`, which the sanitizer builds run.
+solid_add_test_executable(solid_viewer_gpu_tests
+    PREFIX "gpu.viewer." LABEL gpu
+    SOURCES
+        viewer_gpu_test.cpp
+        gl_toolkit_egl.cpp
+        gl_toolkit_glx.cpp
     LIBRARIES solid_internal OpenGL::EGL OpenGL::GLX X11::X11)

@@ -15,9 +15,10 @@ from typing import Any
 import gi
 
 gi.require_version("Gtk", "4.0")
+gi.require_version("Gdk", "4.0")
 gi.require_version("Adw", "1")
 
-from gi.repository import Adw, Gio, GLib, Gtk  # noqa: E402
+from gi.repository import Adw, Gdk, Gio, GLib, Gtk  # noqa: E402
 
 import libsolid  # noqa: E402
 from solid_common import AppState, FileFilter, build_file_filter  # noqa: E402
@@ -146,11 +147,18 @@ class SolidApplication(Adw.Application):  # type: ignore[misc]
         """Destroy the windows still open, write the pending preferences, then quit.
 
         Destroying them here covers every way out that skips ``app.quit`` (Ctrl+C in a terminal
-        calls ``quit()`` directly): their engines are released with the context current.
+        calls ``quit()`` directly): their graphics are released with the context current.
+
+        The render threads of libsolid must end while the display exists. A load in progress is
+        waited for, so the display is flushed first: the windows disappear at once.
         """
         for window in self._windows():
             window.shutdown()
         self._state.flush()
+        display = Gdk.Display.get_default()
+        if display is not None:
+            display.flush()
+        libsolid.Runtime.join_render_threads()
         Adw.Application.do_shutdown(self)
 
     # -- windows ----------------------------------------------------------------------------

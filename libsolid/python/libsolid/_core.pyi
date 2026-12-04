@@ -449,6 +449,18 @@ class OperationFailed:
 
     __match_args__ = ("message",)
 
+class GraphicsFailed:
+    """
+    The engine could not be created; the viewer accepts no other graphics. Same text as Viewer.graphics_error.
+    """
+
+    @property
+    def message(self) -> str: ...
+
+    def __repr__(self) -> str: ...
+
+    __match_args__ = ("message",)
+
 class Runtime:
     """Process-wide initialization: plugins, logging, formats."""
 
@@ -460,6 +472,12 @@ class Runtime:
 
     @staticmethod
     def is_initialized() -> bool: ...
+
+    @staticmethod
+    def join_render_threads() -> None:
+        """
+        Stops and joins the render thread of every Viewer, and refuses new ones. Blocks until the loads in progress end. Call it before the toolkit application or its display is destroyed; atexit calls it too. Idempotent.
+        """
 
     @staticmethod
     def supported_formats() -> list[FormatInfo]:
@@ -710,7 +728,7 @@ class Viewer:
     """
     Thread-safe facade over an Engine, used by the graphical frontends.
 
-    Requests, input, events and queries may be called from any thread. attach_graphics, attach_engine, render_frame and release_graphics belong to the GL thread, with the context current. Call release_graphics() (or close()) with the GL context current before dropping the viewer: a viewer garbage collected with an external engine and no current context leaks that engine, with a warning, rather than corrupting GL state.
+    The engine runs on a render thread owned by the viewer, so that loading a model blocks nobody. Requests, input, events and queries may be called from any thread. attach_graphics, present_frame and release_graphics belong to the GL thread of the toolkit, with its context current. Call release_graphics() (or close()) with that context current before dropping the viewer, else a few OpenGL objects are leaked, with a warning. Neither of them, nor dropping the viewer, waits for the render thread; Runtime.join_render_threads() does.
     """
 
     def __init__(self) -> None: ...
@@ -755,37 +773,64 @@ class Viewer:
 
     def attach_graphics(self, backend: GlBackend = GlBackend.AUTO) -> None:
         """
-        Creates an external engine drawing into the framebuffer bound in the current OpenGL context. Raises ContextError if there is none.
+        Starts a render thread drawing for the current OpenGL context, with a context shared with it, and returns. Does nothing while an attach is pending. Raises ContextError if there is no current context; a later failure arrives as a GraphicsFailed event.
         """
 
-    def attach_engine(self, engine: Engine) -> None:
+    def present_frame(self) -> bool:
         """
-        Adopts an offscreen or headless Engine, which then raises Error when used directly.
-        """
-
-    def render_frame(self) -> bool:
-        """
-        Applies the queued requests and draws. Returns True if a frame was drawn.
+        Copies the newest frame into the framebuffer bound for drawing, scaled to the last requested size. Returns False, drawing nothing, without a frame. Never waits for a load.
         """
 
     def release_graphics(self) -> None:
         """
-        Saves the scene and destroys the engine. The OpenGL context MUST be current.
+        Frees the toolkit side OpenGL objects, whose context MUST be current, and asks the render thread to save the scene and destroy the engine, without waiting: has_graphics turns False once it has, and the notifier is called. Idempotent.
+        """
+
+    def attach_engine(self, engine: Engine) -> None:
+        """
+        Adopts a headless Engine on a render thread; it then raises Error when used directly. Any other engine raises Error and is kept.
+        """
+
+    def attach_offscreen(self, width_px: int, height_px: int) -> None:
+        """
+        Starts a render thread with its own offscreen engine. A failure to create it arrives as a GraphicsFailed event.
         """
 
     @property
-    def has_graphics(self) -> bool: ...
+    def has_graphics(self) -> bool:
+        """True from an attach until the release is complete."""
+
+    @property
+    def release_requested(self) -> bool:
+        """True once release_graphics() was called for the latest attach."""
+
+    @property
+    def graphics_error(self) -> str | None:
+        """
+        Why the engine could not be created, or None. Latched: no later attach is accepted.
+        """
+
+    def wait_until_idle(self, timeout_s: float) -> bool:
+        """
+        Waits until the requests are applied and their events published, or until a requested release is complete. Returns False without graphics, after a failure, or on timeout. Not from the notifier.
+        """
+
+    def snapshot(self, transparent_background: bool = False) -> Annotated[NDArray[numpy.uint8], dict(shape=(None, None, 4), order='C')]:
+        """
+        Renders an image on the render thread, after the requests made before, and waits for it: an array of shape (height, width, 4), dtype uint8 (RGBA), first row on top. Raises Error without graphics or if they are released meanwhile. Not from the notifier.
+        """
 
     def set_notifier(self, notifier: Callable[[], object] | None) -> None:
         """
-        Sets the function called, from the thread producing events, whenever events are pending. It must only schedule drain_events() on the GUI thread. Exceptions it raises are reported through sys.unraisablehook and swallowed.
+        Sets the function called, from any thread, whenever events are pending, a new frame is ready or a release is complete. It must only schedule that work on the GUI thread. Exceptions it raises are reported through sys.unraisablehook and swallowed.
         """
 
-    def drain_events(self) -> list[ModelLoaded | LoadFailed | NavigatorChanged | OperationFailed]:
+    def drain_events(self) -> list[ModelLoaded | LoadFailed | NavigatorChanged | OperationFailed | GraphicsFailed]:
         """Takes the pending events."""
 
     @property
-    def needs_redraw(self) -> bool: ...
+    def needs_redraw(self) -> bool:
+        """A frame newer than the last presented one is ready."""
 
     @property
     def navigator_state(self) -> NavigatorState: ...
@@ -794,7 +839,7 @@ class Viewer:
 
     def close(self) -> None:
         """
-        release_graphics() then drops the notifier. The OpenGL context MUST be current when graphics are attached. Idempotent; attach_* raise Error afterwards.
+        release_graphics() and drops the notifier, which is not called any more. The OpenGL context MUST be current when toolkit graphics are attached. Does not wait for the render thread. Idempotent; attach_* raise Error afterwards.
         """
 
     @property

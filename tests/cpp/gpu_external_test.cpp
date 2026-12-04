@@ -1,6 +1,6 @@
 // The path used by the frontends: an engine drawing into the framebuffer of an OpenGL
 // context owned by somebody else. A surfaceless EGL context plays the toolkit.
-#include "test_support.hpp"
+#include "viewer_test_support.hpp"
 
 #include "solid/viewer.hpp"
 
@@ -122,6 +122,8 @@ TEST(GpuExternal, DrawsIntoTheToolkitFramebufferAcrossReattaching) {
     EXPECT_THROW(static_cast<void>(solid::Engine::createExternal(solid::GlBackend::GLX)),
                  solid::ContextError);
 
+    // The render threads end before the toolkit context goes.
+    const solid::test::RenderThreadsJoined joined;
     solid::Viewer viewer;
     viewer.requestResize(size, size);
     viewer.requestSetOption("render.background.color",
@@ -133,7 +135,8 @@ TEST(GpuExternal, DrawsIntoTheToolkitFramebufferAcrossReattaching) {
     for (int cycle = 0; cycle < 2; ++cycle) {
         viewer.attachGraphics(solid::GlBackend::Auto);
         toolkit.bindFramebuffer();
-        EXPECT_TRUE(viewer.renderFrame()) << "cycle " << cycle;
+        ASSERT_TRUE(solid::test::pumpUntilSettled(viewer)) << "cycle " << cycle;
+        EXPECT_TRUE(viewer.presentFrame()) << "cycle " << cycle;
         for (const auto& event : viewer.drainEvents()) {
             if (const auto* failure = std::get_if<solid::OperationFailed>(&event)) {
                 ADD_FAILURE() << failure->message;
@@ -145,6 +148,7 @@ TEST(GpuExternal, DrawsIntoTheToolkitFramebufferAcrossReattaching) {
         EXPECT_LT(corner[2], 10);
         EXPECT_EQ(viewer.sceneModel().lights.size(), 1U);
         viewer.releaseGraphics();
+        ASSERT_TRUE(solid::test::pumpUntilSettled(viewer)) << "cycle " << cycle;
     }
 }
 

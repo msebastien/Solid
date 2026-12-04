@@ -8,6 +8,7 @@ without it, the import fails with an explanation of how to set it.
 
 from __future__ import annotations
 
+import atexit
 from typing import TypeAlias
 
 from ._diagnostics import explain_import_error
@@ -22,6 +23,7 @@ try:
         FormatInfo,
         GestureKind,
         GlBackend,
+        GraphicsFailed,
         IndexDomain,
         LibraryInfo,
         Light,
@@ -56,10 +58,16 @@ except ImportError as error:
 
 from .settings import ViewerSettings  # noqa: E402  (after the guarded import of _core)
 
+# A render thread still running while the interpreter is torn down would crash it. The
+# applications join them earlier, while their display exists; this is for everything else.
+atexit.register(Runtime.join_render_threads)
+
 OptionValue: TypeAlias = bool | int | float | str | list[float] | list[int]
 """Value of a generic option (``bool`` is checked before ``int``)."""
 
-ViewerEvent: TypeAlias = ModelLoaded | LoadFailed | NavigatorChanged | OperationFailed
+ViewerEvent: TypeAlias = (
+    ModelLoaded | LoadFailed | NavigatorChanged | OperationFailed | GraphicsFailed
+)
 """Any event returned by :meth:`Viewer.drain_events`; usable with ``isinstance`` and ``match``."""
 
 __all__ = [
@@ -72,6 +80,7 @@ __all__ = [
     "FormatInfo",
     "GestureKind",
     "GlBackend",
+    "GraphicsFailed",
     "IndexDomain",
     "LibraryInfo",
     "Light",

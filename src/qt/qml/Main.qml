@@ -93,9 +93,11 @@ QtObject {
         }
     }
 
-    // The closed windows wait until the render thread released the graphics (it tells the GUI
-    // thread a moment after the window was hidden). A window that never attached graphics has
-    // nothing to wait for. After 2 s the window is destroyed anyway: a hang is worse.
+    // The closed windows wait until the render thread asked for the release of the graphics (it
+    // tells the GUI thread a moment after the window was hidden); the release itself, which may
+    // wait for a load, does not need the window. A window that never attached graphics has
+    // nothing to wait for. With the basic render loop, the renderer goes only when the window is
+    // destroyed. After 2 s the window is destroyed anyway: a hang is worse.
     readonly property Timer reaper: Timer {
         interval: 20
         repeat: true
@@ -104,7 +106,7 @@ QtObject {
             const waiting = [];
             for (const window of root.closing) {
                 const view = window.view;
-                const released = view === null || !view.hasGraphics;
+                const released = view === null || !view.hasGraphics || view.releaseRequested || view.renderOnGuiThread;
                 if (released || window.closingTicks > 100) {
                     root.forget(window);
                     root.windows = root.windows.filter(other => other !== window);

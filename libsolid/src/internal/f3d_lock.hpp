@@ -35,12 +35,13 @@
 ///   respect to the others (a render is a single f3d call), and a multi-step operation lets
 ///   other engines in between its steps, which is harmless since engines share no state that
 ///   libsolid owns.
-/// - It does not change which OpenGL context is current. The toolkit makes its context
-///   current before calling libsolid and f3d draws without switching contexts, so a thread
-///   that waits for the lock keeps its own context current and uses it after the wait.
-/// - A thread that only queues requests (every Viewer function except attachGraphics(),
-///   attachEngine(), renderFrame() and releaseGraphics()) never takes it, so a GUI thread
-///   never waits for another window's frame.
+/// - It does not change which OpenGL context is current. A thread makes its context current
+///   before using f3d and f3d draws without switching contexts, so a thread that waits for the
+///   lock keeps its own context current and uses it after the wait.
+/// - A Viewer does not take it on the calling thread: its engine lives on its render thread
+///   (internal/render_thread.hpp), and the toolkit thread only copies finished frames
+///   (FrameRing), so a toolkit never waits for a load or for another window's frame. The one
+///   exception: an engine that Viewer::attachEngine() refuses is destroyed on the caller.
 ///
 /// Maintenance: a new call into f3d that touches an engine goes through callF3d(), which takes
 /// the lock. Code that cannot, such as a destructor, declares an F3dLock.
