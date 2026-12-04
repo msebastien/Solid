@@ -136,6 +136,7 @@ All presets use clang++, `SOLID_BUILD_TESTS=ON` and `SOLID_WARNINGS_AS_ERRORS=ON
 | `SOLID_BUILD_TESTS` | `ON` | Build the test suites. |
 | `SOLID_FRONTEND` | `none` | `gtk`, `qt` or `none`. `qt` builds the QML plugin in `src/qt/plugin/`. |
 | `SOLID_WARNINGS_AS_ERRORS` | `OFF` | Adds `-Werror` to the project warnings. |
+| `SOLID_SWITCHING_TESTS` | `OFF` | Registers the optional responsiveness tests of model switching (see [tests/README.md](../tests/README.md)). |
 | `SOLID_F3D_PLUGIN_DIR` | from the f3d package | Directory searched for dynamic f3d plugins. |
 | `Python_EXECUTABLE` | auto | Set to `<project>/.venv/bin/python` when building the Python binding (nanobind must be installed for it). |
 
@@ -218,6 +219,7 @@ ctest --test-dir build-tsan -R viewer
 | `window.gtk.x11-scale2` | GTK | `GDK_BACKEND=x11`, `GDK_SCALE=2` | 2 |
 | `window.gtk_app.wayland`, `.x11`, `.x11-scale2` | The real GTK frontend (`SOLID_FRONTEND=gtk`), same environments | 1, 1, 2 |
 | `window.gtk_app_renderer.*`, `window.gtk_app_user_disable.*`, `window.gtk_app_no_gl.*`, `window.gtk_app_prime.*` | GTK | The real GTK frontend with `GSK_RENDERER`, `GDK_DISABLE` or PRIME offload set (see [tests/README.md](../tests/README.md)) | 1 |
+| `window.gtk_app_switching.*`, `window.qt_app_switching.*` (optional: `SOLID_SWITCHING_TESTS`) | GTK, Qt | Responsiveness of the real frontends while browsing very large OBJ and glTF models (see [tests/README.md](../tests/README.md)) | 1 |
 | `window.qt.wayland` | Qt | `QT_QPA_PLATFORM=wayland` | 1 |
 | `window.qt.xcb` | Qt | `QT_QPA_PLATFORM=xcb` | 1 |
 | `window.qt.wayland-scale2` | Qt | `QT_QPA_PLATFORM=wayland`, `QT_SCALE_FACTOR=2` | 2 |
@@ -569,6 +571,11 @@ rendering and release stay off the GUI thread.
   not verified.
 - **GTK renderers:** the `GSK_RENDERER` variants only get a short run (open one model, check the
   picture). The `vulkan` and `cairo` cells are skipped where GTK cannot use their renderer.
+- **Models with many parts:** with f3d 4.0.1, each load of such a model in the same engine is slower
+  than the one before, also in plain f3d (`scene.clear()`, then `scene.add()`). In a headless
+  engine, loading 15,876-part glTF files in turn took 4, 15, 48, 115 and 213 s; with 3,969 parts,
+  0.7, 1.1, 1.8 and 2.6 s. A new engine for each load does not slow down. Single-part OBJ files of
+  60 MB kept the same load time.
 - **TSan on Qt:** the `tsan` preset runs only the `viewer` suite. The Qt plugin is not run under TSan.
 - **Sanitizers and Python:** the Python and window tests are not registered under ASan or TSan.
 - **Plugin install:** `src/qt/plugin` has no install rules. Use the build tree (`SOLID_QML_IMPORT_PATH`).

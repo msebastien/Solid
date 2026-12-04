@@ -13,6 +13,7 @@ set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 option(SOLID_BUILD_PYTHON "Build the nanobind Python module" OFF)
 option(SOLID_BUILD_TESTS "Build the test suites" ON)
 option(SOLID_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
+option(SOLID_SWITCHING_TESTS "Register the optional responsiveness tests of model switching" OFF)
 
 set(SOLID_FRONTEND "none" CACHE STRING "Graphical frontend to build: gtk, qt or none")
 set_property(CACHE SOLID_FRONTEND PROPERTY STRINGS gtk qt none)
@@ -79,4 +80,9 @@ if(SOLID_BUILD_TESTS)
     if(SOLID_BUILD_PYTHON AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/window/CMakeLists.txt")
         add_subdirectory(tests/window)
     endif()
+endif()
+if(SOLID_SWITCHING_TESTS AND NOT (SOLID_BUILD_TESTS AND SOLID_BUILD_PYTHON
+                                  AND NOT SOLID_FRONTEND STREQUAL "none"))
+    message(WARNING "SOLID_SWITCHING_TESTS registers no test: it needs SOLID_BUILD_TESTS=ON, "
+                    "SOLID_BUILD_PYTHON=ON and SOLID_FRONTEND=gtk or qt.")
 endif()

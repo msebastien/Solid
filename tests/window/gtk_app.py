@@ -16,6 +16,12 @@ of a first model); the spinner goes with the model, with a failure, and comes ba
 attach restores the model; a window closes at once during a load, and ``app.quit`` during a load
 makes the windows disappear at once, then waits for the load and exits cleanly.
 
+``--scenario switching`` browses a folder of very large models of different shapes and colors
+(``--format``: OBJ or binary glTF), written below ``--scratch``, with bursts of "next" and
+"previous" far quicker than a load: every request returns at once, frames keep coming, the position
+follows each one, the model on screen stays under the spinner, the models in between are never
+loaded, and the one requested last is shown, in its color.
+
 ``--scenario view`` is the short one, for the cells that change GTK's environment: step 1, the
 check of step 2, then step 6. It reports the GSK renderer in use, the GL vendor of the 3D view and
 the ``GDK_DISABLE`` value of the process, which test_windows.py judges.
@@ -60,9 +66,14 @@ from window_common import (  # noqa: E402
     DATA_DIR,
     MODEL,
     OTHER_BACKGROUND,
+    SWITCHING_BURSTS,
+    SWITCHING_MODELS,
+    SWITCHING_FORMATS,
+    SWITCHING_LOAD_TIMEOUT,
     SPINNER_COVER,
     SPINNER_MOTION,
     Image,
+    Heartbeat,
     JoinProbe,
     LoadingModels,
     Rect,
@@ -74,8 +85,12 @@ from window_common import (  # noqa: E402
     color_matches,
     colors_around,
     corner_color,
+    large_folder,
+    load_outlasts_a_burst,
+    model_color,
     plain_settings,
     shown,
+    switching_interval,
     without,
 )
 
@@ -106,7 +121,9 @@ class SmokeTest:
         self.window: Any = None  # a SolidWindow: gi types are untyped here
         self.marker: Gtk.Widget | None = None
         self.toasts: list[str] = []
-        self.scratch = scratch  # set for the "loading" scenario
+        self.scenario = scenario
+        self.model_format = "obj"  # of the "switching" scenario
+        self.scratch = scratch  # set for the "loading" and "switching" scenarios
         self.probe: JoinProbe | None = None
         self.quit_at = 0.0
         self.quit_in_flight = False
@@ -193,9 +210,10 @@ class SmokeTest:
 
     def _scenario(self, name: str) -> Generator[Wait, None, None]:
         """The steps of a ``--scenario``."""
-        if name == "loading":
+        if name in ("loading", "switching"):
             assert self.scratch is not None
-            return self.loading_steps(self.scratch)
+            steps = self.loading_steps if name == "loading" else self.switching_steps
+            return steps(self.scratch)
         return {"smoke": self.steps, "view": self.view_steps, "no-gl": self.no_gl_steps}[name]()
 
     def _window_steps(self) -> Generator[Wait, None, Any]:
@@ -787,6 +805,186 @@ class SmokeTest:
         self.quit_at = time.monotonic()
         app.activate_action("quit", None)
 
+    # -- the "switching" scenario -----------------------------------------------------------
+
+    def _spy_on_loads(
+        self, window: Any, started: list[str], loaded: list[str], failures: list[str]
+    ) -> None:
+        """Record the loads, failures and toasts of a window, without changing them.
+
+        The caller must delete ``_handle_event`` and ``show_toast`` of the window before it quits.
+        """
+        handle_event = window._handle_event
+        show_toast = window.show_toast
+
+        def record_event(event: Any) -> None:
+            if isinstance(event, libsolid.LoadStarted):
+                started.append(event.path.name)
+            elif isinstance(event, libsolid.ModelLoaded):
+                loaded.append(event.info.path.name)
+            elif isinstance(event, (libsolid.LoadFailed, libsolid.OperationFailed)):
+                failures.append(str(event))
+            handle_event(event)
+
+        def record_toast(text: str) -> None:
+            self.toasts.append(text)
+            show_toast(text)
+
+        window._handle_event = record_event
+        window.show_toast = record_toast
+
+    def switching_steps(self, scratch: Path) -> Generator[Wait, None, None]:
+        """Switch between very large models far quicker than one of them loads."""
+        report = self.report
+        app = self.app
+        models = large_folder(scratch, self.model_format)
+        colors = [color for _shape, color, _rgb in SWITCHING_MODELS]
+        window = yield from self._window_steps()
+        started: list[str] = []
+        loaded: list[str] = []
+        failures: list[str] = []
+        self._spy_on_loads(window, started, loaded, failures)
+        title = window.window_title.get_title
+        subtitle = window.window_title.get_subtitle
+
+        def idle() -> bool:
+            return bool(not window.viewer.is_loading and self.not_spinning(window))
+
+        app.update_settings(plain_settings(BACKGROUND))
+        opened_at = time.monotonic()
+        window.open_path(models[0])
+        yield Wait(lambda: window.has_model and idle(), "first large model", SWITCHING_LOAD_TIMEOUT)
+        load_seconds = time.monotonic() - opened_at
+        yield self.frames_later(3)
+        yield self._after(0.2)  # a widget just queued for drawing cannot be captured
+        image, view, _marker = self.capture()
+        shown_color = model_color(image, view)
+        report.step(
+            "switching.first_model_shown",
+            title() == models[0].name
+            and subtitle() == f"1 / {len(models)}"
+            and shown_color == colors[0],
+            title=title(),
+            subtitle=subtitle(),
+            load_seconds=round(load_seconds, 2),
+            color=shown_color,
+            megabytes=round(models[0].stat().st_size / 1e6),
+        )
+
+        if not load_outlasts_a_burst(load_seconds):
+            # The premise of the steps below does not hold: test_windows.py skips the test.
+            report.step("switching.load_too_short", True, load_seconds=round(load_seconds, 2))
+            del window._handle_event, window.show_toast
+            self._leave()
+            return
+        interval = switching_interval(load_seconds)
+        index = 0
+        for burst, moves in SWITCHING_BURSTS:
+            before = title()
+            before_color = colors[index]
+            started.clear()
+            loaded.clear()
+            calls: list[float] = []
+            followed: list[bool] = []
+            ticks = [time.monotonic()]
+            presented = window.gl_area.presented
+            first = (index + moves[0]) % len(models)
+            for move in moves:
+                index = (index + move) % len(models)
+                called = time.monotonic()
+                window.activate_action("win.next" if move > 0 else "win.previous", None)
+                calls.append(time.monotonic() - called)
+                followed.append(window.viewer.navigator_state.index == index)
+                until = time.monotonic() + interval
+
+                def sample(end: float = until) -> bool:
+                    ticks.append(time.monotonic())
+                    window.gl_area.queue_render()
+                    return ticks[-1] >= end
+
+                yield Wait(sample, f"{burst}: between two requests")
+            burst_seconds = ticks[-1] - ticks[0]
+            longest = max(b - a for a, b in zip(ticks, ticks[1:]))
+            frames = window.gl_area.presented - presented
+            during = (title(), subtitle(), self.spinning(window), list(loaded))
+            heartbeat = Heartbeat(window.gl_area.queue_render)
+            yield Wait(heartbeat.during(0.15), f"{burst}: before the picture")
+            image, view, _marker = self.capture()
+            heartbeat.resume()
+            during_color = model_color(image, view)
+            still_loading = not loaded
+            target = models[index].name
+            report.step(
+                f"switching.{burst}.requests_return_at_once",
+                max(calls) < 0.1 and all(followed),
+                slowest_call=round(max(calls), 4),
+                position_followed=followed,
+            )
+            report.step(
+                f"switching.{burst}.frames_keep_coming",
+                frames >= len(moves) and longest < 0.5,
+                frames=frames,
+                longest_gap=round(longest, 3),
+            )
+            # Nothing has finished loading yet: the burst is shorter than one load.
+            report.step(
+                f"switching.{burst}.model_stays_under_the_spinner",
+                during == (before, "Loading…", True, [])
+                and still_loading
+                and during_color == before_color,
+                during=during,
+                color=during_color,
+                expected_color=before_color,
+                burst_seconds=round(burst_seconds, 2),
+            )
+
+            yield Wait(heartbeat.until(idle), f"{burst}: loads over", SWITCHING_LOAD_TIMEOUT)
+            # Through the end of the loads and the first frames of the model shown last.
+            report.step(
+                f"switching.{burst}.stays_responsive_while_loading",
+                heartbeat.longest < 0.5,
+                longest_gap=round(heartbeat.longest, 3),
+            )
+            yield self.frames_later(2)
+            yield self._after(0.2)
+            image, view, _marker = self.capture()
+            final_color = model_color(image, view)
+            report.step(
+                f"switching.{burst}.picture_is_of_the_last_request",
+                final_color == colors[index],
+                color=final_color,
+                expected_color=colors[index],
+            )
+            report.step(
+                f"switching.{burst}.ends_on_the_last_request",
+                title() == target
+                and subtitle() == f"{index + 1} / {len(models)}"
+                and window.viewer.navigator_state.current == models[index],
+                expected=target,
+                title=title(),
+                subtitle=subtitle(),
+            )
+            # The load the first request started runs to its end; of the others, only the last
+            # one requested is loaded.
+            expected = [models[first].name, target]
+            report.step(
+                f"switching.{burst}.models_in_between_skipped",
+                started == expected and loaded == expected,
+                requests=len(moves),
+                started=list(started),
+                loaded=list(loaded),
+                expected=expected,
+            )
+
+        report.step(
+            "switching.nothing_failed",
+            not failures and not self.toasts,
+            failures=failures,
+            toasts=list(self.toasts),
+        )
+        del window._handle_event, window.show_toast  # the spies must not keep the window alive
+        self._leave()
+
     # -- driver -----------------------------------------------------------------------------
 
     def _tick(self) -> bool:
@@ -817,7 +1015,7 @@ class SmokeTest:
             status = self.app.run([])
         self.report.step("quit.exit_status", status == 0, status=status)
         self.report.step("quit.joined_the_render_threads", self.probe.started is not None)
-        if self.scratch is not None:
+        if self.scenario == "loading":
             self.probe.judge(
                 self.report, "loading.quit_during_a_load", self.quit_in_flight, self.quit_at
             )
@@ -848,17 +1046,21 @@ def main() -> int:
         help="end with app.quit (windows still open) or by closing every window",
     )
     parser.add_argument(
-        "--scenario", choices=("smoke", "loading", "view", "no-gl"), default="smoke"
+        "--scenario",
+        choices=("smoke", "loading", "switching", "view", "no-gl"),
+        default="smoke",
     )
-    parser.add_argument("--scratch", type=Path, help="where the loading scenario writes models")
+    parser.add_argument("--scratch", type=Path, help="where large models are written")
+    parser.add_argument("--format", choices=SWITCHING_FORMATS, default="obj", dest="model_format")
     arguments = parser.parse_args()
     scratch = None
-    if arguments.scenario == "loading":
+    if arguments.scenario in ("loading", "switching"):
         if arguments.scratch is None:
-            parser.error("--scenario loading needs --scratch")
+            parser.error(f"--scenario {arguments.scenario} needs --scratch")
         scratch = arguments.scratch
     Gtk.init()
     test = SmokeTest(arguments.timeout, arguments.exit, arguments.scenario, scratch)
+    test.model_format = arguments.model_format
     status = test.run()
     test.dispose()
     del test

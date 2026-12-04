@@ -30,7 +30,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from window_common import qt_stderr_problems
+from window_common import SWITCHING_FORMATS, qt_stderr_problems
 
 HERE = Path(__file__).resolve().parent
 HARD_TIMEOUT = 120.0
@@ -244,8 +244,17 @@ def _check(
         assert needle not in stderr and needle not in stdout.replace(
             "RESULT", ""
         ), f"{script} printed {needle!r}{log}"
+    if "switching.load_too_short" in result["steps"]:
+        return  # the other steps did not run: see _skip_if_load_too_short
     wanted = COMMON_STEPS if expected is None else expected
     assert wanted <= set(result["steps"]), f"missing steps {wanted - set(result['steps'])}"
+
+
+def _skip_if_load_too_short(result: dict[str, Any]) -> None:
+    """Skip a "switching" run that could not test anything, once everything else was checked."""
+    if "switching.load_too_short" in result["steps"]:
+        seconds = result["details"]["switching.load_too_short"]["load_seconds"]
+        pytest.skip(f"a model loads in {seconds} s here: too fast to switch during a load")
 
 
 GTK_CELLS = [
@@ -410,6 +419,63 @@ def test_gtk_app_loading(display: str, env: dict[str, str], scale: int, tmp_path
     finally:
         shutil.rmtree(models, ignore_errors=True)  # large files
     _check_unmapped(result, display)
+
+
+SWITCHING_STEPS = frozenset(
+    {
+        "switching.first_model_shown",
+        "switching.nothing_failed",
+        "quit.exit_status",
+        "quit.no_window_left",
+        "quit.joined_the_render_threads",
+    }
+    | {
+        f"switching.{burst}.{check}"
+        for burst in ("forward", "backward", "there_and_back")
+        for check in (
+            "picture_is_of_the_last_request",
+            "stays_responsive_while_loading",
+            "requests_return_at_once",
+            "frames_keep_coming",
+            "model_stays_under_the_spinner",
+            "ends_on_the_last_request",
+            "models_in_between_skipped",
+        )
+    }
+)
+"""Steps of the "switching" scenario of both real frontends."""
+SWITCHING_TIMEOUT = 500.0
+"""The scenario loads seven very large models, one after the other: half a minute on a recent
+laptop. The margin is for slower machines, as loading speed is not what is tested."""
+
+
+def _require_switching_tests() -> None:
+    """They are optional also when pytest runs this file without ctest."""
+    if os.environ.get("SOLID_SWITCHING_TESTS") != "1":
+        pytest.skip("optional: configure with -DSOLID_SWITCHING_TESTS=ON, or set it to 1")
+
+
+@pytest.mark.window
+@pytest.mark.parametrize("model_format", SWITCHING_FORMATS)
+@pytest.mark.parametrize("display, env, scale", GTK_CELLS[:1])
+def test_gtk_app_switching(
+    display: str, env: dict[str, str], scale: int, model_format: str, tmp_path: Path
+) -> None:
+    """Optional: the real GTK application stays responsive while browsing very large models."""
+    _require_switching_tests()
+    models = tmp_path / "models"
+    try:
+        _gtk_app(
+            display,
+            env,
+            tmp_path,
+            "quit",
+            ("--scenario", "switching", "--scratch", str(models), "--format", model_format),
+            SWITCHING_STEPS,
+            SWITCHING_TIMEOUT,
+        )
+    finally:
+        shutil.rmtree(models, ignore_errors=True)  # large files
 
 
 def _check_unmapped(result: dict[str, Any], display: str) -> None:
@@ -715,6 +781,7 @@ def _gtk_app(
     _check(result, stdout, stderr, status, "gtk_app.py", expected)
     if log is not None:
         log.append(stdout + stderr)
+    _skip_if_load_too_short(result)
     return result
 
 
@@ -843,6 +910,16 @@ def test_qt_app_loading(display: str, env: dict[str, str], scale: int) -> None:
     _check_unmapped(result, display)
 
 
+@pytest.mark.window
+@pytest.mark.parametrize("model_format", SWITCHING_FORMATS)
+@pytest.mark.parametrize("display, env, scale", QT_CELLS[:1])
+def test_qt_app_switching(display: str, env: dict[str, str], scale: int, model_format: str) -> None:
+    """Optional: the real Qt application stays responsive while browsing very large models."""
+    _require_switching_tests()
+    extra = ("--format", model_format)
+    _qt_app(display, env, "switching", SWITCHING_STEPS, SWITCHING_TIMEOUT, extra)
+
+
 def _private_runtime_dir(display: str) -> Path:
     """A runtime directory of the test: the single instance socket must not meet the user's own.
 
@@ -864,7 +941,12 @@ def _private_runtime_dir(display: str) -> Path:
 
 
 def _qt_app(
-    display: str, env: dict[str, str], scenario: str, expected: frozenset[str]
+    display: str,
+    env: dict[str, str],
+    scenario: str,
+    expected: frozenset[str],
+    app_timeout: float = QT_APP_TIMEOUT,
+    extra: tuple[str, ...] = (),
 ) -> tuple[dict[str, Any], str, str]:
     if not os.environ.get("SOLID_QT_STAGING"):
         pytest.skip(
@@ -891,8 +973,8 @@ def _qt_app(
             "qt_app.py",
             display,
             isolated,
-            ("--scenario", scenario, "--scratch", str(scratch / "models")),
-            app_timeout=QT_APP_TIMEOUT,
+            ("--scenario", scenario, "--scratch", str(scratch / "models"), *extra),
+            app_timeout=app_timeout,
         )
     finally:
         shutil.rmtree(runtime, ignore_errors=True)
@@ -902,4 +984,5 @@ def _qt_app(
     _check(result, stdout, "\n".join(problems), status, "qt_app.py", expected)
     assert "qml:" not in "\n".join(problems), f"a QML warning was printed:\n{stderr}"
     assert not problems, "unexpected output on stderr:\n" + "\n".join(problems)
+    _skip_if_load_too_short(result)
     return result, stdout, stderr
