@@ -418,6 +418,114 @@ def _check_unmapped(result: dict[str, Any], display: str) -> None:
     assert (watched > 0) == (display == "x11"), f"{watched} X11 windows watched on {display}"
 
 
+GTK_APP_VIEW_STEPS = frozenset(
+    {
+        "app.window_created",
+        "app.display_context_is_desktop_gl",
+        "app.environment",
+        "open.empty_page_first",
+        "open.model_loaded",
+        "open.info_filled",
+        "open.frame",
+        "quit.exit_status",
+        "quit.no_window_left",
+        "quit.joined_the_render_threads",
+    }
+)
+"""Steps of the "view" scenario of the real GTK frontend."""
+
+GTK_APP_NO_GL_STEPS = frozenset(
+    {
+        "app.window_created",
+        "app.environment",
+        "no_gl.context_refused",
+        "no_gl.error_page",
+        "quit.exit_status",
+        "quit.no_window_left",
+        "quit.joined_the_render_threads",
+    }
+)
+"""Steps of the "no-gl" scenario of the real GTK frontend."""
+
+# Renderers GTK does not pick by itself where it was tried (it picks Vulkan on Wayland and GL on
+# X11). The expected GType name is written out: GTK falls back to another renderer silently.
+GTK_RENDERER_CELLS = [
+    pytest.param(
+        "wayland",
+        {"GDK_BACKEND": "wayland", "GSK_RENDERER": "gl"},
+        "GskGLRenderer",
+        id="wayland-gl",
+    ),
+    pytest.param(
+        "x11",
+        {"GDK_BACKEND": "x11", "GSK_RENDERER": "vulkan"},
+        "GskVulkanRenderer",
+        id="x11-vulkan",
+    ),
+    pytest.param(
+        "wayland",
+        {"GDK_BACKEND": "wayland", "GSK_RENDERER": "cairo"},
+        "GskCairoRenderer",
+        id="wayland-cairo",
+    ),
+]
+
+
+@pytest.mark.window
+@pytest.mark.parametrize("display, env, renderer", GTK_RENDERER_CELLS)
+def test_gtk_app_renderer(display: str, env: dict[str, str], renderer: str, tmp_path: Path) -> None:
+    """The 3D view is right under the other GSK renderers.
+
+    A renderer that GTK cannot use here is skipped, except the OpenGL one: without desktop OpenGL
+    the application shows no model at all. The checks of the run come first, so a broken view fails
+    whatever the renderer.
+    """
+    found = _gtk_app_environment(display, env, tmp_path, "view", GTK_APP_VIEW_STEPS)
+    assert found["gdk_disable"] == "gles-api", found
+    if renderer != "GskGLRenderer" and found["renderer"] != renderer:
+        pytest.skip(f"GTK cannot use {renderer} here: it uses {found['renderer']}")
+    assert found["renderer"] == renderer, f"GTK does not use the renderer asked for: {found}"
+
+
+@pytest.mark.window
+@pytest.mark.parametrize(
+    "display, env",
+    [
+        pytest.param(
+            "wayland", {"GDK_BACKEND": "wayland", "GDK_DISABLE": "vulkan"}, id="wayland-vulkan"
+        )
+    ],
+)
+def test_gtk_app_user_disable(display: str, env: dict[str, str], tmp_path: Path) -> None:
+    """A GDK_DISABLE of the user is kept, gles-api is added to it, and GTK honors both."""
+    found = _gtk_app_environment(display, env, tmp_path, "view", GTK_APP_VIEW_STEPS)
+    assert found["gdk_disable"] == "vulkan:gles-api", found
+    assert found["renderer"] != "GskVulkanRenderer", f"the user disabled Vulkan: {found}"
+
+
+@pytest.mark.window
+@pytest.mark.parametrize(
+    "display, env",
+    [
+        pytest.param("wayland", {"GDK_BACKEND": "wayland", "GDK_DISABLE": "all"}, id="wayland"),
+        pytest.param("x11", {"GDK_BACKEND": "x11", "GDK_DISABLE": "all"}, id="x11"),
+    ],
+)
+def test_gtk_app_no_gl(display: str, env: dict[str, str], tmp_path: Path) -> None:
+    """``GDK_DISABLE=all`` is kept as it is: no 3D view, but an error page and a clean quit."""
+    found = _gtk_app_environment(display, env, tmp_path, "no-gl", GTK_APP_NO_GL_STEPS)
+    assert found["gdk_disable"] == "all", found
+
+
+def _gtk_app_environment(
+    display: str, env: dict[str, str], tmp_path: Path, scenario: str, expected: frozenset[str]
+) -> dict[str, Any]:
+    """Run a scenario and return the renderer and the GDK_DISABLE value that the app reported."""
+    result = _gtk_app(display, env, tmp_path, "quit", ("--scenario", scenario), expected)
+    found: dict[str, Any] = result["details"]["app.environment"]
+    return found
+
+
 def _gtk_app(
     display: str,
     env: dict[str, str],

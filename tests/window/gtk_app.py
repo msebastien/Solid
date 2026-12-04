@@ -15,6 +15,13 @@ and the old model stays on screen during a load, under a turning spinner (also o
 of a first model); the spinner goes with the model, with a failure, and comes back while a new
 attach restores the model; a window closes at once during a load, and ``app.quit`` during a load
 makes the windows disappear at once, then waits for the load and exits cleanly.
+
+``--scenario view`` is the short one, for the cells that change GTK's environment: step 1, the
+check of step 2, then step 6. It reports the GSK renderer in use and the ``GDK_DISABLE`` value of
+the process, which test_windows.py judges.
+
+``--scenario no-gl`` expects a ``GDK_DISABLE`` that leaves GTK without OpenGL (``all``): no context
+can be created, opening a model shows the error page, and the application still quits cleanly.
 """
 
 from __future__ import annotations
@@ -22,6 +29,7 @@ from __future__ import annotations
 import argparse
 import gc
 import json
+import os
 import threading
 import time
 import warnings
@@ -78,7 +86,9 @@ CUBE = DATA_DIR / "cube.obj"
 class SmokeTest:
     """Drives one SolidApplication through the steps and records the results."""
 
-    def __init__(self, timeout: float, exit_mode: str, scratch: Path | None = None) -> None:
+    def __init__(
+        self, timeout: float, exit_mode: str, scenario: str = "smoke", scratch: Path | None = None
+    ) -> None:
         from solid_gtk import bootstrap
 
         bootstrap.prepare()
@@ -99,9 +109,7 @@ class SmokeTest:
         self.probe: JoinProbe | None = None
         self.quit_at = 0.0
         self.quit_in_flight = False
-        self.script = Script(
-            self.steps() if scratch is None else self.loading_steps(scratch), self.report
-        )
+        self.script = Script(self._scenario(scenario), self.report)
         self.finished = False
         self._sources: list[int] = []
 
@@ -182,16 +190,33 @@ class SmokeTest:
 
     # -- the script -------------------------------------------------------------------------
 
-    def steps(self) -> Generator[Wait, None, None]:
-        report = self.report
+    def _scenario(self, name: str) -> Generator[Wait, None, None]:
+        """The steps of a ``--scenario``."""
+        if name == "loading":
+            assert self.scratch is not None
+            return self.loading_steps(self.scratch)
+        return {"smoke": self.steps, "view": self.view_steps, "no-gl": self.no_gl_steps}[name]()
+
+    def _window_steps(self) -> Generator[Wait, None, Any]:
+        """Wait for the first window of the application and return it."""
         app = self.app
         yield Wait(lambda: app.get_active_window() is not None, "window")
         window = app.get_active_window()
         assert window is not None and hasattr(window, "gl_area")
         self.window = window
-        report.step(
+        self.report.step(
             "app.window_created", True, on_main_thread=threading.get_ident() == self.main_thread
         )
+        return window
+
+    def _open_steps(self, window: Any) -> Generator[Wait, None, Image]:
+        """Check the display context, add the marker, open the model and check its frame.
+
+        Returns:
+            The picture of the first frame.
+        """
+        report = self.report
+        app = self.app
         # The API of GTK's display context, as in gtk_window.py: it must be desktop GL. This script
         # makes the call of the entry point itself: test_gtk_opengl.py checks that main() does.
         probe = window.get_display().create_gl_context()
@@ -242,7 +267,70 @@ class SmokeTest:
             window.info_name.get_subtitle() == MODEL.name and window.info_button.get_sensitive(),
             points=window.info_points.get_subtitle(),
         )
-        first = self.check_frame("open.frame")
+        return self.check_frame("open.frame")
+
+    def _leave(self) -> None:
+        """End the application as ``--exit`` says.
+
+        "quit": the windows are destroyed by app.quit. "close": every window is closed with
+        win.close, and the application leaves by itself with the last one.
+        """
+        self.window = None
+        self.marker = None
+        if self.exit_mode == "quit":
+            self.app.activate_action("quit", None)
+        else:
+            for each in list(self.app.get_windows()):
+                each.activate_action("win.close", None)
+
+    def _report_environment(self, window: Any) -> None:
+        """Report the GSK renderer of the window and the ``GDK_DISABLE`` value of the process."""
+        renderer = window.get_native().get_renderer()
+        value = os.environ.get("GDK_DISABLE")
+        self.report.step(
+            "app.environment",
+            renderer is not None and value is not None,
+            renderer=None if renderer is None else renderer.__gtype__.name,
+            gdk_disable=value,
+        )
+
+    def view_steps(self) -> Generator[Wait, None, None]:
+        """Open the model, check the frame and quit."""
+        window = yield from self._window_steps()
+        yield from self._open_steps(window)
+        self._report_environment(window)
+        self._leave()
+
+    def no_gl_steps(self) -> Generator[Wait, None, None]:
+        """Without OpenGL in GTK, opening a model shows the error page and nothing breaks."""
+        window = yield from self._window_steps()
+        refusal = None
+        try:
+            window.get_display().create_gl_context().realize()
+        except GLib.Error as error:
+            refusal = error.message
+        self.report.step("no_gl.context_refused", refusal is not None, message=refusal)
+        self._report_environment(window)
+        window.open_path(MODEL)  # the view is shown, hence realized, by the first model
+        yield Wait(lambda: window.stack.get_visible_child_name() == "error", "error page")
+        yield self._after(0.5)  # the page is drawn, and whatever was still queued has run
+        description = window.error_page.get_description()
+        self.report.step(
+            "no_gl.error_page",
+            window.stack.get_visible_child_name() == "error"
+            and bool(description)
+            and not window.has_model
+            and self.not_spinning(window),
+            description=description,
+            subtitle=window.window_title.get_subtitle(),
+        )
+        self._leave()
+
+    def steps(self) -> Generator[Wait, None, None]:
+        report = self.report
+        app = self.app
+        window = yield from self._window_steps()
+        first = yield from self._open_steps(window)
 
         # 3. Browse. Two files of the folder cannot be read: they toast and the walk goes on.
         yield from self.walk_to(window, CUBE)
@@ -337,15 +425,8 @@ class SmokeTest:
         if self.exit_mode == "close":
             yield from self.failed_graphics_steps(app)
 
-        # 6. End. "quit": the windows are destroyed by app.quit. "close": every window is closed
-        # with win.close, and the application leaves by itself with the last one.
-        self.window = None
-        self.marker = None
-        if self.exit_mode == "quit":
-            app.activate_action("quit", None)
-        else:
-            for each in list(app.get_windows()):
-                each.activate_action("win.close", None)
+        # 6. End.
+        self._leave()
 
     def failed_graphics_steps(self, app: Any) -> Generator[Wait, None, None]:
         """A window whose viewer reports ``GraphicsFailed`` shows the error page.
@@ -749,7 +830,9 @@ def main() -> int:
         default="quit",
         help="end with app.quit (windows still open) or by closing every window",
     )
-    parser.add_argument("--scenario", choices=("smoke", "loading"), default="smoke")
+    parser.add_argument(
+        "--scenario", choices=("smoke", "loading", "view", "no-gl"), default="smoke"
+    )
     parser.add_argument("--scratch", type=Path, help="where the loading scenario writes models")
     arguments = parser.parse_args()
     scratch = None
@@ -758,7 +841,7 @@ def main() -> int:
             parser.error("--scenario loading needs --scratch")
         scratch = arguments.scratch
     Gtk.init()
-    test = SmokeTest(arguments.timeout, arguments.exit, scratch)
+    test = SmokeTest(arguments.timeout, arguments.exit, arguments.scenario, scratch)
     status = test.run()
     test.dispose()
     del test

@@ -109,6 +109,9 @@ domain, which `i18n.py` binds in the C library as well as in Python.
 - `ctest --test-dir build -R window.gtk`: `gtk_window` (the GL recipe) and `gtk_app` (the real
   application, driven through its actions) on Wayland, X11 and X11 at scale 2. They need a graphical
   session, and a skip is not a pass. The app test keeps its preferences in a temporary directory.
+  Other `gtk_app_*` cells run the application with other GSK renderers and with a `GDK_DISABLE` set
+  by the user, and [tests/README.md](../../tests/README.md) has a manual checklist for other GPUs
+  and GTK versions.
   See [Running the tests](../../libsolid/README.md#running-the-tests).
 
 `gtk4-builder-tool` cannot validate the `.ui` files because it does not know the libadwaita types:
