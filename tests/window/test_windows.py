@@ -447,9 +447,10 @@ GTK_APP_NO_GL_STEPS = frozenset(
 )
 """Steps of the "no-gl" scenario of the real GTK frontend."""
 
-# GSK renderers to ask GTK for. Where it was tried, GTK picks Vulkan by itself on Wayland and GL on
-# X11: wayland-vulkan records that Vulkan works there, even when it stops being the default. The
-# expected GType name is written out: GTK falls back to another renderer silently.
+# GSK renderers to ask GTK for: all three on both displays. Where it was tried, GTK picks Vulkan by
+# itself on Wayland and GL on X11: wayland-vulkan and x11-gl record that those work there, even when
+# they stop being the default. The expected GType name is written out: GTK falls back to another
+# renderer silently.
 GTK_RENDERER_CELLS = [
     pytest.param(
         "wayland",
@@ -464,16 +465,28 @@ GTK_RENDERER_CELLS = [
         id="wayland-vulkan",
     ),
     pytest.param(
+        "wayland",
+        {"GDK_BACKEND": "wayland", "GSK_RENDERER": "cairo"},
+        "GskCairoRenderer",
+        id="wayland-cairo",
+    ),
+    pytest.param(
+        "x11",
+        {"GDK_BACKEND": "x11", "GSK_RENDERER": "gl"},
+        "GskGLRenderer",
+        id="x11-gl",
+    ),
+    pytest.param(
         "x11",
         {"GDK_BACKEND": "x11", "GSK_RENDERER": "vulkan"},
         "GskVulkanRenderer",
         id="x11-vulkan",
     ),
     pytest.param(
-        "wayland",
-        {"GDK_BACKEND": "wayland", "GSK_RENDERER": "cairo"},
+        "x11",
+        {"GDK_BACKEND": "x11", "GSK_RENDERER": "cairo"},
         "GskCairoRenderer",
-        id="wayland-cairo",
+        id="x11-cairo",
     ),
 ]
 
@@ -483,7 +496,7 @@ GTK_RENDERER_CELLS = [
 def test_gtk_app_renderer(display: str, env: dict[str, str], renderer: str, tmp_path: Path) -> None:
     """The 3D view is right under each GSK renderer asked for.
 
-    A renderer that GTK cannot use here is skipped, except the OpenGL one: without desktop OpenGL
+    A renderer that GTK cannot use here is skipped, except the OpenGL ones: without desktop OpenGL
     the application shows no model at all. The checks of the run come first, so a broken view fails
     whatever the renderer.
     """
