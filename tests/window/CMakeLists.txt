@@ -80,6 +80,7 @@ if(TARGET solid_gtk_package)
         "gtk_app_loading|wayland"
         "gtk_app_loading|x11"
         "gtk_app_renderer|wayland-gl"
+        "gtk_app_renderer|wayland-vulkan"
         "gtk_app_renderer|x11-vulkan"
         "gtk_app_renderer|wayland-cairo"
         "gtk_app_user_disable|wayland-vulkan"
