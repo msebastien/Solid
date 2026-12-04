@@ -447,14 +447,21 @@ GTK_APP_NO_GL_STEPS = frozenset(
 )
 """Steps of the "no-gl" scenario of the real GTK frontend."""
 
-# Renderers GTK does not pick by itself where it was tried (it picks Vulkan on Wayland and GL on
-# X11). The expected GType name is written out: GTK falls back to another renderer silently.
+# GSK renderers to ask GTK for. Where it was tried, GTK picks Vulkan by itself on Wayland and GL on
+# X11: wayland-vulkan records that Vulkan works there, even when it stops being the default. The
+# expected GType name is written out: GTK falls back to another renderer silently.
 GTK_RENDERER_CELLS = [
     pytest.param(
         "wayland",
         {"GDK_BACKEND": "wayland", "GSK_RENDERER": "gl"},
         "GskGLRenderer",
         id="wayland-gl",
+    ),
+    pytest.param(
+        "wayland",
+        {"GDK_BACKEND": "wayland", "GSK_RENDERER": "vulkan"},
+        "GskVulkanRenderer",
+        id="wayland-vulkan",
     ),
     pytest.param(
         "x11",
@@ -474,7 +481,7 @@ GTK_RENDERER_CELLS = [
 @pytest.mark.window
 @pytest.mark.parametrize("display, env, renderer", GTK_RENDERER_CELLS)
 def test_gtk_app_renderer(display: str, env: dict[str, str], renderer: str, tmp_path: Path) -> None:
-    """The 3D view is right under the other GSK renderers.
+    """The 3D view is right under each GSK renderer asked for.
 
     A renderer that GTK cannot use here is skipped, except the OpenGL one: without desktop OpenGL
     the application shows no model at all. The checks of the run come first, so a broken view fails

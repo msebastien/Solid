@@ -11,7 +11,7 @@ are in [libsolid/README.md](../libsolid/README.md#running-the-tests).
 | `qt` | `tests/qt/` (33 tests, plus 4 static checks) | offscreen Qt | The QML plugin converts values and behaves as a QML item without any OpenGL. |
 | `python` | `tests/python/` | none | The Python binding, the toolkit-free frontend code and the shared `solid_common` package. |
 | `gtk` | `tests/gtk/` (4 checks) | none | The GTK data files are valid and complete. |
-| `window` | `tests/window/` (15 cells with the Qt frontend, 16 with GTK) | graphical session | The real toolkits and the real applications work end to end. |
+| `window` | `tests/window/` (15 cells with the Qt frontend, 17 with GTK) | graphical session | The real toolkits and the real applications work end to end. |
 
 Test models are in `tests/data/`: `cube.obj` (6 cells), `asym.obj` (two triangles, one large and
 one tiny, so that a flipped or mirrored picture is detected), and the broken files `broken.obj`,
@@ -304,7 +304,7 @@ not a pass**. The cells for a frontend are registered only when that frontend is
   and, before that, that a window whose graphics fail shows the error page.
 - `window.gtk_app_renderer.*`: a short run of the real GTK application (check that the display
   context is desktop OpenGL, open a model, check the picture, quit with nothing leaked) with
-  `GSK_RENDERER` set: `gl` and `cairo` on Wayland, `vulkan` on X11. Each checks that GTK really uses
+  `GSK_RENDERER` set: `gl`, `vulkan` and `cairo` on Wayland, `vulkan` on X11. Each checks that GTK really uses
   that renderer, because it falls back to another one without failing. The `vulkan` and `cairo`
   cells are skipped where GTK cannot use their renderer. The `gl` cell fails there: without desktop
   OpenGL the application shows no model. A desktop OpenGL context or picture that is wrong fails
@@ -353,9 +353,10 @@ not a pass**. The cells for a frontend are registered only when that frontend is
   and whether a compositor raises a window on a second launch.
 - That the spinner turns means that two captures differ under it; the animation is not judged.
   No assistive technology reads its accessible name in a test.
-- The renderers of `window.gtk_app_renderer.*` are not the default ones on the machine where they
-  were chosen (AMD, GTK 4.24: Vulkan on Wayland, GL on X11). Where GTK has other defaults, a cell may
-  test the default again, and `window.gtk_app_user_disable.*` proves less if Vulkan was not going to
+- On the machine where the `window.gtk_app_renderer.*` cells were chosen (AMD, GTK 4.24: Vulkan by
+  default on Wayland, GL on X11), `wayland-vulkan` asks for the default renderer: it is there for
+  information, and the others ask for a non-default one. Where GTK has other defaults, another cell
+  may test the default again, and `window.gtk_app_user_disable.*` proves less if Vulkan was not going to
   be used anyway.
 - On Wayland, no client can ask whether a window is gone: the quit during a load only shows that the
   application had no window left when it started to wait.
@@ -374,7 +375,7 @@ F=gtk                                                # or qt
 cmake --preset debug -B build-check-$F -DSOLID_BUILD_PYTHON=ON -DSOLID_FRONTEND=$F \
       -DPython_EXECUTABLE="$PWD/.venv/bin/python"
 cmake --build build-check-$F -j
-ctest --test-dir build-check-$F -N -L window         # lists 16 tests with GTK, 15 with Qt
+ctest --test-dir build-check-$F -N -L window         # lists 17 tests with GTK, 15 with Qt
 ctest --test-dir build-check-$F -L window --output-on-failure
 ```
 
