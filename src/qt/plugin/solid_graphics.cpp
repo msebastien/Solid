@@ -15,6 +15,8 @@ bool SolidGraphics::configureGraphics() {
     }
     QQuickWindow::setGraphicsApi(QSGRendererInterface::OpenGL);
     QSurfaceFormat format;
+    // Left unset, Qt may pick OpenGL ES (it does on NVIDIA Wayland), which libsolid refuses.
+    format.setRenderableType(QSurfaceFormat::OpenGL);
     format.setVersion(3, 2);
     format.setProfile(QSurfaceFormat::CoreProfile);
     format.setDepthBufferSize(24);

@@ -11,5 +11,4 @@
 - Upstream VTK: upload large buffers in pieces (or through a persistent mapping), so a new model does not stall the other GL threads on NVIDIA.
 - Upstream f3d: make `ui.loader_progress` gate the progress bar, and create the Dear ImGui context outside `Renderer::Initialize`.
 - Offscreen rendering with readback on a second GPU (AMD display, NVIDIA rendering) showed no stall on a hybrid laptop; it crashed on Qt X11/GLX with NVIDIA.
-- Fix: on NVIDIA Wayland the Qt frontend gets an OpenGL ES context and shows the graphics error page: `src/qt/plugin/solid_graphics.cpp` sets no renderable type. `format.setRenderableType(QSurfaceFormat::OpenGL)` before `setVersion(3, 2)` fixed it in a scratch copy.
 - Fix: ThreadSanitizer race on Mesa when offscreen engines are created concurrently: `offscreenEglAvailable()` (`Engine::createOffscreen`) probes EGL without the f3d lock while VTK reads the display's extension string. Likely fix, untried: take the lock before the probe.
