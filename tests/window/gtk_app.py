@@ -27,6 +27,7 @@ can be created, opening a model shows the error page, and the application still 
 from __future__ import annotations
 
 import argparse
+import ctypes
 import gc
 import json
 import os
@@ -283,14 +284,30 @@ class SmokeTest:
             for each in list(self.app.get_windows()):
                 each.activate_action("win.close", None)
 
+    @staticmethod
+    def _gl_vendor(area: Any) -> str | None:
+        """The ``GL_VENDOR`` of the 3D view's context, or None if it has none."""
+        if not area.get_realized() or area.get_context() is None:
+            return None
+        area.make_current()
+        try:
+            library = ctypes.CDLL("libOpenGL.so.0")
+        except OSError:
+            library = ctypes.CDLL("libGL.so.1")
+        library.glGetString.argtypes = [ctypes.c_uint]
+        library.glGetString.restype = ctypes.c_char_p
+        vendor = library.glGetString(0x1F00)  # GL_VENDOR
+        return None if vendor is None else vendor.decode(errors="replace")
+
     def _report_environment(self, window: Any) -> None:
-        """Report the GSK renderer of the window and the ``GDK_DISABLE`` value of the process."""
+        """Report the GSK renderer, the GPU of the 3D view and the ``GDK_DISABLE`` value."""
         renderer = window.get_native().get_renderer()
         value = os.environ.get("GDK_DISABLE")
         self.report.step(
             "app.environment",
             renderer is not None and value is not None,
             renderer=None if renderer is None else renderer.__gtype__.name,
+            gl_vendor=self._gl_vendor(window.gl_area),
             gdk_disable=value,
         )
 
