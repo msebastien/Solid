@@ -524,11 +524,75 @@ def test_gtk_app_no_gl(display: str, env: dict[str, str], tmp_path: Path) -> Non
     assert found["gdk_disable"] == "all", found
 
 
+# What the prime-run script sets: render on the NVIDIA GPU. Set here, so that the script is not
+# needed.
+PRIME_OFFLOAD = {
+    "__NV_PRIME_RENDER_OFFLOAD": "1",
+    "__VK_LAYER_NV_optimus": "NVIDIA_only",
+    "__GLX_VENDOR_LIBRARY_NAME": "nvidia",
+}
+NVIDIA_DRIVER = Path("/proc/driver/nvidia/version")
+"""Present while the proprietary NVIDIA driver is loaded."""
+NVIDIA_PCI_VENDOR = 0x10DE
+
+
+def _vulkan_vendor(log: str) -> int | None:
+    """The PCI vendor of the Vulkan device that GTK says it uses (``GDK_DEBUG=vulkan``)."""
+    used = re.search(r"Using Vulkan device (\d+)", log)
+    if used is None:
+        return None
+    pattern = rf"Vulkan Device {used.group(1)}:.*?Vendor ID: 0x([0-9A-Fa-f]+)"
+    found = re.search(pattern, log, re.DOTALL)
+    return None if found is None else int(found.group(1), 16)
+
+
+@pytest.mark.window
+@pytest.mark.parametrize(
+    "display, renderer",
+    [
+        pytest.param("wayland", "gl", id="wayland-gl"),
+        pytest.param("wayland", "vulkan", id="wayland-vulkan"),
+        pytest.param("x11", "gl", id="x11-gl"),
+        pytest.param("x11", "vulkan", id="x11-vulkan"),
+    ],
+)
+def test_gtk_app_prime(display: str, renderer: str, tmp_path: Path) -> None:
+    """The application on the NVIDIA GPU through PRIME offload: where the 3D view got no context.
+
+    Skipped without the NVIDIA driver, and for Vulkan where GTK cannot use it.
+    """
+    if not NVIDIA_DRIVER.exists():
+        pytest.skip("no NVIDIA driver is loaded: PRIME offload cannot be tested")
+    env = {"GDK_BACKEND": display, "GSK_RENDERER": renderer, **PRIME_OFFLOAD}
+    if renderer == "vulkan":
+        env["GDK_DEBUG"] = "vulkan"  # the only way to learn which device GTK renders with
+    log: list[str] = []
+    found = _gtk_app_environment(display, env, tmp_path, "view", GTK_APP_VIEW_STEPS, log)
+    assert "NVIDIA" in str(found["gl_vendor"]), f"the 3D view is not on the NVIDIA GPU: {found}"
+    if renderer == "gl":
+        assert found["renderer"] == "GskGLRenderer", found
+        return
+    if found["renderer"] != "GskVulkanRenderer":
+        pytest.skip(f"GTK cannot use Vulkan here: it uses {found['renderer']}")
+    vendor = _vulkan_vendor(log[0])
+    if vendor is None:
+        pytest.skip("GTK did not say which Vulkan device it uses")
+    assert vendor == NVIDIA_PCI_VENDOR, f"GTK's Vulkan device has PCI vendor {vendor:#x}"
+
+
 def _gtk_app_environment(
-    display: str, env: dict[str, str], tmp_path: Path, scenario: str, expected: frozenset[str]
+    display: str,
+    env: dict[str, str],
+    tmp_path: Path,
+    scenario: str,
+    expected: frozenset[str],
+    log: list[str] | None = None,
 ) -> dict[str, Any]:
-    """Run a scenario and return the renderer and the GDK_DISABLE value that the app reported."""
-    result = _gtk_app(display, env, tmp_path, "quit", ("--scenario", scenario), expected)
+    """Run a scenario and return what the app reported about its environment.
+
+    The output of the app is appended to ``log``, if given.
+    """
+    result = _gtk_app(display, env, tmp_path, "quit", ("--scenario", scenario), expected, log=log)
     found: dict[str, Any] = result["details"]["app.environment"]
     return found
 
@@ -541,6 +605,7 @@ def _gtk_app(
     extra: tuple[str, ...] = (),
     expected: frozenset[str] = GTK_APP_STEPS,
     app_timeout: float = APP_TIMEOUT,
+    log: list[str] | None = None,
 ) -> dict[str, Any]:
     if not os.environ.get("SOLID_GTK_STAGING"):
         pytest.skip(
@@ -556,6 +621,8 @@ def _gtk_app(
         "gtk", "gtk_app.py", display, isolated, ("--exit", exit_mode, *extra), app_timeout
     )
     _check(result, stdout, stderr, status, "gtk_app.py", expected)
+    if log is not None:
+        log.append(stdout + stderr)
     return result
 
 

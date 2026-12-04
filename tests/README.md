@@ -11,7 +11,7 @@ are in [libsolid/README.md](../libsolid/README.md#running-the-tests).
 | `qt` | `tests/qt/` (33 tests, plus 4 static checks) | offscreen Qt | The QML plugin converts values and behaves as a QML item without any OpenGL. |
 | `python` | `tests/python/` | none | The Python binding, the toolkit-free frontend code and the shared `solid_common` package. |
 | `gtk` | `tests/gtk/` (4 checks) | none | The GTK data files are valid and complete. |
-| `window` | `tests/window/` (15 cells with the Qt frontend, 17 with GTK) | graphical session | The real toolkits and the real applications work end to end. |
+| `window` | `tests/window/` (15 cells with the Qt frontend, 21 with GTK) | graphical session | The real toolkits and the real applications work end to end. |
 
 Test models are in `tests/data/`: `cube.obj` (6 cells), `asym.obj` (two triangles, one large and
 one tiny, so that a flipped or mirrored picture is detected), and the broken files `broken.obj`,
@@ -315,6 +315,10 @@ not a pass**. The cells for a frontend are registered only when that frontend is
 - `window.gtk_app_no_gl.*` (Wayland and X11): `GDK_DISABLE=all` is left as it is, so GTK has no
   OpenGL at all. Creating a context fails, opening a model shows the error page, and the application
   quits with status 0. There is no picture to check.
+- `window.gtk_app_prime.*` (`gl` and `vulkan` on Wayland and X11): the same short run on the NVIDIA
+  GPU, with the variables that `prime-run` sets. The 3D view must be drawn by NVIDIA, and so must
+  GTK in the `vulkan` cells. They are skipped without the proprietary NVIDIA driver, and the
+  `vulkan` ones also where GTK cannot use Vulkan or does not say which device it uses.
 - `window.qt_app.*` (Wayland, X11, X11 at scale 2): the real Qt application started through its real
   entry point, with real key, mouse and wheel events and the pixels of `grabWindow`:
   - opening from the command line, browsing past the broken files (the toast texts are asserted),
@@ -375,21 +379,23 @@ F=gtk                                                # or qt
 cmake --preset debug -B build-check-$F -DSOLID_BUILD_PYTHON=ON -DSOLID_FRONTEND=$F \
       -DPython_EXECUTABLE="$PWD/.venv/bin/python"
 cmake --build build-check-$F -j
-ctest --test-dir build-check-$F -N -L window         # lists 17 tests with GTK, 15 with Qt
+ctest --test-dir build-check-$F -N -L window         # lists 21 tests with GTK, 15 with Qt
 ctest --test-dir build-check-$F -L window --output-on-failure
 ```
 
 A run counts only if all those tests are listed (a test that is not registered is not reported as
-skipped) and the summary lists no skipped test: **a skip is not a pass**. The exception is a
-`window.gtk_app_renderer.*` cell skipped because GTK cannot use that renderer: note it. Note the
-GPU, the driver, the GTK or Qt version and the compositor with the result.
+skipped) and the summary lists no skipped test: **a skip is not a pass**. The exceptions are a
+`window.gtk_app_renderer.*` cell skipped because GTK cannot use that renderer, and the
+`window.gtk_app_prime.*` cells on a machine without an NVIDIA GPU: note them. Note the GPU, the
+driver, the GTK or Qt version and the compositor with the result.
 
 - [ ] **NVIDIA as the only or the primary GPU** (the compositor runs on it too). Run the commands
   above with both frontends.
 - [ ] **NVIDIA through PRIME offload** (hybrid laptop):
   `prime-run ctest --test-dir build-check-$F -L window --output-on-failure`. The compositor stays on the
-  other GPU, so this does not replace the previous item. The cells do not report which GPU drew.
-  With a GTK build, `GDK_DEBUG=opengl prime-run build-check-gtk/bin/solid` must print `Vendor: NVIDIA`.
+  other GPU, so this does not replace the previous item. With a GTK build, the
+  `window.gtk_app_prime.*` cells check that NVIDIA draws, also without `prime-run`: they must pass,
+  not be skipped. The other cells do not report which GPU drew.
 - [ ] **Intel graphics.** Run the commands above with both frontends.
 - [ ] **GTK 4.19.4**, the oldest supported version. Run the commands above with the GTK frontend.
 - [ ] **GTK releases newer than 4.24.** The same. GTK does not guarantee its environment variables:

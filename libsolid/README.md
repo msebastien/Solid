@@ -217,7 +217,7 @@ ctest --test-dir build-tsan -R viewer
 | `window.gtk.x11` | GTK | `GDK_BACKEND=x11` | 1 |
 | `window.gtk.x11-scale2` | GTK | `GDK_BACKEND=x11`, `GDK_SCALE=2` | 2 |
 | `window.gtk_app.wayland`, `.x11`, `.x11-scale2` | The real GTK frontend (`SOLID_FRONTEND=gtk`), same environments | 1, 1, 2 |
-| `window.gtk_app_renderer.*`, `window.gtk_app_user_disable.*`, `window.gtk_app_no_gl.*` | GTK | The real GTK frontend with `GSK_RENDERER` or `GDK_DISABLE` set (see [tests/README.md](../tests/README.md)) | 1 |
+| `window.gtk_app_renderer.*`, `window.gtk_app_user_disable.*`, `window.gtk_app_no_gl.*`, `window.gtk_app_prime.*` | GTK | The real GTK frontend with `GSK_RENDERER`, `GDK_DISABLE` or PRIME offload set (see [tests/README.md](../tests/README.md)) | 1 |
 | `window.qt.wayland` | Qt | `QT_QPA_PLATFORM=wayland` | 1 |
 | `window.qt.xcb` | Qt | `QT_QPA_PLATFORM=xcb` | 1 |
 | `window.qt.wayland-scale2` | Qt | `QT_QPA_PLATFORM=wayland`, `QT_SCALE_FACTOR=2` | 2 |
