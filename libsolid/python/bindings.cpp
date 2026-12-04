@@ -962,6 +962,16 @@ static void bindValueTypes(nb::module_& m) {
 
 /// Registers the viewer events, which are what Viewer.drain_events() returns.
 static void bindEvents(nb::module_& m) {
+    nb::class_<LoadStarted>(m, "LoadStarted",
+                            "A model is about to be loaded: published, and the notifier called, "
+                            "before the load starts.")
+        .def_ro("path", &LoadStarted::path, "The file being loaded.")
+        .def("__repr__",
+             [](const LoadStarted& event) {
+                 return toStr(std::format("LoadStarted(path={})", quote(event.path)));
+             })
+        .attr("__match_args__") = nb::make_tuple("path");
+
     nb::class_<ModelLoaded>(m, "ModelLoaded",
                             "A model was loaded (or reloaded after a graphics re-attach).")
         .def_ro("info", &ModelLoaded::info)
@@ -1412,6 +1422,12 @@ static void bindViewer(nb::module_& m) {
              "GUI thread. Exceptions it raises are reported through sys.unraisablehook and "
              "swallowed.")
         .def("drain_events", bound<P, &V::drainEvents>(), "Takes the pending events.")
+        .def_prop_ro("is_loading", bound<P, &V::isLoading>(),
+                     "A model is being loaded or waits to be: from an accepted request (or an "
+                     "attach with a model to restore) until the outcome of the last pending "
+                     "load. False after release_graphics() until the next request or attach, "
+                     "and after a graphics failure. Read it again after your own calls: they "
+                     "do not all call the notifier.")
         .def_prop_ro("needs_redraw", bound<P, &V::needsRedraw>(),
                      "A frame newer than the last presented one is ready.")
         .def_prop_ro("navigator_state", bound<P, &V::navigatorState>())

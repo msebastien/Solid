@@ -49,6 +49,18 @@ struct NavigatorState {
     bool operator==(const NavigatorState&) const = default;
 };
 
+/// @brief A model is about to be loaded: for a request, a navigation or the restore of the scene
+///        after graphics were attached again.
+///
+/// Published, and the notifier called, before the load starts; the events of what was done
+/// before it are published by then. One ModelLoaded or LoadFailed follows, unless the load is
+/// cut short by an error reported as OperationFailed, by the destruction of the viewer or by
+/// Runtime::joinRenderThreads().
+/// @see Viewer::isLoading()
+struct LoadStarted {
+    std::filesystem::path path; ///< The file being loaded.
+};
+
 /// @brief A model was loaded, or reloaded after graphics were attached again.
 struct ModelLoaded {
     ModelInfo info; ///< The loaded model.
@@ -80,8 +92,8 @@ struct GraphicsFailed {
 };
 
 /// @brief Notification delivered to the GUI through Viewer::drainEvents().
-using ViewerEvent =
-    std::variant<ModelLoaded, LoadFailed, NavigatorChanged, OperationFailed, GraphicsFailed>;
+using ViewerEvent = std::variant<ModelLoaded, LoadFailed, NavigatorChanged, OperationFailed,
+                                 GraphicsFailed, LoadStarted>;
 
 // --- Viewer ---
 
@@ -286,6 +298,20 @@ public:
 
     /// @brief Whether releaseGraphics() was called for the latest attach.
     [[nodiscard]] bool releaseRequested() const noexcept;
+
+    /// @brief Whether a model is being loaded or waits to be: what a spinner shows.
+    ///
+    /// True from an accepted open or navigation request (already when the request function
+    /// returns), and from an attach that has a model to restore, until the outcome of the last
+    /// pending load is published: it stays true between consecutive loads, and is false when
+    /// the handler of the last ModelLoaded or LoadFailed runs. A request made while no
+    /// graphics are attached is queued and counts too.
+    ///
+    /// False when nothing is going to load: releaseGraphics() makes it false, although a load
+    /// already running finishes and a queued request is kept, until the next request or
+    /// attach. It is also false after GraphicsFailed, after attachGraphics() threw for the
+    /// lack of a context (until an attach succeeds), and after Runtime::joinRenderThreads().
+    [[nodiscard]] bool isLoading() const noexcept;
 
     /// @brief Why the graphics failed, if they did. Latched for the life of the viewer.
     [[nodiscard]] std::optional<std::string> graphicsError() const;

@@ -11,9 +11,10 @@ the actions and the public methods that the menus and shortcuts call. Steps:
 6. quit through ``app.quit``: windows are destroyed, graphics released, nothing leaked.
 
 ``--scenario loading`` instead loads large models, written below ``--scratch``: frames keep coming
-and the old model stays on screen during a load, a window closes at once during a load, and
-``app.quit`` during a load makes the windows disappear at once, then waits for the load and exits
-cleanly.
+and the old model stays on screen during a load, under a turning spinner (also over the empty view
+of a first model); the spinner goes with the model, with a failure, and comes back while a new
+attach restores the model; a window closes at once during a load, and ``app.quit`` during a load
+makes the windows disappear at once, then waits for the load and exits cleanly.
 """
 
 from __future__ import annotations
@@ -46,6 +47,8 @@ from window_common import (  # noqa: E402
     DATA_DIR,
     MODEL,
     OTHER_BACKGROUND,
+    SPINNER_COVER,
+    SPINNER_MOTION,
     Image,
     JoinProbe,
     LoadingModels,
@@ -54,10 +57,13 @@ from window_common import (  # noqa: E402
     Script,
     Wait,
     analyze_frame,
+    changed_in,
     color_matches,
+    colors_around,
     corner_color,
     plain_settings,
     shown,
+    without,
 )
 
 HERE = Path(__file__).resolve().parent
@@ -136,6 +142,27 @@ class SmokeTest:
         if window is self.window and self.marker is not None:
             marker = self._rect(self.marker, overlay)
         return image.copy(), self._rect(window.gl_area, overlay), marker
+
+    def spinner_rect(self, window: Any) -> Rect:
+        """Bounds of the spinner and its backdrop in the pictures of :meth:`capture`."""
+        return self._rect(window.loading_box, window.view_overlay)
+
+    @staticmethod
+    def spinning(window: Any) -> bool:
+        """Whether the spinner is on screen and the subtitle says so."""
+        return bool(
+            window.loading_box.get_mapped()
+            and window.loading_spinner.get_mapped()
+            and window.window_title.get_subtitle() == "Loading…"
+        )
+
+    @staticmethod
+    def not_spinning(window: Any) -> bool:
+        """Whether neither the spinner nor "Loading…" shows."""
+        return bool(
+            not window.loading_box.get_visible()
+            and window.window_title.get_subtitle() != "Loading…"
+        )
 
     def frames_later(self, count: int, window: Any = None) -> Wait:
         """Wait until the last requests are on screen, then for a few more frames."""
@@ -323,7 +350,10 @@ class SmokeTest:
         yield Wait(lambda: window.stack.get_visible_child_name() == "error", "error page")
         description = window.error_page.get_description()
         self.report.step(
-            "failure.error_page", "shutting down" in description, description=description
+            "failure.error_page",
+            "shutting down" in description and self.not_spinning(window),
+            description=description,
+            subtitle=window.window_title.get_subtitle(),
         )
 
     def input_steps(self, window: Any) -> Generator[Wait, None, None]:
@@ -441,6 +471,90 @@ class SmokeTest:
         until = time.monotonic() + seconds
         return Wait(lambda: time.monotonic() >= until, f"pause {seconds}", seconds + 10)
 
+    def second_window_loading_steps(
+        self, app: Any, second: Any, models: LoadingModels
+    ) -> Generator[Wait, None, None]:
+        """The spinner in a window without a model yet, after a failure and during a restore.
+
+        Leaves ``second`` loading another model, with the large one on screen.
+        """
+        report = self.report
+        toasts: list[str] = []
+        show_toast = second.show_toast
+
+        def record_toast(text: str) -> None:
+            toasts.append(text)
+            show_toast(text)
+
+        second.show_toast = record_toast
+        second.open_path(models.large)
+        yield self._after(0.8)
+        # Before the first model of a window arrives, its view holds nothing undefined: one color
+        # around the spinner.
+        image, view, _marker = self.capture(second)
+        spinning = self.spinning(second)
+        box = self.spinner_rect(second)
+        yield self._after(0.25)
+        later = self.capture(second)[0]
+        loading = not second.has_model
+        colors = colors_around(image, view, box)
+        report.step(
+            "loading.empty_view_is_clean",
+            loading and colors == 1,
+            load_in_progress=loading,
+            colors=colors,
+        )
+        left, top, right, bottom = box
+        drawn = len(np.unique(image[top:bottom, left:right].reshape(-1, 4), axis=0))
+        moved = changed_in(image, later, box)
+        report.step(
+            "loading.spinner_over_empty_view",
+            loading and spinning and drawn > 2 and moved > SPINNER_MOTION,
+            colors_of_the_spinner=drawn,
+            moved_pixels=moved,
+        )
+
+        # A load that fails after the one in progress: the spinner stays until the failure.
+        second.open_path(DATA_DIR / "broken.glb")
+        spinning = self.spinning(second)
+        yield Wait(lambda: not second.loading_box.get_visible(), "both loads over", 60.0)
+        yield self.frames_later(2, second)
+        failed = [text for text in toasts if "broken.glb" in text]
+        report.step(
+            "loading.spinner_gone_after_failure",
+            spinning
+            and len(failed) == 1
+            and self.not_spinning(second)
+            and second.window_title.get_title() == models.large.name,
+            toasts=list(toasts),
+        )
+
+        # The area is unrealized and realized again: the new engine loads the model again.
+        overlay, area = second.view_overlay, second.gl_area
+        said, folder = list(toasts), app.last_folder
+        overlay.set_child(None)
+        yield Wait(lambda: not second.viewer.has_graphics, "release")
+        idle = self.not_spinning(second)
+        overlay.set_child(area)
+        yield Wait(lambda: self.spinning(second), "spinner of the restore", 5.0)
+        yield Wait(lambda: not second.loading_box.get_visible(), "model restored", 60.0)
+        yield self.frames_later(2, second)
+        report.step(
+            "loading.restore_shows_spinner",
+            idle
+            and self.not_spinning(second)
+            and second.window_title.get_title() == models.large.name
+            and toasts == said
+            and app.last_folder == folder,
+            toasts_before=len(said),
+            toasts_after=len(toasts),
+            last_folder=str(app.last_folder),
+        )
+        del second.show_toast  # the spy must not keep the window alive
+
+        second.open_path(models.other_large)
+        yield self._after(0.5)
+
     def loading_steps(self, scratch: Path) -> Generator[Wait, None, None]:
         """Large loads: the interface stays alive, and closing and quitting do not wait."""
         report = self.report
@@ -480,6 +594,10 @@ class SmokeTest:
         count = window.gl_area.presented - presented
         yield self._after(0.2)  # a widget just queued for drawing cannot be captured
         during = self.capture()[0]
+        spinning = self.spinning(window)
+        box = self.spinner_rect(window)
+        yield self._after(0.25)
+        later = self.capture()[0]
         in_flight = title() == models.small.name
         report.step(
             "loading.frames_keep_coming",
@@ -491,7 +609,17 @@ class SmokeTest:
         )
         report.step(
             "loading.old_picture_kept",
-            title() == models.small.name and np.array_equal(before, during),
+            title() == models.small.name
+            and np.array_equal(without(before, box), without(during, box)),
+        )
+        # The composited picture: a spinner behind the GL area would change nothing in it.
+        covered, moved = changed_in(before, during, box), changed_in(during, later, box)
+        report.step(
+            "loading.spinner_over_old_model",
+            spinning and in_flight and covered > SPINNER_COVER and moved > SPINNER_MOTION,
+            rect=box,
+            covered_pixels=covered,
+            moved_pixels=moved,
         )
         yield Wait(lambda: title() == models.large.name, "large model", 60.0)
         load_seconds = time.monotonic() - started
@@ -501,25 +629,15 @@ class SmokeTest:
             not np.array_equal(before, self.capture()[0]),
             load_seconds=round(load_seconds, 2),
         )
+        report.step("loading.spinner_gone_after_load", self.not_spinning(window))
 
-        # 2. A window is closed while it loads.
+        # 2. A second window: its first model, a failure, a new attach, then it is closed while
+        # it loads.
         app.activate_action("new-window", None)
         yield Wait(lambda: len(app.get_windows()) == 2, "second window")
         second: Any = next(w for w in app.get_windows() if w is not window)
-        second.open_path(models.large)
-        yield self._after(0.8)
-        # Before the first model of a window arrives, its view holds nothing undefined: one color.
-        image, view, _marker = self.capture(second)
-        left, top, right, bottom = view
-        colors = np.unique(image[top:bottom, left:right].reshape(-1, 4), axis=0)
-        loading = not second.has_model
-        report.step(
-            "loading.empty_view_is_clean",
-            loading and len(colors) == 1,
-            load_in_progress=loading,
-            colors=len(colors),
-            first_color=colors[0].tolist(),
-        )
+        yield from self.second_window_loading_steps(app, second, models)
+        loading = second.viewer.is_loading and second.window_title.get_title() == models.large.name
         presented = window.gl_area.presented
         closed_at = time.monotonic()
         second.activate_action("win.close", None)

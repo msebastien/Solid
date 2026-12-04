@@ -31,6 +31,7 @@ try:
         LightType,
         LoadErrorKind,
         LoadFailed,
+        LoadStarted,
         LogLevel,
         ModelInfo,
         ModelLoaded,
@@ -66,7 +67,7 @@ OptionValue: TypeAlias = bool | int | float | str | list[float] | list[int]
 """Value of a generic option (``bool`` is checked before ``int``)."""
 
 ViewerEvent: TypeAlias = (
-    ModelLoaded | LoadFailed | NavigatorChanged | OperationFailed | GraphicsFailed
+    LoadStarted | ModelLoaded | LoadFailed | NavigatorChanged | OperationFailed | GraphicsFailed
 )
 """Any event returned by :meth:`Viewer.drain_events`; usable with ``isinstance`` and ``match``."""
 
@@ -89,6 +90,7 @@ __all__ = [
     "LoadError",
     "LoadErrorKind",
     "LoadFailed",
+    "LoadStarted",
     "LogLevel",
     "ModelInfo",
     "ModelLoaded",

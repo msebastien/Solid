@@ -6,9 +6,9 @@ are in [libsolid/README.md](../libsolid/README.md#running-the-tests).
 | Label | Where | Display | What a pass means |
 | --- | --- | --- | --- |
 | `unit` | `tests/cpp/` (40 tests) | none | The engine logic is right on headless engines: camera math, model information, errors, the navigator, option handling, the locale guard, the runtime tables. |
-| `viewer` | `tests/cpp/viewer_test.cpp` (16 tests) | none | The thread-safe `Viewer` facade queues, coalesces, reports and locks correctly. This is the suite run under ThreadSanitizer. |
-| `gpu` | `tests/cpp/gpu_*.cpp` (23 tests) | EGL | What is drawn is right: pixels of snapshots, camera behaviour, lights, restore, threads. **Skipped when offscreen EGL is unavailable, and a skip is not a pass.** |
-| `qt` | `tests/qt/` (27 tests, plus 4 static checks) | offscreen Qt | The QML plugin converts values and behaves as a QML item without any OpenGL. |
+| `viewer` | `tests/cpp/viewer_test.cpp` (36 tests) | none | The thread-safe `Viewer` facade queues, coalesces, reports and locks correctly. This is the suite run under ThreadSanitizer. |
+| `gpu` | `tests/cpp/gpu_*.cpp`, `viewer_gpu_test.cpp`, `frame_ring_test.cpp`, `shared_gl_context_test.cpp` (111 tests) | EGL | What is drawn is right: pixels of snapshots, camera behaviour, lights, restore, threads. **Skipped when offscreen EGL is unavailable, and a skip is not a pass.** |
+| `qt` | `tests/qt/` (33 tests, plus 4 static checks) | offscreen Qt | The QML plugin converts values and behaves as a QML item without any OpenGL. |
 | `python` | `tests/python/` | none | The Python binding, the toolkit-free frontend code and the shared `solid_common` package. |
 | `gtk` | `tests/gtk/` (4 checks) | none | The GTK data files are valid and complete. |
 | `window` | `tests/window/` (15 cells with the Qt frontend, 10 with GTK) | graphical session | The real toolkits and the real applications work end to end. |
@@ -145,6 +145,22 @@ All use headless engines and the `Viewer` facade that a GUI thread drives.
   threads do not mix their scenes (it exercises the process-wide f3d lock under TSan; it does not fail
   without the lock because headless engines have no ImGui).
 
+### Loading state: `LoadStarted` and `isLoading()`
+
+- `LoadStartedIsNotifiedBeforeTheLoadAndAfterTheEarlierEvents`: the thread is held in the
+  notification of `LoadStarted`; the earlier events are out and the model is not loaded yet.
+- `LoadStartedArrivesWhileTheLoadIsStillRunning`: with a large model, the event can be drained
+  before the load ends (it relies on that load taking much longer than the drain).
+- `IsLoadingStaysTrueUntilTheOutcomeOfTheLastPendingOpen` and
+  `IsLoadingNeverFlickersWhileTheThreadWorksThroughABatch`: no gap between consecutive loads. The
+  second one polls, so it shows the absence of a gap only as far as the polling sees it.
+- `IsLoadingIsFalseAfterAFailedLoad`, `IsLoadingFollowsTheReleaseAndTheRequestsMadeWhileDetached`,
+  `ARestoreIsLoadingFromTheAttach`, `AReAttachDuringALoadStaysLoadingAndTheEndIsNotified` and
+  `IsLoadingIsFalseWhenTheGraphicsCannotLoad`: the value across failures, release, re-attach and
+  graphics failures. `JoiningTheRenderThreadsWaitsForTheLoadAndIsFinal` covers the shut down.
+- `ARestoredModelHasItsFrameBeforeTheNextLoadIsAnnounced` (`viewer_gpu_test.cpp`, EGL and GLX): when
+  a restore and a queued open run together, the restored model's frame is ready with its event.
+
 ## C++ GPU tests (`gpu`)
 
 Offscreen EGL; pixel counts use a small tolerance.
@@ -193,7 +209,10 @@ window tests do that).
   engine-side errors come back as `operationFailed`; options and lights are queued; gestures,
   navigation and views never throw without graphics; destroying the item with queued notifications
   is safe; an exception inside the viewer never leaves an invokable; `SolidGraphics` selects desktop
-  OpenGL before a window exists.
+  OpenGL before a window exists. The `loading` property is true as soon as a request returns, does
+  not flicker, is false in the handlers of the outcome and once the item gave up on the graphics,
+  and `loadStarted` arrives before the load runs. No test covers the order in which the item drains
+  the events and reads `loading`.
 
 ## Python tests (`python`)
 
@@ -218,7 +237,9 @@ imports no toolkit.
   that own their memory, the GIL is released during a snapshot, notifiers may be called from a Python
   thread or one Python did not create, and exceptions in a notifier are reported and swallowed.
   `test_viewer.py` also covers the render thread: release and close return without waiting (also
-  while its notifier runs), `GraphicsFailed` stays, joining the render threads is final, and the
+  while its notifier runs), `GraphicsFailed` stays, `LoadStarted` and `is_loading` (queued while
+  detached, no gap between two loads, restore on a new attach, false after a release or a failure of
+  the graphics), joining the render threads is final, and the
   interpreter exits cleanly with a load in flight (the last two in subprocesses).
 - `test_lifetime.py`: closing, garbage collection and interpreter shutdown: proxies fail cleanly after
   `close()`, a viewer is collected even with a self-referencing notifier, a notifier firing while the
@@ -292,10 +313,13 @@ not a pass**. The cells for a frontend are registered only when that frontend is
   process opens the file; a launch without a file exits 0; SIGINT quits like Ctrl+Q, removes the
   socket and saves the state.
 - `window.gtk_app_loading.*` and `window.qt_app_loading.*` (Wayland and X11): large models, written
-  below the test's scratch directory. While one loads, frames keep being presented and the old picture
-  stays; a new window shows a clean view; closing a window returns at once; quitting removes the
-  windows before it waits for the load, and exits with status 0. On X11 the server is asked whether the
-  window is gone during that wait.
+  below the test's scratch directory. While one loads, frames keep being presented, the old picture
+  stays, and a spinner turns over it (checked in the composited picture, in two captures) with
+  "Loading…" as subtitle; both are gone with the model. A new window shows a clean view with the
+  spinner; they stay until a second, failing load is over; a new attach of the graphics brings them
+  back while the model is restored, without a new toast or a change of the remembered folder. Closing
+  a window returns at once; quitting removes the windows before it waits for the load, and exits with
+  status 0. On X11 the server is asked whether the window is gone during that wait.
 
 ### What the window tests do not prove
 
@@ -305,6 +329,8 @@ not a pass**. The cells for a frontend are registered only when that frontend is
 - Not tested: touch input and the sign of the twist on real hardware, the real file chooser
   (a portal dialog), drag and drop from a file manager, a real HiDPI screen (a scale of 2 is simulated),
   and whether a compositor raises a window on a second launch.
+- That the spinner turns means that two captures differ under it; the animation is not judged.
+  No assistive technology reads its accessible name in a test.
 - On Wayland, no client can ask whether a window is gone: the quit during a load only shows that the
   application had no window left when it started to wait.
 - The Qt application cells need the display to themselves: another program taking the keyboard focus

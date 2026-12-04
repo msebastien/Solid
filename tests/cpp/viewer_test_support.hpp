@@ -108,10 +108,12 @@ public:
         viewer.setNotifier([state = state_] { state->called(); });
     }
 
-    /// The next call from another thread blocks until open().
-    void close() {
+    /// The next call from another thread blocks until open(), after @p passing more calls were
+    /// let through. A load makes two: one for LoadStarted, one for its outcome.
+    void close(int passing = 0) {
         const std::scoped_lock lock{state_->mutex};
         state_->closed = true;
+        state_->passing = passing;
     }
 
     void open() {
@@ -153,6 +155,7 @@ private:
         std::condition_variable changed;
         const std::thread::id creator = std::this_thread::get_id();
         bool closed = false;
+        int passing = 0;
         int held = 0;
         int own = 0;
         int foreign = 0;
@@ -164,7 +167,9 @@ private:
                 return;
             }
             ++foreign;
-            if (closed) {
+            if (closed && passing > 0) {
+                --passing;
+            } else if (closed) {
                 ++held;
                 changed.notify_all();
                 changed.wait(lock, [this] { return !closed; });
@@ -176,6 +181,15 @@ private:
 
     std::shared_ptr<State> state_ = std::make_shared<State>();
 };
+
+/// Releases the graphics and waits for the release, its notification included: the thread
+/// makes that last call after waitUntilIdle() may have returned, so a probe closed next could
+/// otherwise catch it instead of the call meant.
+[[nodiscard]] inline bool releaseAndWait(solid::Viewer& viewer, NotifierProbe& probe) {
+    const int calls = probe.foreignCalls();
+    viewer.releaseGraphics();
+    return pumpUntilSettled(viewer) && probe.waitForForeignCall(calls, settleTimeout);
+}
 
 /// Joins every render thread when it goes, then lets new ones start again. Declare it after
 /// the toolkit context of a test, so that the threads end before the context goes.

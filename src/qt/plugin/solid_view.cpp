@@ -25,6 +25,7 @@
 #include <string>
 #include <utility>
 #include <variant>
+#include <vector>
 
 namespace solid::qt {
 
@@ -246,7 +247,7 @@ SolidView::SolidView(QQuickItem* parent) : SolidView(std::make_shared<solid::Vie
 
 SolidView::SolidView(std::shared_ptr<solid::Viewer> viewer, QQuickItem* parent)
     : QQuickFramebufferObject(parent), viewer_(std::move(viewer)),
-      link_(std::make_shared<ViewerLink>(this)) {
+      link_(std::make_shared<ViewerLink>(this)), loading_(viewer_->isLoading()) {
     // The FBO texture is bottom-up in OpenGL: Qt flips it back.
     setMirrorVertically(true);
     viewer_->setNotifier([link = link_] { link->wake(); });
@@ -286,6 +287,10 @@ QString SolidView::graphicsError() const {
 
 bool SolidView::hasModel() const noexcept {
     return hasModel_;
+}
+
+bool SolidView::loading() const noexcept {
+    return loading_;
 }
 
 bool SolidView::hasGraphics() const noexcept {
@@ -339,6 +344,7 @@ bool SolidView::open(const QString& path) {
     return guarded(*this, [&] {
         viewer_->requestOpen(toPath(path));
         update();
+        refreshLoading(); // at once: the thread of libsolid may be busy for a while
     });
 }
 
@@ -347,6 +353,7 @@ bool SolidView::next() {
     guarded(*this, [&] {
         moved = viewer_->requestNext();
         update();
+        refreshLoading();
     });
     return moved;
 }
@@ -356,6 +363,7 @@ bool SolidView::previous() {
     guarded(*this, [&] {
         moved = viewer_->requestPrevious();
         update();
+        refreshLoading();
     });
     return moved;
 }
@@ -511,9 +519,19 @@ void SolidView::serviceViewer() {
             return;
         }
     }
-    if (std::optional<QString> failure = link_->takeGraphicsFailure()) {
-        const QString message = std::move(*failure);
-        graphicsError_ = message;
+    const std::optional<QString> failure = link_->takeGraphicsFailure();
+    if (failure) {
+        graphicsError_ = *failure;
+    }
+    // Drained BEFORE loading is read: the outcome of a load that ends in between waits for the
+    // next call, so no handler of an outcome finds loading still true because of that load.
+    const std::vector<solid::ViewerEvent> events = viewer_->drainEvents();
+    refreshLoading(); // before the signals below, whose handlers may read it
+    if (!self) {
+        return;
+    }
+    if (failure) {
+        const QString& message = *failure; // a local: it outlives a deleted item
         Q_EMIT graphicsErrorChanged();
         if (!self) {
             return;
@@ -523,7 +541,7 @@ void SolidView::serviceViewer() {
             return;
         }
     }
-    for (const solid::ViewerEvent& event : viewer_->drainEvents()) {
+    for (const solid::ViewerEvent& event : events) {
         handle(event);
         if (!self) {
             return;
@@ -539,6 +557,9 @@ void SolidView::handle(const solid::ViewerEvent& event) {
     struct Visitor {
         SolidView* view;
 
+        void operator()(const solid::LoadStarted& started) const {
+            Q_EMIT view->loadStarted(toQString(started.path));
+        }
         void operator()(const solid::ModelLoaded& loaded) const {
             const QPointer<SolidView> self{view};
             view->setHasModel(true);
@@ -608,6 +629,14 @@ void SolidView::refreshGraphicsState() {
     }
     if (self && onGuiChanged) {
         Q_EMIT renderOnGuiThreadChanged();
+    }
+}
+
+void SolidView::refreshLoading() {
+    // The item never attaches again after a failure, whatever the Viewer still has queued.
+    const bool loading = graphicsError_.isEmpty() && viewer_->isLoading();
+    if (std::exchange(loading_, loading) != loading) {
+        Q_EMIT loadingChanged();
     }
 }
 

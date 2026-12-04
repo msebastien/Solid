@@ -92,6 +92,12 @@ class SolidView : public QQuickFramebufferObject {
     Q_PROPERTY(QString currentPath READ currentPath NOTIFY currentPathChanged)
     /// Whether a model is currently loaded.
     Q_PROPERTY(bool hasModel READ hasModel NOTIFY hasModelChanged)
+    /// Whether a model is being loaded or waits to be, see solid::Viewer::isLoading(): what a
+    /// spinner shows. Already true when open(), next() or previous() return, stays true between
+    /// consecutive loads, and is false in the handler of the last modelLoaded() or loadFailed().
+    /// False after a release of the graphics until the next request or attach, and after they
+    /// failed.
+    Q_PROPERTY(bool loading READ loading NOTIFY loadingChanged)
     /// Whether OpenGL graphics are attached. Stays true after the window is hidden until the
     /// release is complete, which waits for a load in progress.
     Q_PROPERTY(bool hasGraphics READ hasGraphics NOTIFY hasGraphicsChanged)
@@ -165,6 +171,7 @@ public:
     [[nodiscard]] QString currentPath() const;
     [[nodiscard]] QString graphicsError() const;
     [[nodiscard]] bool hasModel() const noexcept;
+    [[nodiscard]] bool loading() const noexcept;
     [[nodiscard]] bool hasGraphics() const noexcept;
     [[nodiscard]] bool releaseRequested() const noexcept;
     [[nodiscard]] bool renderOnGuiThread() const noexcept;
@@ -269,6 +276,13 @@ public:
     /// @}
 
 Q_SIGNALS:
+    /// @brief A model is about to be loaded, see solid::LoadStarted. One modelLoaded() or
+    ///        loadFailed() normally follows.
+    ///
+    /// loading describes the present, not the moment of this signal: it is false here if the
+    /// load ended before the GUI thread got to this signal.
+    /// @param[in] path The file being loaded.
+    void loadStarted(const QString& path);
     /// @brief A model was loaded, or loaded again after the graphics were attached again.
     /// @param[in] info Keys: path, numberOfFiles, numberOfActors, numberOfPoints and
     ///            numberOfCells.
@@ -298,6 +312,7 @@ Q_SIGNALS:
     void navigatorCountChanged();
     void currentPathChanged();
     void hasModelChanged();
+    void loadingChanged();
     void hasGraphicsChanged();
     void releaseRequestedChanged();
     void graphicsErrorChanged();
@@ -314,6 +329,8 @@ private:
     void serviceViewer();
     void handle(const solid::ViewerEvent& event);
     void refreshGraphicsState();
+    /// Reads the state of the Viewer into loading; may delete the item (QML handler).
+    void refreshLoading();
     void setHasModel(bool value);
     [[nodiscard]] double pixelRatio() const;
 
@@ -325,6 +342,7 @@ private:
     QString currentPath_;
     QString graphicsError_;
     bool hasModel_ = false;
+    bool loading_ = false;
     bool hasGraphics_ = false;
     bool releaseRequested_ = false;
     bool renderOnGui_ = false;

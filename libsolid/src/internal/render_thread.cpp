@@ -13,6 +13,7 @@
 #include <iterator>
 #include <print>
 #include <thread>
+#include <utility>
 
 namespace solid::internal {
 
@@ -54,6 +55,22 @@ void ViewerState::notify() noexcept {
     } catch (...) {
         std::fputs("libsolid: error: the viewer notifier threw\n", stderr);
     }
+}
+
+bool viewerLoading(const ViewerState& state) noexcept {
+    if (state.graphicsError || state.attachRefused) {
+        return false;
+    }
+    const std::shared_ptr<RenderSession>& session = state.session;
+    if (session && session->loading && !session->releaseRequested && !session->stopRequested &&
+        !session->done.load()) {
+        return true;
+    }
+    // Queued opens count while nothing is attached too, unless they were there at a release.
+    return !state.releasedSinceOpen &&
+           std::ranges::any_of(state.commands, [](const ViewerCommand& command) {
+               return command.kind == ViewerCommandKind::Open;
+           });
 }
 
 // --- Loop ---
@@ -168,6 +185,11 @@ private:
                     state_.work.wait(lock);
                 }
                 session_.idle = false;
+                // In the same critical section as the swap: isLoading() sees no gap.
+                session_.loading = session_.loading ||
+                                   std::ranges::any_of(state_.commands, [](const auto& command) {
+                                       return command.kind == ViewerCommandKind::Open;
+                                   });
                 batch.commands.swap(state_.commands);
                 batch.snapshots.swap(state_.snapshots);
                 batch.size = state_.size;
@@ -187,11 +209,43 @@ private:
         }
     }
 
+    /// Publishes what the batch has done so far, then LoadStarted, and notifies: the toolkit
+    /// hears of a load before it has to wait for it.
+    void announceLoad(const std::filesystem::path& file) {
+        // A model restored by this batch: its ModelLoaded is published after its frame, as
+        // any other. (One open at most is queued, so no other load can precede this one.)
+        const bool restored = std::ranges::any_of(events_, [](const ViewerEvent& event) {
+            return std::holds_alternative<ModelLoaded>(event);
+        });
+        if (restored && session_.ring && size_ && !cancelled()) {
+            static_cast<void>(drawFrame(*size_)); // notified below
+        }
+        std::optional<SceneModel> scene;
+        // Until the restore, the engine does not hold the scene of the viewer.
+        if (!restorePending_) {
+            guarded([&] { scene = engine_->sceneModel(); });
+        }
+        events_.emplace_back(LoadStarted{file});
+        {
+            const std::scoped_lock lock{state_.mutex};
+            if (scene) {
+                state_.scene = *std::move(scene);
+            }
+            std::ranges::move(events_, std::back_inserter(state_.events));
+            session_.loading = true;
+        }
+        events_.clear();
+        state_.notify();
+    }
+
     void restore() {
         SceneModel saved;
         {
             const std::scoped_lock lock{state_.mutex};
             saved = state_.scene;
+        }
+        if (saved.modelPath) {
+            announceLoad(*saved.modelPath);
         }
         restorePending_ = false;
         guarded([&] {
@@ -261,6 +315,9 @@ private:
             if (stopped()) {
                 break;
             }
+            if (command.kind == ViewerCommandKind::Open) {
+                announceLoad(command.file);
+            }
             guarded([&] {
                 bindScratch();
                 command.apply({*engine_, state_, events_});
@@ -295,9 +352,11 @@ private:
         // The scene is published together with the events, so that their handlers see it.
         std::optional<SceneModel> scene;
         guarded([&] { scene = engine_->sceneModel(); });
-        const bool report = !events_.empty();
+        bool report = !events_.empty();
         {
             const std::scoped_lock lock{state_.mutex};
+            // Even without an event, the end of a loading state is worth a notification.
+            report = std::exchange(session_.loading, false) || report;
             if (scene) {
                 state_.scene = *std::move(scene);
             }
@@ -358,6 +417,7 @@ private:
                 pending.swap(state_.snapshots);
             }
             session_.attachPending = false;
+            session_.loading = false;
             session_.done.store(true);
         } catch (const std::exception& exception) {
             std::fputs(exception.what(), stderr);
@@ -430,6 +490,12 @@ bool startRenderThread(const std::shared_ptr<ViewerState>& state,
         {
             const std::scoped_lock lock{state->mutex};
             previous = state->session;
+            // Loading from the start if there is something to restore, or if the thread that
+            // this one waits for is still loading it.
+            session->loading = state->scene.modelPath.has_value() ||
+                               (previous && !previous->done.load() && previous->loading);
+            state->attachRefused = false;
+            state->releasedSinceOpen = false;
             if (previous && !previous->done.load()) {
                 // Copied: `previous` is put back if the thread cannot be started.
                 session->predecessor = previous; // NOLINT(performance-use-std-move)

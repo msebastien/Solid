@@ -404,6 +404,19 @@ class NavigatorState:
 
     def __repr__(self) -> str: ...
 
+class LoadStarted:
+    """
+    A model is about to be loaded: published, and the notifier called, before the load starts.
+    """
+
+    @property
+    def path(self) -> pathlib.Path:
+        """The file being loaded."""
+
+    def __repr__(self) -> str: ...
+
+    __match_args__ = ("path",)
+
 class ModelLoaded:
     """A model was loaded (or reloaded after a graphics re-attach)."""
 
@@ -825,8 +838,14 @@ class Viewer:
         Sets the function called, from any thread, whenever events are pending, a new frame is ready or a release is complete. It must only schedule that work on the GUI thread. Exceptions it raises are reported through sys.unraisablehook and swallowed.
         """
 
-    def drain_events(self) -> list[ModelLoaded | LoadFailed | NavigatorChanged | OperationFailed | GraphicsFailed]:
+    def drain_events(self) -> list[ModelLoaded | LoadFailed | NavigatorChanged | OperationFailed | GraphicsFailed | LoadStarted]:
         """Takes the pending events."""
+
+    @property
+    def is_loading(self) -> bool:
+        """
+        A model is being loaded or waits to be: from an accepted request (or an attach with a model to restore) until the outcome of the last pending load. False after release_graphics() until the next request or attach, and after a graphics failure. Read it again after your own calls: they do not all call the notifier.
+        """
 
     @property
     def needs_redraw(self) -> bool:

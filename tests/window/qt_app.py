@@ -17,8 +17,10 @@ Scenarios (``--scenario``):
     leaves by itself with status 0.
 ``loading``
     Large models, written below ``--scratch``: frames keep coming and the old model stays on
-    screen during a load, a window closes at once during a load, and Ctrl+Q during a load makes
-    the windows disappear at once, then waits for the load and exits cleanly.
+    screen during a load, under a turning spinner (also over the empty view of a first model); the
+    spinner goes with the model, with a failure, and comes back while a new attach restores the
+    model; a window closes at once during a load, and Ctrl+Q during a load makes the windows
+    disappear at once, then waits for the load and exits cleanly.
 ``processes``
     Real processes (``python -m solid_qt``): a second launch hands its file to the first one, and
     SIGINT quits like Ctrl+Q. Needs no window of its own.
@@ -69,6 +71,8 @@ from window_common import (
     MODEL,
     OTHER_BACKGROUND,
     BACKGROUND_TOLERANCE,
+    SPINNER_COVER,
+    SPINNER_MOTION,
     Image,
     JoinProbe,
     LoadingModels,
@@ -76,9 +80,12 @@ from window_common import (
     Report,
     Script,
     Wait,
+    changed_in,
     color_matches,
+    colors_around,
     plain_settings,
     qt_stderr_problems,
+    without,
 )
 
 CUBE = DATA_DIR / "cube.obj"
@@ -137,17 +144,43 @@ def view_of(window: Any) -> Any:
     return view
 
 
-def view_rect(window: Any) -> Rect:
-    """Bounds of the 3D view in device pixels of the picture ``grabWindow`` returns."""
-    view = view_of(window)
+def item_rect(window: Any, item: Any) -> Rect:
+    """Bounds of an item in device pixels of the picture ``grabWindow`` returns."""
     ratio = window.devicePixelRatio()
-    origin = view.mapToScene(QPointF(0, 0))
+    origin = item.mapToScene(QPointF(0, 0))
     return (
         round(origin.x() * ratio),
         round(origin.y() * ratio),
-        round((origin.x() + view.width()) * ratio),
-        round((origin.y() + view.height()) * ratio),
+        round((origin.x() + item.width()) * ratio),
+        round((origin.y() + item.height()) * ratio),
     )
+
+
+def view_rect(window: Any) -> Rect:
+    """Bounds of the 3D view in device pixels of the picture ``grabWindow`` returns."""
+    return item_rect(window, view_of(window))
+
+
+def spinner_of(window: Any) -> Any:
+    """The spinner of a window with its backdrop."""
+    item = window.findChild(QObject, "loadingBox")
+    assert item is not None
+    return item
+
+
+def spinning(window: Any) -> bool:
+    """Whether the spinner is on screen, turning, and the subtitle says so."""
+    indicator = window.findChild(QObject, "busyIndicator")
+    return bool(
+        spinner_of(window).isVisible()
+        and indicator.property("running")
+        and window.property("subtitle") == "Loading…"
+    )
+
+
+def not_spinning(window: Any) -> bool:
+    """Whether neither the spinner nor "Loading…" shows."""
+    return bool(not spinner_of(window).isVisible() and window.property("subtitle") != "Loading…")
 
 
 def grab(window: Any) -> Image:
@@ -1181,6 +1214,83 @@ class QtAppTest:
 
     # -- scenario "loading" -----------------------------------------------------------------
 
+    def second_window_loading_steps(
+        self, second: Any, models: LoadingModels
+    ) -> Generator[Wait, None, None]:
+        """The spinner in a window without a model yet, after a failure and during a restore.
+
+        Leaves ``second`` loading another model, with the large one on screen.
+        """
+        invoke(second, "openPath", str(models.large))
+        yield pause(0.8)
+        # Before the first model of a window arrives, its view holds nothing undefined: one color
+        # around the spinner.
+        left, top, right, bottom = view_rect(second)
+        # Inset: a descender of the header's "Loading…" reaches one row into the rectangle.
+        top += round(4 * second.devicePixelRatio())
+        image = grab(second)
+        was_spinning = spinning(second)
+        box = item_rect(second, spinner_of(second))
+        yield pause(0.25)
+        later = grab(second)
+        loading = bool(second.property("loading"))
+        colors = colors_around(image, (left, top, right, bottom), box)
+        self.report.step(
+            "loading.empty_view_is_clean",
+            loading and colors == 1,
+            load_in_progress=loading,
+            colors=colors,
+        )
+        drawn = len(np.unique(image[box[1] : box[3], box[0] : box[2]].reshape(-1, 4), axis=0))
+        moved = changed_in(image, later, box)
+        self.report.step(
+            "loading.spinner_over_empty_view",
+            loading and was_spinning and drawn > 2 and moved > SPINNER_MOTION,
+            colors_of_the_spinner=drawn,
+            moved_pixels=moved,
+        )
+
+        # A load that fails after the one in progress: the spinner stays until the failure.
+        said = len(self.toasts)
+        invoke(second, "openPath", str(DATA_DIR / "broken.glb"))
+        was_spinning = spinning(second)
+        yield Wait(lambda: not second.property("loading"), "both loads over", 60.0)
+        yield from self.settled(second)
+        failed = [text for text in self.toasts[said:] if "broken.glb" in text]
+        self.report.step(
+            "loading.spinner_gone_after_failure",
+            was_spinning
+            and len(failed) == 1
+            and not_spinning(second)
+            and second.property("modelName") == models.large.name,
+            toasts=self.toasts[said:],
+        )
+
+        # Hiding releases the graphics, showing attaches them again, which loads the model again.
+        view = view_of(second)
+        toasts, folder = list(self.toasts), self.state.last_folder
+        second.hide()
+        yield Wait(lambda: not view.property("hasGraphics"), "release", 30.0)
+        idle = not view.property("loading")
+        second.show()
+        yield Wait(lambda: spinning(second), "spinner of the restore", 5.0)
+        yield Wait(lambda: not second.property("loading"), "model restored", 60.0)
+        yield from self.settled(second)
+        self.report.step(
+            "loading.restore_shows_spinner",
+            idle
+            and not_spinning(second)
+            and second.property("modelName") == models.large.name
+            and self.toasts == toasts
+            and self.state.last_folder == folder,
+            toasts_before=len(toasts),
+            toasts_after=len(self.toasts),
+            last_folder=str(self.state.last_folder),
+        )
+
+        invoke(second, "openPath", str(models.other_large))
+        yield pause(0.5)
+
     def steps_loading(self, scratch: Path) -> Generator[Wait, None, None]:
         """Large loads: the interface stays alive, and closing and quitting do not wait."""
         models = LoadingModels.create(scratch)
@@ -1224,6 +1334,10 @@ class QtAppTest:
         longest = max(b - a for a, b in zip(ticks, ticks[1:]))
         count = frames() - count
         during = grab(window)
+        was_spinning = spinning(window)
+        box = item_rect(window, spinner_of(window))
+        yield pause(0.25)
+        later = grab(window)
         in_flight = bool(window.property("loading"))
         self.report.step(
             "loading.frames_keep_coming",
@@ -1233,11 +1347,20 @@ class QtAppTest:
             longest_gap=round(longest, 3),
             request_seconds=round(request_seconds, 4),
         )
-        changed = changed_pixels(before, during, rect)
+        changed = changed_pixels(without(before, box), without(during, box), rect)
         self.report.step(
             "loading.old_picture_kept",
             bool(window.property("loading")) and changed <= SAME_PICTURE,
             changed_pixels=changed,
+        )
+        # The composited picture: a spinner behind the view item would change nothing in it.
+        covered, moved = changed_in(before, during, box), changed_in(during, later, box)
+        self.report.step(
+            "loading.spinner_over_old_model",
+            was_spinning and in_flight and covered > SPINNER_COVER and moved > SPINNER_MOTION,
+            rect=box,
+            covered_pixels=covered,
+            moved_pixels=moved,
         )
         yield Wait(lambda: shows(window, models.large), "large model", 60.0)
         load_seconds = time.monotonic() - started
@@ -1249,24 +1372,15 @@ class QtAppTest:
             changed_pixels=changed,
             load_seconds=round(load_seconds, 2),
         )
+        self.report.step("loading.spinner_gone_after_load", not_spinning(window))
 
-        # 2. A window is closed while it loads.
+        # 2. A second window: its first model, a failure, a new attach, then it is closed while
+        # it loads.
         self.backend.requestNewWindow()
         second = yield from self.open_window([window])
-        invoke(second, "openPath", str(models.large))
-        yield pause(0.8)
-        # Before the first model of a window arrives, its view holds nothing undefined: one color.
-        left, top, right, bottom = view_rect(second)
-        # Inset: a descender of the header's "Loading…" reaches one row into the rectangle.
-        top += round(4 * second.devicePixelRatio())
-        colors = np.unique(grab(second)[top:bottom, left:right].reshape(-1, 4), axis=0)
-        loading = bool(second.property("loading"))
-        self.report.step(
-            "loading.empty_view_is_clean",
-            loading and len(colors) == 1,
-            load_in_progress=loading,
-            colors=len(colors),
-            first_color=colors[0].tolist(),
+        yield from self.second_window_loading_steps(second, models)
+        loading = bool(second.property("loading")) and (
+            second.property("modelName") == models.large.name
         )
         count = frames()
         closed_at = time.monotonic()

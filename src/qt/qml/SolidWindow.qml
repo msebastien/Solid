@@ -37,7 +37,8 @@ Kirigami.ApplicationWindow {
     signal aboutRequested
 
     property bool showView: false
-    property bool loading: false
+    // A model is being loaded or waits to be. The view knows: no flag of the window's own.
+    readonly property bool loading: window.view.loading
     property bool hasModel: false
     property bool closed: false
     property string modelName: ""
@@ -68,16 +69,15 @@ Kirigami.ApplicationWindow {
 
     // Shows a model. The view is shown BEFORE the request, as the GTK frontend does (a GTK area
     // that is not shown never renders; a hidden SolidView keeps its renderer, which was measured).
-    // The folder is remembered, and "Loading…" shown, only if the request was accepted.
+    // The folder is remembered only if the request was accepted.
     function openPath(path) {
         if (window.closed || window.graphicsFailed) {
             return;
         }
         window.showView = true;
         if (window.view.open(path)) {
-            window.loading = true;
             Backend.rememberOpen(path);
-        } else if (!window.hasModel) {
+        } else if (!window.hasModel && !window.loading) {
             window.showView = false;
         }
     }
@@ -137,8 +137,10 @@ Kirigami.ApplicationWindow {
             return;
         }
         window.showView = true; // a hidden view never renders
-        if (forward ? window.view.next() : window.view.previous()) {
-            window.loading = true;
+        if (forward) {
+            window.view.next();
+        } else {
+            window.view.previous();
         }
     }
 
@@ -179,21 +181,23 @@ Kirigami.ApplicationWindow {
     Connections {
         target: window.view
 
+        // Also after a new attach, which loads the model again: nothing here may be done twice
+        // (the folder is remembered, and toasts are shown, elsewhere).
         function onModelLoaded(info) {
             window.hasModel = true;
-            window.loading = false;
+            window.showView = true; // an earlier failure may have hidden the view
             window.modelName = Backend.modelInfo(info).name;
             infoDialog.info = info;
         }
 
         function onLoadFailed(path, kind, message) {
-            window.loading = false;
             window.showToast(Backend.describeLoadFailure(path, kind));
             if (kind === SolidView.LoadErrorKind.ModelCleared) {
                 window.hasModel = false;
             }
             if (!window.hasModel) {
-                window.showView = false;
+                // While another load is pending, the view stays, with its spinner.
+                window.showView = window.loading;
                 window.modelName = "";
             }
         }

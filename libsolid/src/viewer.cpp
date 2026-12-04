@@ -31,7 +31,8 @@ using internal::ViewerState;
 
 /// Queues a command, dropping the ones it supersedes. Requires ViewerState::mutex.
 static void pushCommand(ViewerState& state, ViewerCommandKind kind,
-                        std::function<void(const ViewerCommandTarget&)> apply) {
+                        std::function<void(const ViewerCommandTarget&)> apply,
+                        std::filesystem::path file = {}) {
     if (kind == ViewerCommandKind::Open) {
         // Only the latest target is worth loading: drop the earlier ones.
         std::erase_if(state.commands, [](const ViewerCommand& entry) {
@@ -42,7 +43,10 @@ static void pushCommand(ViewerState& state, ViewerCommandKind kind,
         // Positions are absolute, so consecutive updates collapse into the last one.
         state.commands.pop_back();
     }
-    state.commands.push_back({kind, std::move(apply)});
+    state.commands.push_back({kind, std::move(apply), std::move(file)});
+    if (kind == ViewerCommandKind::Open) {
+        state.releasedSinceOpen = false;
+    }
 }
 
 /// Queues one command and wakes the render thread.
@@ -194,7 +198,7 @@ void Viewer::requestOpen(const std::filesystem::path& path) {
         const NavigatorState state = navigatorStateLocked(*state_);
         const std::optional<OperationFailed> problem = takeScanProblem(*state_);
         const std::scoped_lock lock{state_->mutex};
-        pushCommand(*state_, ViewerCommandKind::Open, openCommand(file));
+        pushCommand(*state_, ViewerCommandKind::Open, openCommand(file), file);
         state_->events.emplace_back(NavigatorChanged{state});
         if (problem) {
             state_->events.emplace_back(*problem);
@@ -234,7 +238,7 @@ bool Viewer::navigate(bool forward) {
 
         const std::scoped_lock lock{state_->mutex};
         if (load) {
-            pushCommand(*state_, ViewerCommandKind::Open, openCommand(*target));
+            pushCommand(*state_, ViewerCommandKind::Open, openCommand(*target), *target);
         }
         if (changed) {
             state_->events.emplace_back(NavigatorChanged{state});
@@ -394,13 +398,19 @@ void Viewer::attachGraphics(GlBackend backend) {
     auto session = std::make_shared<internal::RenderSession>();
     // After a shut down, start() reports it: no context is needed for that.
     if (!internal::renderThreadsShutDown()) {
-        session->context = internal::createSharedGlContext(backend);
-        const internal::GlApi gl =
-            internal::loadGlApi([context = session->context.get()](const char* name) {
-                return context->procAddress(name);
-            });
-        session->ring =
-            std::make_unique<internal::FrameRing>(gl, session->context->toolkitContext());
+        try {
+            session->context = internal::createSharedGlContext(backend);
+            const internal::GlApi gl =
+                internal::loadGlApi([context = session->context.get()](const char* name) {
+                    return context->procAddress(name);
+                });
+            session->ring =
+                std::make_unique<internal::FrameRing>(gl, session->context->toolkitContext());
+        } catch (...) {
+            const std::scoped_lock lock{state_->mutex};
+            state_->attachRefused = true; // see isLoading()
+            throw;
+        }
     }
     session->attachPending = true;
     start(std::move(session));
@@ -463,6 +473,7 @@ void Viewer::releaseGraphics() {
             return;
         }
         session->releaseRequested = true;
+        state_->releasedSinceOpen = true;
         snapshots.swap(state_->snapshots);
     }
     if (session->ring) {
@@ -481,6 +492,15 @@ bool Viewer::hasGraphics() const noexcept {
 bool Viewer::releaseRequested() const noexcept {
     const std::scoped_lock lock{state_->mutex};
     return state_->session && state_->session->releaseRequested;
+}
+
+bool Viewer::isLoading() const noexcept {
+    // Before the state mutex: the registry mutex comes first.
+    if (internal::renderThreadsShutDown()) {
+        return false;
+    }
+    const std::scoped_lock lock{state_->mutex};
+    return internal::viewerLoading(*state_);
 }
 
 std::optional<std::string> Viewer::graphicsError() const {

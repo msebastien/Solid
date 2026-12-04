@@ -48,7 +48,7 @@ toolkit thread: the last frame stays on screen until the new one is ready.
 
 | Caller | Functions | Constraint |
 | --- | --- | --- |
-| Any thread | `Viewer::request*`, gestures, option and light requests, `drainEvents`, `needsRedraw`, `hasGraphics`, `releaseRequested`, `graphicsError`, `navigatorState`, `sceneModel`, `requestSnapshot`, `waitUntilIdle` | Mutex-protected. Open and navigation requests are coalesced: only the latest target loads. Only `waitUntilIdle` waits for the render thread. |
+| Any thread | `Viewer::request*`, gestures, option and light requests, `drainEvents`, `needsRedraw`, `hasGraphics`, `releaseRequested`, `isLoading`, `graphicsError`, `navigatorState`, `sceneModel`, `requestSnapshot`, `waitUntilIdle` | Mutex-protected. Open and navigation requests are coalesced: only the latest target loads. Only `waitUntilIdle` waits for the render thread. |
 | Toolkit GL thread, context current | `attachGraphics`, `presentFrame`, `releaseGraphics` | Required. None waits for the render thread. |
 | Any thread | `attachEngine` | Headless engine, or a factory run on the render thread (offscreen engines). |
 | Any thread (notifier) | `setNotifier` callback | Called when events are pending, a new frame is ready or a release is complete. It must only schedule work on the GUI thread, and must not call `waitUntilIdle` or wait for a snapshot. |
@@ -62,6 +62,16 @@ frees the toolkit side objects, asks the thread to save the scene and destroy it
 returns: `releaseRequested` is true at once, `hasGraphics` turns false when it is done. A new
 attach meanwhile waits for the old thread on the new one. If the engine cannot be created, a
 `GraphicsFailed` event arrives, `graphicsError` keeps the message and later attaches are refused.
+
+**Loading state.** A `LoadStarted{path}` event is published, and the notifier called, before every
+load: a request, a navigation, or the restore of the model after a new attach. `isLoading`
+(`is_loading` in Python) is what a spinner shows: true from an accepted open or navigation (as soon
+as the call returns, also while detached) until the outcome of the last pending load, with no gap
+between consecutive loads. `releaseGraphics` makes it false, even though a load already running
+finishes and queued requests are kept, until the next request or attach. It is false too after
+`GraphicsFailed`, after `attachGraphics` threw for the lack of a context, and after
+`joinRenderThreads`. The notifier does not report the changes made by your own `release` and
+`attach` calls: read it again after them.
 
 **Teardown.** The `Viewer` destructor never waits: it drops the queued requests and leaves the
 thread to finish the load in progress. `Runtime::joinRenderThreads()` stops and joins every render
@@ -390,8 +400,12 @@ def _on_notify() -> None:
     GLib.idle_add(_drain_events, viewer)   # thread-safe scheduling; also queue_render if needed
 
 def _drain_events(viewer: libsolid.Viewer) -> bool:
-    for event in viewer.drain_events():
-        if isinstance(event, libsolid.ModelLoaded):
+    events = viewer.drain_events()
+    spinner.set_visible(viewer.is_loading)  # read after draining, applied before the handlers
+    for event in events:
+        if isinstance(event, libsolid.LoadStarted):
+            ...  # event.path is about to be loaded
+        elif isinstance(event, libsolid.ModelLoaded):
             ...  # update the title, the navigator, ...
         elif isinstance(event, libsolid.LoadFailed):
             ...  # show event.error.message
@@ -521,8 +535,8 @@ In QML, use the scoped names (`SolidView.StandardView.Top`).
 
 | Kind | Members |
 | --- | --- |
-| Read-only properties | `navigatorIndex`, `navigatorCount`, `currentPath`, `hasModel`, `hasGraphics`, `releaseRequested`, `graphicsError` (empty unless the graphics could not be attached), `renderOnGuiThread` (diagnostics: must be `false`) |
-| Signals | `modelLoaded(info)`, `loadFailed(path, kind, message)`, `navigatorChanged(index, count, current)`, `operationFailed(message)`, `graphicsFailed(message)` (once per item; `graphicsError` is already set, and `operationFailed` is not emitted for it) |
+| Read-only properties | `navigatorIndex`, `navigatorCount`, `currentPath`, `hasModel`, `hasGraphics`, `releaseRequested`, `loading` (see "Loading state" above), `graphicsError` (empty unless the graphics could not be attached), `renderOnGuiThread` (diagnostics: must be `false`) |
+| Signals | `loadStarted(path)`, `modelLoaded(info)`, `loadFailed(path, kind, message)`, `navigatorChanged(index, count, current)`, `operationFailed(message)`, `graphicsFailed(message)` (once per item; `graphicsError` is already set, and `operationFailed` is not emitted for it) |
 | Models | `open(path)` returns `true` if the request was queued (the load result comes later as `modelLoaded` or `loadFailed`) and `false` if queueing threw (`operationFailed` is emitted), `next()` and `previous()` return `false` if there is no other model |
 | Camera | `beginGesture(kind, x, y)`, `updateGesture(x, y)`, `endGesture()`, `scroll(steps)`, `pinch(scale, x, y)`, `rotate(degrees)`, `resetView()`, `setStandardView(view)`, `setOrthographic(enabled)` |
 | Options and lights | `setOption(name, value)` (`null` unsets), `setOptionString(name, value)`, `addLight(map)`, `updateLight(id, map)`, `removeLight(id)`, `removeAllLights()` |

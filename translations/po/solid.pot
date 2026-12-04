@@ -9,7 +9,7 @@ msgstr ""
 "#-#-#-#-#  .solid-main.pot (Solid 0.1.0)  #-#-#-#-#\n"
 "Project-Id-Version: Solid 0.1.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-02 23:18+0100\n"
+"POT-Creation-Date: 2026-12-04 09:22+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -20,7 +20,7 @@ msgstr ""
 "#-#-#-#-#  .solid-qml.pot (Solid 0.1.0)  #-#-#-#-#\n"
 "Project-Id-Version: Solid 0.1.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-02 23:13+0100\n"
+"POT-Creation-Date: 2026-12-04 09:17+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -89,7 +89,7 @@ msgid "3D;model;mesh;viewer;glTF;OBJ;STL;"
 msgstr ""
 
 #: src/gtk/data/ui/preferences.ui:8 src/gtk/data/ui/shortcuts-dialog.ui:30
-#: src/qt/qml/PreferencesPage.qml:26 src/qt/qml/SolidWindow.qml:500
+#: src/qt/qml/PreferencesPage.qml:26 src/qt/qml/SolidWindow.qml:504
 #: src/qt/solid_qt/shortcuts.py:55
 msgid "Preferences"
 msgstr ""
@@ -221,11 +221,11 @@ msgid "Close Window"
 msgstr ""
 
 #: src/gtk/data/ui/shortcuts-dialog.ui:36 src/qt/qml/ShortcutsPage.qml:16
-#: src/qt/qml/SolidWindow.qml:501 src/qt/solid_qt/shortcuts.py:56
+#: src/qt/qml/SolidWindow.qml:505 src/qt/solid_qt/shortcuts.py:56
 msgid "Keyboard Shortcuts"
 msgstr ""
 
-#: src/gtk/data/ui/shortcuts-dialog.ui:42 src/qt/qml/SolidWindow.qml:454
+#: src/gtk/data/ui/shortcuts-dialog.ui:42 src/qt/qml/SolidWindow.qml:458
 #: src/qt/solid_qt/shortcuts.py:57
 msgid "Quit"
 msgstr ""
@@ -234,20 +234,20 @@ msgstr ""
 msgid "Browsing"
 msgstr ""
 
-#: src/gtk/data/ui/shortcuts-dialog.ui:53 src/gtk/data/ui/window.ui:343
-#: src/qt/qml/SolidWindow.qml:255 src/qt/qml/ViewArea.qml:176
+#: src/gtk/data/ui/shortcuts-dialog.ui:53 src/gtk/data/ui/window.ui:366
+#: src/qt/qml/SolidWindow.qml:259 src/qt/qml/ViewArea.qml:201
 #: src/qt/solid_qt/shortcuts.py:58
 msgid "Previous Model"
 msgstr ""
 
-#: src/gtk/data/ui/shortcuts-dialog.ui:59 src/gtk/data/ui/window.ui:362
-#: src/qt/qml/SolidWindow.qml:265 src/qt/qml/ViewArea.qml:185
+#: src/gtk/data/ui/shortcuts-dialog.ui:59 src/gtk/data/ui/window.ui:385
+#: src/qt/qml/SolidWindow.qml:269 src/qt/qml/ViewArea.qml:210
 #: src/qt/solid_qt/shortcuts.py:59
 msgid "Next Model"
 msgstr ""
 
 #: src/gtk/data/ui/shortcuts-dialog.ui:65 src/gtk/data/ui/window.ui:224
-#: src/qt/qml/ModelInfoDialog.qml:17 src/qt/qml/SolidWindow.qml:245
+#: src/qt/qml/ModelInfoDialog.qml:17 src/qt/qml/SolidWindow.qml:249
 #: src/qt/solid_qt/shortcuts.py:60
 msgid "Model Information"
 msgstr ""
@@ -337,79 +337,79 @@ msgstr ""
 msgid "Double-click"
 msgstr ""
 
-#: src/gtk/data/ui/window.ui:11 src/qt/qml/SolidWindow.qml:422
+#: src/gtk/data/ui/window.ui:11 src/qt/qml/SolidWindow.qml:426
 msgid "_New Window"
 msgstr ""
 
-#: src/gtk/data/ui/window.ui:17 src/qt/qml/SolidWindow.qml:430
+#: src/gtk/data/ui/window.ui:17 src/qt/qml/SolidWindow.qml:434
 msgid "_Preferences"
 msgstr ""
 
-#: src/gtk/data/ui/window.ui:21 src/qt/qml/SolidWindow.qml:438
+#: src/gtk/data/ui/window.ui:21 src/qt/qml/SolidWindow.qml:442
 msgid "_Keyboard Shortcuts"
 msgstr ""
 
-#: src/gtk/data/ui/window.ui:25 src/qt/qml/SolidWindow.qml:447
+#: src/gtk/data/ui/window.ui:25 src/qt/qml/SolidWindow.qml:451
 msgid "_About Solid"
 msgstr ""
 
-#: src/gtk/data/ui/window.ui:34 src/qt/qml/SolidWindow.qml:326
+#: src/gtk/data/ui/window.ui:34 src/qt/qml/SolidWindow.qml:330
 msgid "Standard _Views"
 msgstr ""
 
-#: src/gtk/data/ui/window.ui:36 src/qt/qml/SolidWindow.qml:283
+#: src/gtk/data/ui/window.ui:36 src/qt/qml/SolidWindow.qml:287
 msgid "_Front"
 msgstr ""
 
-#: src/gtk/data/ui/window.ui:41 src/qt/qml/SolidWindow.qml:289
+#: src/gtk/data/ui/window.ui:41 src/qt/qml/SolidWindow.qml:293
 msgid "_Back"
 msgstr ""
 
-#: src/gtk/data/ui/window.ui:46 src/qt/qml/SolidWindow.qml:295
+#: src/gtk/data/ui/window.ui:46 src/qt/qml/SolidWindow.qml:299
 msgid "_Left"
 msgstr ""
 
-#: src/gtk/data/ui/window.ui:51 src/qt/qml/SolidWindow.qml:301
+#: src/gtk/data/ui/window.ui:51 src/qt/qml/SolidWindow.qml:305
 msgid "_Right"
 msgstr ""
 
-#: src/gtk/data/ui/window.ui:56 src/qt/qml/SolidWindow.qml:307
+#: src/gtk/data/ui/window.ui:56 src/qt/qml/SolidWindow.qml:311
 msgid "_Top"
 msgstr ""
 
-#: src/gtk/data/ui/window.ui:61 src/qt/qml/SolidWindow.qml:313
+#: src/gtk/data/ui/window.ui:61 src/qt/qml/SolidWindow.qml:317
 msgid "_Bottom"
 msgstr ""
 
-#: src/gtk/data/ui/window.ui:66 src/qt/qml/SolidWindow.qml:319
+#: src/gtk/data/ui/window.ui:66 src/qt/qml/SolidWindow.qml:323
 msgid "_Isometric"
 msgstr ""
 
-#: src/gtk/data/ui/window.ui:72 src/qt/qml/SolidWindow.qml:333
+#: src/gtk/data/ui/window.ui:72 src/qt/qml/SolidWindow.qml:337
 msgid "_Reset View"
 msgstr ""
 
-#: src/gtk/data/ui/window.ui:78 src/qt/qml/SolidWindow.qml:343
+#: src/gtk/data/ui/window.ui:78 src/qt/qml/SolidWindow.qml:347
 msgid "_Orthographic Projection"
 msgstr ""
 
-#: src/gtk/data/ui/window.ui:82 src/qt/qml/SolidWindow.qml:358
+#: src/gtk/data/ui/window.ui:82 src/qt/qml/SolidWindow.qml:362
 msgid "Show _Grid"
 msgstr ""
 
-#: src/gtk/data/ui/window.ui:86 src/qt/qml/SolidWindow.qml:373
+#: src/gtk/data/ui/window.ui:86 src/qt/qml/SolidWindow.qml:377
 msgid "Show _Edges"
 msgstr ""
 
-#: src/gtk/data/ui/window.ui:92 src/qt/qml/SolidWindow.qml:388
+#: src/gtk/data/ui/window.ui:92 src/qt/qml/SolidWindow.qml:392
 msgid "_Fullscreen"
 msgstr ""
 
-#: src/gtk/data/ui/window.ui:199 src/qt/qml/SolidWindow.qml:227
+#: src/gtk/data/ui/window.ui:199 src/qt/qml/SolidWindow.qml:231
 msgid "_Open"
 msgstr ""
 
-#: src/gtk/data/ui/window.ui:202 src/qt/qml/SolidWindow.qml:228
+#: src/gtk/data/ui/window.ui:202 src/qt/qml/SolidWindow.qml:232
 msgid "Open a 3D model"
 msgstr ""
 
@@ -417,7 +417,7 @@ msgstr ""
 msgid "Main Menu"
 msgstr ""
 
-#: src/gtk/data/ui/window.ui:217 src/qt/qml/SolidWindow.qml:404
+#: src/gtk/data/ui/window.ui:217 src/qt/qml/SolidWindow.qml:408
 msgid "View Options"
 msgstr ""
 
@@ -445,31 +445,36 @@ msgstr ""
 msgid "Files"
 msgstr ""
 
-#: src/gtk/data/ui/window.ui:301 src/qt/qml/SolidWindow.qml:574
+#: src/gtk/data/ui/window.ui:301 src/qt/qml/SolidWindow.qml:578
 msgid "Open a 3D Model"
 msgstr ""
 
-#: src/gtk/data/ui/window.ui:302 src/qt/qml/SolidWindow.qml:575
+#: src/gtk/data/ui/window.ui:302 src/qt/qml/SolidWindow.qml:579
 msgid "Drop a file here or choose one to view it."
 msgstr ""
 
-#: src/gtk/data/ui/window.ui:305 src/qt/qml/SolidWindow.qml:237
+#: src/gtk/data/ui/window.ui:305 src/qt/qml/SolidWindow.qml:241
 msgid "_Open…"
+msgstr ""
+
+#: src/gtk/data/ui/window.ui:350 src/gtk/solid_gtk/window.py:445
+#: src/qt/qml/SolidWindow.qml:54 src/qt/qml/ViewArea.qml:75
+msgid "Loading…"
 msgstr ""
 
 #. #-#-#-#-#  .solid-main.pot (Solid 0.1.0)  #-#-#-#-#
 #. the dialog below runs its own event loop
-#: src/gtk/data/ui/window.ui:381 src/qt/qml/SolidWindow.qml:584
-#: src/qt/solid_qt/application.py:209
+#: src/gtk/data/ui/window.ui:404 src/qt/qml/SolidWindow.qml:588
+#: src/qt/solid_qt/application.py:222
 msgid "OpenGL 3.2 Is Required"
 msgstr ""
 
-#: src/gtk/solid_gtk/application.py:116 src/qt/solid_qt/backend.py:263
+#: src/gtk/solid_gtk/application.py:117 src/qt/solid_qt/backend.py:263
 #, python-brace-format
 msgid "Preferences could not be saved: {error}"
 msgstr ""
 
-#: src/gtk/solid_gtk/application.py:226 src/qt/solid_qt/backend.py:280
+#: src/gtk/solid_gtk/application.py:234 src/qt/solid_qt/backend.py:280
 msgid "A native 3D model viewer"
 msgstr ""
 
@@ -481,28 +486,23 @@ msgstr ""
 msgid "HDRI Images"
 msgstr ""
 
-#: src/gtk/solid_gtk/window.py:209 src/qt/qml/SolidWindow.qml:478
+#: src/gtk/solid_gtk/window.py:220 src/qt/qml/SolidWindow.qml:482
 msgid "Open 3D Model"
 msgstr ""
 
-#: src/gtk/solid_gtk/window.py:213
+#: src/gtk/solid_gtk/window.py:224
 msgid "3D Models"
 msgstr ""
 
-#: src/gtk/solid_gtk/window.py:217
+#: src/gtk/solid_gtk/window.py:228
 msgid "All Files"
 msgstr ""
 
-#: src/gtk/solid_gtk/window.py:245 src/qt/qml/SolidWindow.qml:115
+#: src/gtk/solid_gtk/window.py:256 src/qt/qml/SolidWindow.qml:115
 msgid "Only files on this computer can be opened."
 msgstr ""
 
-#: src/gtk/solid_gtk/window.py:284 src/gtk/solid_gtk/window.py:410
-#: src/qt/qml/SolidWindow.qml:53
-msgid "Loading…"
-msgstr ""
-
-#: src/qt/qml/AboutSolidPage.qml:20 src/qt/qml/SolidWindow.qml:502
+#: src/qt/qml/AboutSolidPage.qml:20 src/qt/qml/SolidWindow.qml:506
 msgid "About Solid"
 msgstr ""
 
