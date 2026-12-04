@@ -38,6 +38,10 @@ gi.require_version("GdkX11", "4.0")
 gi.require_version("Adw", "1")
 gi.require_version("Graphene", "1.0")
 
+from solid_gtk import opengl  # noqa: E402
+
+opengl.disable_opengl_es()  # as the entry point does, before the import of Gtk
+
 import numpy as np  # noqa: E402
 from gi.repository import Gdk, GdkX11, Gio, GLib, Graphene, Gtk  # noqa: E402
 
@@ -187,6 +191,15 @@ class SmokeTest:
         self.window = window
         report.step(
             "app.window_created", True, on_main_thread=threading.get_ident() == self.main_thread
+        )
+        # The API of GTK's display context, as in gtk_window.py: it must be desktop GL. This script
+        # makes the call of the entry point itself: test_gtk_opengl.py checks that main() does.
+        probe = window.get_display().create_gl_context()
+        probe.realize()
+        report.step(
+            "app.display_context_is_desktop_gl",
+            probe.get_api() == Gdk.GLAPI.GL,
+            api=str(probe.get_api()),
         )
         show_toast = window.show_toast
 

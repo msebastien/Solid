@@ -11,6 +11,9 @@ new frame is ready.
 
 Importing this module registers the ``SolidGLArea`` GType that ``window.ui`` refers to, so it
 must be imported before the window template is instantiated.
+
+The area asks for desktop OpenGL only, which relies on ``opengl.disable_opengl_es()`` having run
+before GTK was initialized.
 """
 
 from __future__ import annotations

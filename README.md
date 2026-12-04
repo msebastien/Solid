@@ -47,7 +47,7 @@ Both frontends offer the same features:
 | libf3d 4.0+ | Everything. **Install your distribution's `f3d` package first**: it provides the headers and the CMake config. |
 | EGL development files (`EGL/egl.h`) | Building libsolid. |
 | uv, Python 3.12+ | The Python binding and the frontends (the project develops on Python 3.14). |
-| GTK 4.14+, libadwaita 1.8+, PyGObject | The GTK frontend (introspection data only, no `-dev` packages). |
+| GTK 4.19.4+, libadwaita 1.8+, PyGObject | The GTK frontend (introspection data only, no `-dev` packages). |
 | Qt 6.8+, PySide6, Kirigami, Kirigami Addons, KI18n, KCoreAddons | The Qt frontend. `qqc2-desktop-style` is recommended for the Breeze look. |
 
 The project `.venv` holds the build and test dependencies (`uv sync --no-install-project`). It

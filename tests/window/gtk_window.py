@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import argparse
 import gc
+import os
 import threading
 from collections.abc import Generator
 from pathlib import Path
@@ -31,6 +32,10 @@ import gi
 gi.require_version("Gtk", "4.0")
 gi.require_version("Gdk", "4.0")
 gi.require_version("Graphene", "1.0")
+
+# NVIDIA needs GTK's display context to be desktop GL. Set before the import of Gtk, which
+# initializes GTK. Inline: this script also runs in builds without solid_gtk.
+os.environ["GDK_DISABLE"] = "gles-api"
 
 import numpy as np  # noqa: E402
 from gi.repository import Gdk, GLib, Graphene, Gtk  # noqa: E402
@@ -271,6 +276,16 @@ class App:
             version=area.gl_version,
             backend=area.backend,
             scale=self.window.get_scale_factor(),
+        )
+        # An unrestricted context takes the API of GTK's display context, which every context shares
+        # with. It must be desktop GL: NVIDIA refuses a desktop GL area sharing with a GLES one.
+        # Mesa accepts that share, so only this check sees the problem there.
+        probe = self.window.get_display().create_gl_context()
+        probe.realize()
+        report.step(
+            "1.display_context_is_desktop_gl",
+            probe.get_api() == Gdk.GLAPI.GL,
+            api=str(probe.get_api()),
         )
         if not report.ok:
             return
