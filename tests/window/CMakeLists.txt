@@ -113,6 +113,19 @@ if(TARGET solid_qt_package)
         "qt_app_loading|wayland"
         "qt_app_loading|xcb")
 endif()
+# Optional: quick browsing through very large models, to check that the application stays
+# responsive. They take about half a minute each and write hundreds of megabytes.
+set(_switching_tests)
+if(SOLID_SWITCHING_TESTS)
+    foreach(_frontend IN ITEMS gtk qt)
+        if(TARGET solid_${_frontend}_package)
+            foreach(_format IN ITEMS obj glb)
+                list(APPEND _cells "${_frontend}_app_switching|wayland-${_format}")
+                list(APPEND _switching_tests window.${_frontend}_app_switching.wayland-${_format})
+            endforeach()
+        endif()
+    endforeach()
+endif()
 foreach(_cell IN LISTS _cells)
     string(REPLACE "|" ";" _parts "${_cell}")
     list(GET _parts 0 _function)
@@ -131,3 +144,11 @@ foreach(_cell IN LISTS _cells)
         RUN_SERIAL TRUE
         ENVIRONMENT "${_window_environment}")
 endforeach()
+if(_switching_tests)
+    # `ctest -L responsiveness` runs them alone.
+    set_property(TEST ${_switching_tests} APPEND PROPERTY LABELS responsiveness)
+    # test_windows.py skips them without this, also when pytest runs it directly.
+    set_property(TEST ${_switching_tests} APPEND PROPERTY ENVIRONMENT "SOLID_SWITCHING_TESTS=1")
+    # Above the time limit the test gives the application, for slow machines.
+    set_tests_properties(${_switching_tests} PROPERTIES TIMEOUT 600)
+endif()

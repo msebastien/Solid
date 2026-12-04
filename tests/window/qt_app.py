@@ -21,6 +21,12 @@ Scenarios (``--scenario``):
     spinner goes with the model, with a failure, and comes back while a new attach restores the
     model; a window closes at once during a load, and Ctrl+Q during a load makes the windows
     disappear at once, then waits for the load and exits cleanly.
+``switching``
+    A folder of very large models of different shapes and colors (``--format``: OBJ or binary
+    glTF), written below ``--scratch``, browsed with bursts of Right and Left far quicker than a
+    load: every key returns at once, frames keep coming, the position follows each one, the model
+    on screen stays under the spinner, the models in between are never loaded, and the one
+    requested last is shown, in its color.
 ``processes``
     Real processes (``python -m solid_qt``): a second launch hands its file to the first one, and
     SIGINT quits like Ctrl+Q. Needs no window of its own.
@@ -71,9 +77,14 @@ from window_common import (
     MODEL,
     OTHER_BACKGROUND,
     BACKGROUND_TOLERANCE,
+    SWITCHING_BURSTS,
+    SWITCHING_MODELS,
+    SWITCHING_FORMATS,
+    SWITCHING_LOAD_TIMEOUT,
     SPINNER_COVER,
     SPINNER_MOTION,
     Image,
+    Heartbeat,
     JoinProbe,
     LoadingModels,
     Rect,
@@ -83,8 +94,12 @@ from window_common import (
     changed_in,
     color_matches,
     colors_around,
+    large_folder,
+    load_outlasts_a_burst,
+    model_color,
     plain_settings,
     qt_stderr_problems,
+    switching_interval,
     without,
 )
 
@@ -307,9 +322,11 @@ class QtAppTest:
         )
         self.quit_at = 0.0
         self.quit_in_flight = False
-        if scenario == "loading":
+        self.model_format = "obj"  # of the "switching" scenario, read when its steps start
+        if scenario in ("loading", "switching"):
             assert scratch is not None
-            steps = self.steps_loading(scratch)
+            large = self.steps_loading if scenario == "loading" else self.steps_switching
+            steps = large(scratch)
         else:
             steps = self.steps_close() if scenario == "close" else self.steps_app()
         self.script = Script(steps, self.report, self.diagnostics)
@@ -1422,6 +1439,174 @@ class QtAppTest:
         QTest.keyClick(window, KEY.Key_Q, MOD.ControlModifier)
         yield Wait(lambda: not solid_windows(), "windows closed by Ctrl+Q", 20.0)
 
+    # -- scenario "switching" ---------------------------------------------------------------
+
+    def steps_switching(self, scratch: Path) -> Generator[Wait, None, None]:
+        """Switch between very large models far quicker than one of them loads."""
+        report = self.report
+        models = large_folder(scratch, self.model_format)
+        colors = [color for _shape, color, _rgb in SWITCHING_MODELS]
+        yield from self.wait_for_windows(1)
+        window = solid_windows()[0]
+        self.spy_on_the_application()
+        self.watch_view(window)  # operationFailed goes to self.failures
+        view = view_of(window)
+        yield from self.activate(window)
+        started: list[str] = []
+        loaded: list[str] = []
+        view.loadStarted.connect(lambda path: started.append(Path(path).name))
+        view.modelLoaded.connect(lambda info: loaded.append(Path(info["path"]).name))
+        view.loadFailed.connect(lambda path, kind, message: self.failures.append(message))
+
+        def idle() -> bool:
+            return not view.property("loading") and not_spinning(window)
+
+        def frames() -> int:
+            return int(view.diagnostics()["frames"])
+
+        self.backend.update_settings(plain_settings(BACKGROUND))
+        opened_at = time.monotonic()
+        invoke(window, "openPath", str(models[0]))
+        yield Wait(
+            lambda: bool(view.property("hasModel")) and idle(),
+            "first large model",
+            SWITCHING_LOAD_TIMEOUT,
+        )
+        load_seconds = time.monotonic() - opened_at
+        image = yield from self.settled(window)
+        shown_color = model_color(image, view_rect(window))
+        report.step(
+            "switching.first_model_shown",
+            window.property("modelName") == models[0].name
+            and window.property("subtitle") == f"1 / {len(models)}"
+            and shown_color == colors[0],
+            title=window.property("modelName"),
+            subtitle=window.property("subtitle"),
+            load_seconds=round(load_seconds, 2),
+            color=shown_color,
+            megabytes=round(models[0].stat().st_size / 1e6),
+        )
+
+        if not load_outlasts_a_burst(load_seconds):
+            # The premise of the steps below does not hold: test_windows.py skips the test.
+            report.step("switching.load_too_short", True, load_seconds=round(load_seconds, 2))
+            yield Wait(lambda: QGuiApplication.focusWindow() is window, "focus to quit", 20.0)
+            QTest.keyClick(window, KEY.Key_Q, MOD.ControlModifier)
+            yield Wait(lambda: not solid_windows(), "windows closed by Ctrl+Q", 20.0)
+            return
+        interval = switching_interval(load_seconds)
+        index = 0
+        for burst, moves in SWITCHING_BURSTS:
+            yield from self.activate(window)
+            before = window.property("modelName")
+            before_color = colors[index]
+            started.clear()
+            loaded.clear()
+            calls: list[float] = []
+            followed: list[bool] = []
+            ticks = [time.monotonic()]
+            presented = frames()
+            first = (index + moves[0]) % len(models)
+            for move in moves:
+                index = (index + move) % len(models)
+                yield Wait(lambda: QGuiApplication.focusWindow() is window, "focus for a key", 20.0)
+                called = time.monotonic()
+                QTest.keyClick(window, KEY.Key_Right if move > 0 else KEY.Key_Left)
+                calls.append(time.monotonic() - called)
+                until = time.monotonic() + interval
+
+                def sample(end: float = until) -> bool:
+                    ticks.append(time.monotonic())
+                    view.update()
+                    return ticks[-1] >= end
+
+                yield Wait(sample, f"{burst}: between two requests")
+                followed.append(view.property("navigatorIndex") == index)
+            burst_seconds = ticks[-1] - ticks[0]
+            longest = max(b - a for a, b in zip(ticks, ticks[1:]))
+            drawn = frames() - presented
+            during = (
+                window.property("modelName"),
+                window.property("subtitle"),
+                spinning(window),
+                list(loaded),
+            )
+            heartbeat = Heartbeat(view.update)
+            yield Wait(heartbeat.during(0.15), f"{burst}: before the picture")
+            during_color = model_color(grab(window), view_rect(window))
+            heartbeat.resume()
+            still_loading = not loaded
+            target = models[index].name
+            report.step(
+                f"switching.{burst}.requests_return_at_once",
+                max(calls) < 0.1 and all(followed),
+                slowest_call=round(max(calls), 4),
+                position_followed=followed,
+            )
+            report.step(
+                f"switching.{burst}.frames_keep_coming",
+                drawn >= len(moves) and longest < 0.5,
+                frames=drawn,
+                longest_gap=round(longest, 3),
+            )
+            # Nothing has finished loading yet: the burst is shorter than one load.
+            report.step(
+                f"switching.{burst}.model_stays_under_the_spinner",
+                during == (before, "Loading…", True, [])
+                and still_loading
+                and during_color == before_color,
+                during=during,
+                color=during_color,
+                expected_color=before_color,
+                burst_seconds=round(burst_seconds, 2),
+            )
+
+            yield Wait(heartbeat.until(idle), f"{burst}: loads over", SWITCHING_LOAD_TIMEOUT)
+            # Through the end of the loads and the first frames of the model shown last.
+            report.step(
+                f"switching.{burst}.stays_responsive_while_loading",
+                heartbeat.longest < 0.5,
+                longest_gap=round(heartbeat.longest, 3),
+            )
+            image = yield from self.settled(window)
+            final_color = model_color(image, view_rect(window))
+            report.step(
+                f"switching.{burst}.picture_is_of_the_last_request",
+                final_color == colors[index],
+                color=final_color,
+                expected_color=colors[index],
+            )
+            report.step(
+                f"switching.{burst}.ends_on_the_last_request",
+                window.property("modelName") == target
+                and window.property("subtitle") == f"{index + 1} / {len(models)}"
+                and Path(view.property("currentPath")) == models[index],
+                expected=target,
+                title=window.property("modelName"),
+                subtitle=window.property("subtitle"),
+            )
+            # The load the first key started runs to its end; of the others, only the last one
+            # requested is loaded.
+            expected = [models[first].name, target]
+            report.step(
+                f"switching.{burst}.models_in_between_skipped",
+                started == expected and loaded == expected,
+                requests=len(moves),
+                started=list(started),
+                loaded=list(loaded),
+                expected=expected,
+            )
+
+        report.step(
+            "switching.nothing_failed",
+            not self.failures and not self.toasts,
+            failures=list(self.failures),
+            toasts=list(self.toasts),
+        )
+        yield Wait(lambda: QGuiApplication.focusWindow() is window, "focus to quit", 20.0)
+        QTest.keyClick(window, KEY.Key_Q, MOD.ControlModifier)
+        yield Wait(lambda: not solid_windows(), "windows closed by Ctrl+Q", 20.0)
+
 
 # -- scenario "processes" ---------------------------------------------------------------------
 
@@ -1608,15 +1793,19 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0] if __doc__ else None)
     parser.add_argument("--timeout", type=float, default=40.0, help="seconds before giving up")
     parser.add_argument(
-        "--scenario", choices=("app", "close", "loading", "processes"), default="app"
+        "--scenario",
+        choices=("app", "close", "loading", "switching", "processes"),
+        default="app",
     )
-    parser.add_argument("--scratch", type=Path, help="where the loading scenario writes models")
+    parser.add_argument("--scratch", type=Path, help="where large models are written")
+    parser.add_argument("--format", choices=SWITCHING_FORMATS, default="obj", dest="model_format")
     arguments = parser.parse_args()
-    if arguments.scenario == "loading" and arguments.scratch is None:
-        parser.error("--scenario loading needs --scratch")
+    if arguments.scenario in ("loading", "switching") and arguments.scratch is None:
+        parser.error(f"--scenario {arguments.scenario} needs --scratch")
     if arguments.scenario == "processes":
         return ProcessTest(arguments.timeout).run()
     test = QtAppTest(arguments.timeout, arguments.scenario, arguments.scratch)
+    test.model_format = arguments.model_format
     status = run_application(test)
     test.dispose()
     del test

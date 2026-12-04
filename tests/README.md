@@ -348,9 +348,35 @@ not a pass**. The cells for a frontend are registered only when that frontend is
   back while the model is restored, without a new toast or a change of the remembered folder. Closing
   a window returns at once; quitting removes the windows before it waits for the load, and exits with
   status 0. On X11 the server is asked whether the window is gone during that wait.
+- **Optional responsiveness tests**, `window.gtk_app_switching.*` and `window.qt_app_switching.*`
+  (Wayland, `obj` and `glb`). They are registered only with `-DSOLID_SWITCHING_TESTS=ON`, carry the
+  `responsiveness` label too, take about half a minute each and write up to 310 MB:
+
+  ```sh
+  cmake -B build -DSOLID_SWITCHING_TESTS=ON && cmake --build build -j
+  ctest --test-dir build -L responsiveness --output-on-failure
+  ```
+
+  They check that the application stays responsive while browsing a folder of five very large
+  models, written below the test's scratch directory, that do not look alike: a red sphere, a green
+  ring, a yellow cylinder, a cyan cone and a magenta star. The OBJ files are about 60 MB each; the
+  binary glTF files are small but made of 4900 parts. They have 3.2 and 3.9 million triangles. Three
+  bursts of "next" and "previous" (forward, backward, and there and back) come far quicker than a
+  load. Each request returns within 0.1 s, and the position has followed it before the next one. The
+  main loop never goes 0.5 s without a turn, during a burst and until the model requested last has
+  been on screen for half a second. The model on screen stays under the spinner; the load already
+  running ends, the models in between are never loaded, and the one requested last is shown. The
+  picture is checked by its color. A cell is skipped where a model loads too fast for a burst to fit
+  inside one load. The waits are long, so that a slower machine is not failed for loading slowly.
+  Running pytest on `test_windows.py` directly skips these tests unless `SOLID_SWITCHING_TESTS=1` is
+  set.
 
 ### What the window tests do not prove
 
+- The `window.*_app_switching.*` cells tell the models apart by color, not by shape. They need one
+  load to last longer than a burst: the pause between requests shrinks on a fast machine, and a
+  cell is skipped where that is not enough. They do not measure how long switching takes, and a
+  machine much slower than a recent laptop may still exceed their time limits.
 - "The picture changed" is how most view actions and gestures are checked. The orientation and the
   background are checked precisely only on the first frame; a later change is detected, not verified
   to be the right change. The direction of a drag is tested at the level of the engine (`gpu`).

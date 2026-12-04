@@ -12,6 +12,7 @@ import json
 import os
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import threading
@@ -397,6 +398,248 @@ class LoadingModels:
         other.parent.mkdir(parents=True, exist_ok=True)
         os.link(large, other)
         return cls(small, large, other)
+
+
+SWITCHING_BURSTS = (
+    ("forward", (1,) * 12),
+    ("backward", (-1,) * 8),
+    ("there_and_back", (1, 1, -1, -1)),
+)
+"""The bursts of the "switching" scenario: +1 is "next", -1 is "previous"."""
+SWITCHING_INTERVAL = 0.1
+"""Seconds between two requests of a burst: far less than one of the large models takes to load."""
+SWITCHING_LOAD_TIMEOUT = 200.0
+"""Seconds to wait for loads. Generous: what is tested is not how fast a model loads, and with
+f3d 4.0.1 each load of a many-part model is slower than the one before."""
+
+
+SWITCHING_MODELS: tuple[tuple[str, str, tuple[float, float, float]], ...] = (
+    ("sphere", "red", (0.8, 0.03, 0.03)),
+    ("ring", "green", (0.03, 0.7, 0.03)),
+    ("cylinder", "yellow", (0.8, 0.7, 0.02)),
+    ("cone", "cyan", (0.02, 0.7, 0.7)),
+    ("star", "magenta", (0.8, 0.03, 0.8)),
+)
+"""Shape, color name and color (RGB, 0 to 1) of the models of the "switching" scenario, in the
+order they are browsed: no two look alike."""
+SWITCHING_FORMATS = ("obj", "glb")
+_COLOR_HUES = {"red": 0.0, "yellow": 60.0, "green": 120.0, "cyan": 180.0, "magenta": 300.0}
+
+
+def _surface(shape: str, side: int) -> NDArray[np.float32]:
+    """``side * side`` points of a shape about two units across, seen from +Z with +Y up."""
+    u, v = np.meshgrid(np.linspace(0.0, 1.0, side), np.linspace(0.0, 1.0, side))
+    a = 2.0 * np.pi * u
+    if shape == "sphere":
+        b = np.pi * v
+        xyz = (np.sin(b) * np.cos(a), np.cos(b), np.sin(b) * np.sin(a))
+    elif shape == "ring":
+        b = 2.0 * np.pi * v
+        radius = 0.75 + 0.25 * np.cos(b)
+        xyz = (radius * np.cos(a), radius * np.sin(a), 0.25 * np.sin(b))
+    elif shape == "cylinder":
+        xyz = (0.45 * np.cos(a), 2.0 * v - 1.0, 0.45 * np.sin(a))
+    elif shape == "cone":
+        xyz = ((1.0 - v) * np.cos(a), 2.0 * v - 1.0, (1.0 - v) * np.sin(a))
+    else:  # star: a flat five-pointed one, slightly domed
+        radius = v * (0.7 + 0.3 * np.cos(5.0 * a))
+        xyz = (radius * np.sin(a), radius * np.cos(a), 0.15 * (1.0 - v))
+    return np.stack(xyz, axis=-1).reshape(-1, 3).astype("<f4")
+
+
+def _grid_triangles(side: int) -> NDArray[np.uint32]:
+    """The triangles joining ``side * side`` points laid out row by row."""
+    first = (np.arange(side - 1)[:, None] * side + np.arange(side - 1)[None, :]).ravel()
+    lower = np.stack((first, first + 1, first + side + 1), axis=1)
+    upper = np.stack((first, first + side + 1, first + side), axis=1)
+    return np.concatenate((lower, upper)).astype("<u4")
+
+
+def _write_obj(path: Path, shape: str, color: tuple[float, float, float]) -> None:
+    """One surface whose faces are listed 40 times: about 60 MB and seconds of loading."""
+    side = 200
+    vertices = "".join(f"v {x:.4f} {y:.4f} {z:.4f}\n" for x, y, z in _surface(shape, side))
+    faces = "".join(f"f {a} {b} {c}\n" for a, b, c in _grid_triangles(side) + 1)
+    material = path.with_suffix(".mtl")
+    material.write_text(f"newmtl paint\nKd {color[0]} {color[1]} {color[2]}\n", encoding="ascii")
+    with path.open("w", encoding="ascii") as stream:
+        stream.write(f"mtllib {material.name}\n{vertices}usemtl paint\n")
+        for _ in range(40):
+            stream.write(faces)
+
+
+def _write_glb(path: Path, shape: str, color: tuple[float, float, float]) -> None:
+    """The shape made of 4900 separate balls of 800 triangles, like a large assembly.
+
+    A binary glTF is read so fast that its size hardly matters: it is the number of parts that
+    makes it take long to load. Each part is an actor of its own.
+
+    With f3d 4.0.1, each such load in the same engine is slower than the one before: many more
+    parts would make a scenario last minutes.
+    """
+    centers = _surface(shape, 70)
+    ball_side = 21
+    ball = _surface("sphere", ball_side) * np.float32(0.045)
+    indices = _grid_triangles(ball_side).ravel()
+    binary = ball.tobytes() + indices.tobytes()
+    document = {
+        "asset": {"version": "2.0"},
+        "scene": 0,
+        "scenes": [{"nodes": list(range(len(centers)))}],
+        "nodes": [{"mesh": 0, "translation": center} for center in centers.tolist()],
+        "meshes": [{"primitives": [{"attributes": {"POSITION": 0}, "indices": 1, "material": 0}]}],
+        "materials": [
+            {
+                "pbrMetallicRoughness": {
+                    "baseColorFactor": [*color, 1.0],
+                    "metallicFactor": 0.0,
+                    "roughnessFactor": 0.9,
+                }
+            }
+        ],
+        "buffers": [{"byteLength": len(binary)}],
+        "bufferViews": [
+            {"buffer": 0, "byteOffset": 0, "byteLength": ball.nbytes},
+            {"buffer": 0, "byteOffset": ball.nbytes, "byteLength": indices.nbytes},
+        ],
+        "accessors": [
+            {
+                "bufferView": 0,
+                "componentType": 5126,
+                "count": len(ball),
+                "type": "VEC3",
+                "min": ball.min(axis=0).tolist(),
+                "max": ball.max(axis=0).tolist(),
+            },
+            {"bufferView": 1, "componentType": 5125, "count": len(indices), "type": "SCALAR"},
+        ],
+    }
+    content = json.dumps(document, separators=(",", ":")).encode()
+    content += b" " * (-len(content) % 4)
+    path.write_bytes(
+        struct.pack("<4sII", b"glTF", 2, 28 + len(content) + len(binary))
+        + struct.pack("<I4s", len(content), b"JSON")
+        + content
+        + struct.pack("<I4s", len(binary), b"BIN\0")
+        + binary
+    )
+
+
+def large_folder(scratch: Path, model_format: str) -> list[Path]:
+    """One folder of very large models of SWITCHING_MODELS, in the order they are browsed."""
+    folder = scratch / "folder"
+    folder.mkdir(parents=True, exist_ok=True)
+    write = {"obj": _write_obj, "glb": _write_glb}[model_format]
+    paths = []
+    for number, (shape, _name, color) in enumerate(SWITCHING_MODELS, start=1):
+        path = folder / f"{number}_{shape}.{model_format}"
+        write(path, shape, color)
+        paths.append(path)
+    return paths
+
+
+def switching_interval(load_seconds: float) -> float:
+    """Seconds between two requests of a burst: the longest burst takes a third of a load."""
+    longest = max(len(moves) for _name, moves in SWITCHING_BURSTS)
+    return min(SWITCHING_INTERVAL, load_seconds / (3 * longest))
+
+
+def load_outlasts_a_burst(load_seconds: float) -> bool:
+    """Whether the longest burst, and the picture taken after it, fit well inside one load.
+
+    A request costs a script tick (20 ms) more than the pause asked for, and no less than three
+    of them with the Qt frontend, which also waits for the keyboard focus.
+    """
+    longest = max(len(moves) for _name, moves in SWITCHING_BURSTS)
+    burst = longest * max(switching_interval(load_seconds) + 0.02, 0.06) + 0.2
+    return load_seconds >= 1.25 * burst
+
+
+class Heartbeat:
+    """The longest time the main loop went without a turn while the script waited for something.
+
+    Its predicates are given to Wait: each time the main loop calls one, the gap since the call
+    before is measured.
+    """
+
+    def __init__(self, render: Callable[[], None]) -> None:
+        self._render = render
+        self.longest = 0.0
+        """Seconds."""
+        self._last = time.monotonic()
+
+    def resume(self) -> None:
+        """Leave out what the test itself did on the main loop since the last turn."""
+        self._last = time.monotonic()
+
+    def _beat(self) -> None:
+        now = time.monotonic()
+        self.longest = max(self.longest, now - self._last)
+        self._last = now
+
+    def during(self, seconds: float) -> Callable[[], bool]:
+        """A predicate that holds after ``seconds``.
+
+        It asks for no frame: GTK cannot capture a widget that was just queued for drawing.
+        """
+        end = time.monotonic() + seconds
+
+        def predicate() -> bool:
+            self._beat()
+            return self._last >= end
+
+        return predicate
+
+    def until(self, done: Callable[[], bool], then: float = 0.5) -> Callable[[], bool]:
+        """A predicate that holds once ``done`` has held for ``then`` seconds.
+
+        It asks for a frame at every turn, so that presenting stays part of what is measured. The
+        extra time covers what follows the end, such as the first frames of a new model.
+        """
+        since: float | None = None
+
+        def predicate() -> bool:
+            nonlocal since
+            self._beat()
+            self._render()
+            if not done():
+                since = None
+                return False
+            since = self._last if since is None else since
+            return self._last - since >= then
+
+        return predicate
+
+
+def model_color(image: Image, view: Rect) -> str:
+    """Name the color of SWITCHING_MODELS that the middle of the view shows, or "none".
+
+    The edges are left out: the browsing arrows are there. Background, shadows and the spinner
+    have none of these hues.
+    """
+    left, top, right, bottom = view
+    dx, dy = (right - left) // 6, (bottom - top) // 6
+    middle = image[top + dy : bottom - dy, left + dx : right - dx, :3].astype(int)
+    # A narrow margin: a shaded color can be close to the background.
+    model = ~_close(middle, BACKGROUND_BYTES, 3 * BACKGROUND_TOLERANCE)
+    pixels = middle[model] / 255.0
+    high, low = pixels.max(axis=1), pixels.min(axis=1)
+    vivid = (high > 0.25) & (high - low > 0.5 * high)
+    pixels, high, low = pixels[vivid], high[vivid], low[vivid]
+    r, g, b = pixels[:, 0], pixels[:, 1], pixels[:, 2]
+    spread = np.maximum(high - low, 1e-6)
+    hue = np.where(
+        high == r,
+        (g - b) / spread,
+        np.where(high == g, (b - r) / spread + 2.0, (r - g) / spread + 4.0),
+    )
+    hue = (hue * 60.0) % 360.0
+    counts = {
+        name: int((np.abs((hue - angle + 180.0) % 360.0 - 180.0) < 20.0).sum())
+        for name, angle in _COLOR_HUES.items()
+    }
+    best = max(counts, key=lambda name: counts[name])
+    return best if counts[best] > 1000 else "none"
 
 
 class JoinProbe:
