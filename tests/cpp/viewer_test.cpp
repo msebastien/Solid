@@ -1019,6 +1019,48 @@ TEST_F(ViewerTest, IsLoadingIsFalseWhenTheGraphicsCannotLoad) {
     EXPECT_FALSE(viewer_.isLoading()) << "latched";
 }
 
+TEST_F(ViewerTest, ARenderThreadThatCannotStartChangesNothing) {
+    makeModels(1);
+    NotifierProbe probe;
+    probe.install(viewer_);
+
+    // After a failed attach: still nothing is going to load.
+    viewer_.requestOpen(model(0));
+    EXPECT_THROW(viewer_.attachGraphics(), solid::ContextError);
+    solid::internal::failNextRenderThreadStartForTests();
+    EXPECT_THROW(viewer_.attachEngine(Engine::createHeadless()), solid::Error);
+    EXPECT_FALSE(viewer_.isLoading());
+    EXPECT_FALSE(viewer_.hasGraphics());
+    EXPECT_FALSE(viewer_.graphicsError());
+    auto snapshot = viewer_.requestSnapshot();
+    EXPECT_TRUE(failedAtOnce(snapshot));
+
+    viewer_.attachEngine(Engine::createHeadless());
+    ASSERT_TRUE(pumpUntilSettled(viewer_));
+    EXPECT_EQ(only<ModelLoaded>(viewer_.drainEvents()).size(), 1U);
+
+    // While the previous thread is still detaching, with a request kept.
+    probe.close();
+    viewer_.requestOpen(model(0));
+    ASSERT_TRUE(probe.waitUntilHeld());
+    viewer_.requestOpen(model(0));
+    viewer_.releaseGraphics();
+    solid::internal::failNextRenderThreadStartForTests();
+    EXPECT_THROW(viewer_.attachEngine(Engine::createHeadless()), solid::Error);
+    EXPECT_FALSE(viewer_.isLoading()) << "released, and no attach succeeded since";
+    EXPECT_TRUE(viewer_.hasGraphics()) << "the previous thread is still there";
+    EXPECT_TRUE(viewer_.releaseRequested());
+    auto detaching = viewer_.requestSnapshot();
+    EXPECT_TRUE(failedAtOnce(detaching));
+    probe.open();
+    ASSERT_TRUE(pumpUntilSettled(viewer_));
+    static_cast<void>(viewer_.drainEvents());
+    viewer_.attachEngine(Engine::createHeadless());
+    ASSERT_TRUE(pumpUntilSettled(viewer_));
+    EXPECT_EQ(only<ModelLoaded>(viewer_.drainEvents()).size(), 2U)
+        << "the restored model, then the kept request";
+}
+
 TEST_F(ViewerTest, GuiAndGraphicsThreadsRunConcurrently) {
     constexpr int modelCount = 5;
     constexpr int iterations = 300;

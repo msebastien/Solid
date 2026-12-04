@@ -12,6 +12,7 @@
 #include <format>
 #include <iterator>
 #include <print>
+#include <system_error>
 #include <thread>
 #include <utility>
 
@@ -146,7 +147,9 @@ private:
         if (session_.context) {
             session_.context->makeCurrent();
             current_ = true;
-            bindScratch();
+            if (!guarded([this] { bindScratch(); })) {
+                reportNow(); // iterate() would drop it, and may never run
+            }
             engine_ = Engine::createExternal(session_.context->backend());
         } else if (session_.factory) {
             engine_ = session_.factory();
@@ -209,6 +212,16 @@ private:
         }
     }
 
+    /// Publishes the pending events at once and notifies.
+    void reportNow() {
+        {
+            const std::scoped_lock lock{state_.mutex};
+            std::ranges::move(events_, std::back_inserter(state_.events));
+        }
+        events_.clear();
+        state_.notify();
+    }
+
     /// Publishes what the batch has done so far, then LoadStarted, and notifies: the toolkit
     /// hears of a load before it has to wait for it.
     void announceLoad(const std::filesystem::path& file) {
@@ -249,7 +262,11 @@ private:
         }
         restorePending_ = false;
         guarded([&] {
-            bindScratch();
+            // Never skipped, which would replace the saved scene by an empty one: if the
+            // scratch framebuffer cannot have the requested size, a minimal one takes its place.
+            if (!guarded([this] { bindScratch(); })) {
+                session_.ring->bindScratchFramebuffer(1, 1);
+            }
             if (const auto result = engine_->restore(saved); !result) {
                 events_.emplace_back(
                     LoadFailed{saved.modelPath.value_or(std::filesystem::path{}), result.error()});
@@ -456,6 +473,7 @@ struct RenderThreadRegistry final {
     std::mutex mutex;     ///< Guards the members below.
     std::vector<RenderThreadEntry> threads;
     bool shutDown = false;
+    bool failNextStart = false; ///< Set by the tests only.
 };
 
 /// Never destroyed, like the f3d lock: a thread that was not joined may still run while the
@@ -486,34 +504,37 @@ bool startRenderThread(const std::shared_ptr<ViewerState>& state,
         // Reserved first, so that nothing can fail once the thread runs.
         registry.threads.reserve(registry.threads.size() + 1);
 
-        std::shared_ptr<RenderSession> previous;
-        {
-            const std::scoped_lock lock{state->mutex};
-            previous = state->session;
-            // Loading from the start if there is something to restore, or if the thread that
-            // this one waits for is still loading it.
-            session->loading = state->scene.modelPath.has_value() ||
-                               (previous && !previous->done.load() && previous->loading);
-            state->attachRefused = false;
-            state->releasedSinceOpen = false;
-            if (previous && !previous->done.load()) {
-                // Copied: `previous` is put back if the thread cannot be started.
-                session->predecessor = previous; // NOLINT(performance-use-std-move)
-            }
-            state->session = session;
+        std::shared_ptr<RenderSession> previous; // released after the state mutex
+        // Held until the session is published: the new thread, and every other caller, sees
+        // either all of it or, if the thread cannot be started, nothing.
+        const std::scoped_lock lock{state->mutex};
+        previous = state->session;
+        // Loading from the start if there is something to restore, or if the thread that this
+        // one waits for is still loading it.
+        session->loading = state->scene.modelPath.has_value() ||
+                           (previous && !previous->done.load() && previous->loading);
+        if (previous && !previous->done.load()) {
+            // state->session keeps it alive until the new one is published.
+            session->predecessor = std::move(previous);
         }
+        std::thread thread;
         try {
-            std::thread thread{[state, session] {
+            if (std::exchange(registry.failNextStart, false)) {
+                throw std::system_error(
+                    std::make_error_code(std::errc::resource_unavailable_try_again));
+            }
+            thread = std::thread{[state, session] {
                 onRenderThread() = true;
                 RenderThreadWorker{*state, *session}.run();
                 session->exited.store(true);
             }};
-            registry.threads.push_back({state, std::move(session), std::move(thread)});
         } catch (const std::exception& error) {
-            const std::scoped_lock lock{state->mutex};
-            state->session = std::move(previous);
             throw Error(std::format("cannot start the render thread: {}", error.what()));
         }
+        state->attachRefused = false;
+        state->releasedSinceOpen = false;
+        state->session = session;
+        registry.threads.push_back({state, std::move(session), std::move(thread)});
     }
     return true;
 }
@@ -528,7 +549,8 @@ void joinRenderThreads() noexcept {
         entry.state->work.notify_all();
     };
     if (onRenderThread()) {
-        // Joining from here could never end.
+        // A notifier or engine factory running on a render thread. Joining from here could
+        // never end. (A notifier running on the caller's own thread joins like anyone else.)
         const std::scoped_lock lock{registry.mutex};
         registry.shutDown = true;
         std::ranges::for_each(registry.threads, requestStop);
@@ -552,6 +574,12 @@ bool renderThreadsShutDown() noexcept {
     RenderThreadRegistry& registry = renderThreadRegistry();
     const std::scoped_lock lock{registry.mutex};
     return registry.shutDown;
+}
+
+void failNextRenderThreadStartForTests() noexcept {
+    RenderThreadRegistry& registry = renderThreadRegistry();
+    const std::scoped_lock lock{registry.mutex};
+    registry.failNextStart = true;
 }
 
 void resetRenderThreadShutdownForTests() noexcept {

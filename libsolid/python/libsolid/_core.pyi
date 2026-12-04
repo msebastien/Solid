@@ -489,7 +489,7 @@ class Runtime:
     @staticmethod
     def join_render_threads() -> None:
         """
-        Stops and joins the render thread of every Viewer, and refuses new ones. Blocks until the loads in progress end. Call it before the toolkit application or its display is destroyed; atexit calls it too. Idempotent.
+        Stops and joins the render thread of every Viewer, and refuses new ones. Blocks until the loads in progress end. Call it before the toolkit application or its display is destroyed; atexit calls it too. Idempotent. From a notifier running on a render thread it only requests the stop.
         """
 
     @staticmethod
@@ -801,7 +801,7 @@ class Viewer:
 
     def attach_engine(self, engine: Engine) -> None:
         """
-        Adopts a headless Engine on a render thread; it then raises Error when used directly. Any other engine raises Error and is kept.
+        Adopts a headless Engine on a render thread; it then raises Error when used directly. Any other engine raises Error and is kept. After Runtime.join_render_threads() the engine is destroyed and graphics_error says why.
         """
 
     def attach_offscreen(self, width_px: int, height_px: int) -> None:
@@ -835,7 +835,7 @@ class Viewer:
 
     def set_notifier(self, notifier: Callable[[], object] | None) -> None:
         """
-        Sets the function called, from any thread, whenever events are pending, a new frame is ready or a release is complete. It must only schedule that work on the GUI thread. Exceptions it raises are reported through sys.unraisablehook and swallowed.
+        Sets the function called, from any thread, whenever events are pending, a new frame is ready or a release is complete. It must only schedule that work on the GUI thread. Exceptions it raises are reported through sys.unraisablehook and swallowed. After close(), a callable raises Error; None is accepted.
         """
 
     def drain_events(self) -> list[ModelLoaded | LoadFailed | NavigatorChanged | OperationFailed | GraphicsFailed | LoadStarted]:
@@ -858,7 +858,7 @@ class Viewer:
 
     def close(self) -> None:
         """
-        release_graphics() and drops the notifier, which is not called any more. The OpenGL context MUST be current when toolkit graphics are attached. Does not wait for the render thread. Idempotent; attach_* raise Error afterwards.
+        release_graphics() and drops the notifier: it is never called again. The OpenGL context MUST be current when toolkit graphics are attached. Does not wait for the render thread. Idempotent; attach_* and set_notifier(callable) raise Error afterwards.
         """
 
     @property

@@ -605,7 +605,10 @@ static void setNotifier(PyViewer& self, const nb::object& callable) {
     if (PyCallable_Check(callable.ptr()) == 0) {
         throw nb::type_error("the notifier must be callable or None");
     }
-    self.slot->closing.store(false);
+    // Set by close() before it drops the GIL, and never cleared.
+    if (self.slot->closing.load()) {
+        throw Error("the viewer is closed");
+    }
     self.slot->callable = callable;
     self.viewer.setNotifier([slot = self.slot] { callNotifier(*slot); });
 }
@@ -667,8 +670,14 @@ static void attachEngine(PyViewer& self, PyEngine& handle) {
         throw Error("only a headless engine can be handed to a viewer: the OpenGL context of "
                     "another one belongs to this thread (see attach_offscreen)");
     }
+    // The engine is gone from the handle whatever happens next, a throw included.
+    handle.state->goneReason = "destroyed: the viewer could not attach it";
     self.viewer.attachEngine(std::move(handle.state->engine));
-    handle.state->goneReason = "owned by a viewer";
+    // Without a throw, a viewer may still have destroyed it, as after join_render_threads().
+    handle.state->goneReason = self.viewer.graphicsError()
+                                   ? "destroyed: the graphics of the viewer failed "
+                                     "(see Viewer.graphics_error)"
+                                   : "owned by a viewer";
 }
 
 /// Viewer.attach_offscreen.
@@ -1052,7 +1061,8 @@ static void bindRuntime(nb::module_& m) {
             },
             "Stops and joins the render thread of every Viewer, and refuses new ones. Blocks "
             "until the loads in progress end. Call it before the toolkit application or its "
-            "display is destroyed; atexit calls it too. Idempotent.")
+            "display is destroyed; atexit calls it too. Idempotent. From a notifier running on "
+            "a render thread it only requests the stop.")
         .def_static(
             "supported_formats",
             [] {
@@ -1393,7 +1403,8 @@ static void bindViewer(nb::module_& m) {
         // Graphics without a toolkit context (any thread). The GIL is released.
         .def("attach_engine", &attachEngine, "engine"_a,
              "Adopts a headless Engine on a render thread; it then raises Error when used "
-             "directly. Any other engine raises Error and is kept.")
+             "directly. Any other engine raises Error and is kept. After "
+             "Runtime.join_render_threads() the engine is destroyed and graphics_error says why.")
         .def("attach_offscreen", &attachOffscreen, "width_px"_a, "height_px"_a,
              "Starts a render thread with its own offscreen engine. A failure to create it "
              "arrives as a GraphicsFailed event.")
@@ -1420,7 +1431,7 @@ static void bindViewer(nb::module_& m) {
              "Sets the function called, from any thread, whenever events are pending, a new "
              "frame is ready or a release is complete. It must only schedule that work on the "
              "GUI thread. Exceptions it raises are reported through sys.unraisablehook and "
-             "swallowed.")
+             "swallowed. After close(), a callable raises Error; None is accepted.")
         .def("drain_events", bound<P, &V::drainEvents>(), "Takes the pending events.")
         .def_prop_ro("is_loading", bound<P, &V::isLoading>(),
                      "A model is being loaded or waits to be: from an accepted request (or an "
@@ -1433,9 +1444,10 @@ static void bindViewer(nb::module_& m) {
         .def_prop_ro("navigator_state", bound<P, &V::navigatorState>())
         .def("scene_model", bound<P, &V::sceneModel>())
         .def("close", &closeViewer,
-             "release_graphics() and drops the notifier, which is not called any more. The "
+             "release_graphics() and drops the notifier: it is never called again. The "
              "OpenGL context MUST be current when toolkit graphics are attached. Does not wait "
-             "for the render thread. Idempotent; attach_* raise Error afterwards.")
+             "for the render thread. Idempotent; attach_* and set_notifier(callable) raise "
+             "Error afterwards.")
         .def_prop_ro("closed", [](const PyViewer& self) { return self.closed.load(); })
         .def(
             "__enter__", [](PyViewer& self) -> PyViewer& { return self; }, nb::rv_policy::none)

@@ -110,6 +110,8 @@ the window test builds every template for real.
 - The twist direction and the touch gestures are not verified on real touch hardware.
 - The desktop file and the metainfo are not translated yet (no language is shipped).
 - Quitting during a load hides the windows, then waits for the load to finish.
+  The application keeps its D-Bus name meanwhile, so a launch made during that wait may not
+  open its files.
 - NVIDIA driver: the first frame of a large new model can stall the interface for about a tenth
   of a second.
 - NVIDIA through PRIME offload: the desktop OpenGL area gets no context.
