@@ -309,6 +309,36 @@ TEST_P(ViewerGpuTest, TheOldFrameStaysAndTheToolkitStaysResponsiveDuringALoad) {
     }
 }
 
+TEST_P(ViewerGpuTest, AScratchFramebufferThatCannotBeMadeIsAnOperationFailure) {
+    attach();
+    viewer_->requestOpen(dataFile("asym.obj"));
+    settle();
+    target_->bind();
+    viewer_->releaseGraphics();
+    settle();
+    static_cast<void>(viewer_->drainEvents());
+
+    GLint limit = 0;
+    gl_->api.getIntegerv(GL_MAX_RENDERBUFFER_SIZE, &limit);
+    ASSERT_GT(limit, 0);
+    viewer_->requestResize(limit + 1, 1); // known to the thread when it starts
+    target_->bind();
+    viewer_->attachGraphics(GetParam());
+    settle();
+    const auto events = viewer_->drainEvents();
+    EXPECT_FALSE(only<solid::OperationFailed>(events).empty());
+    EXPECT_TRUE(only<GraphicsFailed>(events).empty());
+    EXPECT_FALSE(viewer_->graphicsError());
+    EXPECT_TRUE(viewer_->hasGraphics());
+    EXPECT_EQ(only<ModelLoaded>(events).size(), 1U) << "the model is restored all the same";
+    EXPECT_EQ(viewer_->sceneModel().modelPath, dataFile("asym.obj"));
+
+    viewer_->requestResize(size, size);
+    settle();
+    EXPECT_TRUE(present());
+    EXPECT_TRUE(showsAModel());
+}
+
 TEST_P(ViewerGpuTest, AReleaseDuringALoadDoesNotWait) {
     const auto large = directory_.path() / "large.obj";
     solid::test::writeLargeModel(large, 600);

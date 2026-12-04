@@ -90,8 +90,13 @@ public:
     /// Call it before the toolkit application or its display is destroyed, and before the
     /// process exits. Blocks until the loads in progress end; the requests not started yet are
     /// dropped by the threads that had taken them. Idempotent. It is final: any later attach of
-    /// graphics reports GraphicsFailed and starts no thread. Must not be called from a Viewer
-    /// notifier, where it only requests the stop. Does not initialize the runtime.
+    /// graphics reports GraphicsFailed and starts no thread. Does not initialize the runtime.
+    ///
+    /// Called on a render thread (by a notifier that thread runs, or by an engine factory), it
+    /// joins nothing, since a thread cannot wait for itself: it only requests the stop and
+    /// prints a warning, and a later call from another thread joins. This depends on the
+    /// thread, not on the caller: from a notifier that a request or an attach runs on the
+    /// thread making that call, it joins and blocks like any other call.
     static void joinRenderThreads() noexcept;
 };
 

@@ -176,7 +176,8 @@ struct ViewerState final {
 
 /// @brief Stops and joins every render thread, and refuses new ones from then on.
 ///
-/// Idempotent. Called from a render thread (a notifier), it requests the stop but joins nothing.
+/// Idempotent. Called on a render thread (by a notifier running there, or an engine factory), it
+/// requests the stop but joins nothing; on any other thread it joins.
 void joinRenderThreads() noexcept;
 
 /// @brief Whether joinRenderThreads() has been called.

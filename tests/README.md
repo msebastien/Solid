@@ -6,8 +6,8 @@ are in [libsolid/README.md](../libsolid/README.md#running-the-tests).
 | Label | Where | Display | What a pass means |
 | --- | --- | --- | --- |
 | `unit` | `tests/cpp/` (40 tests) | none | The engine logic is right on headless engines: camera math, model information, errors, the navigator, option handling, the locale guard, the runtime tables. |
-| `viewer` | `tests/cpp/viewer_test.cpp` (36 tests) | none | The thread-safe `Viewer` facade queues, coalesces, reports and locks correctly. This is the suite run under ThreadSanitizer. |
-| `gpu` | `tests/cpp/gpu_*.cpp`, `viewer_gpu_test.cpp`, `frame_ring_test.cpp`, `shared_gl_context_test.cpp` (111 tests) | EGL | What is drawn is right: pixels of snapshots, camera behaviour, lights, restore, threads. **Skipped when offscreen EGL is unavailable, and a skip is not a pass.** |
+| `viewer` | `tests/cpp/viewer_test.cpp` (37 tests) | none | The thread-safe `Viewer` facade queues, coalesces, reports and locks correctly. This is the suite run under ThreadSanitizer. |
+| `gpu` | `tests/cpp/gpu_*.cpp`, `viewer_gpu_test.cpp`, `frame_ring_test.cpp`, `shared_gl_context_test.cpp` (113 tests) | EGL | What is drawn is right: pixels of snapshots, camera behaviour, lights, restore, threads. **Skipped when offscreen EGL is unavailable, and a skip is not a pass.** |
 | `qt` | `tests/qt/` (33 tests, plus 4 static checks) | offscreen Qt | The QML plugin converts values and behaves as a QML item without any OpenGL. |
 | `python` | `tests/python/` | none | The Python binding, the toolkit-free frontend code and the shared `solid_common` package. |
 | `gtk` | `tests/gtk/` (4 checks) | none | The GTK data files are valid and complete. |
@@ -138,6 +138,8 @@ All use headless engines and the `Viewer` facade that a GUI thread drives.
   reported at the next attach, and the options are kept.
 - `NotifierIsCalledWithoutAnyLockHeld`: the GUI notifier can call back into the viewer without
   deadlocking.
+- `ARenderThreadThatCannotStartChangesNothing`: with a simulated failure to start the thread, the
+  attach raises and the viewer is as before. A real shortage of threads is not provoked.
 - `RejectsMisuse`: attaching a null engine, attaching graphics without a context, or twice, raises.
 - `GuiAndGraphicsThreadsRunConcurrently`: a GUI thread and a graphics thread run at the same time and
   really interleave; this test exists to give ThreadSanitizer something to find.
@@ -191,6 +193,10 @@ Offscreen EGL; pixel counts use a small tolerance.
   `ViewersOnDifferentThreadsRenderFramesConcurrently`: engines and viewers on several threads
   create, render and destroy at the same time. Without the process-wide f3d lock these abort in
   ImGui (10 out of 10 runs).
+
+`viewer_gpu_test.cpp`, `AScratchFramebufferThatCannotBeMadeIsAnOperationFailure`: a size beyond
+`GL_MAX_RENDERBUFFER_SIZE` at attach is an `OperationFailed`, not a graphics failure, and the model
+is still restored.
 
 ## Qt plugin tests (`qt`)
 

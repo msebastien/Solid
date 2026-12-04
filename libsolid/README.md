@@ -48,7 +48,7 @@ toolkit thread: the last frame stays on screen until the new one is ready.
 
 | Caller | Functions | Constraint |
 | --- | --- | --- |
-| Any thread | `Viewer::request*`, gestures, option and light requests, `drainEvents`, `needsRedraw`, `hasGraphics`, `releaseRequested`, `isLoading`, `graphicsError`, `navigatorState`, `sceneModel`, `requestSnapshot`, `waitUntilIdle` | Mutex-protected. Open and navigation requests are coalesced: only the latest target loads. Only `waitUntilIdle` waits for the render thread. |
+| Any thread | `Viewer::request*`, gestures, option and light requests, `drainEvents`, `needsRedraw`, `hasGraphics`, `releaseRequested`, `isLoading`, `graphicsError`, `navigatorState`, `sceneModel`, `requestSnapshot`, `waitUntilIdle` | Mutex-protected. Open and navigation requests are coalesced: only the latest target loads. Only `waitUntilIdle`, and waiting for the future of `requestSnapshot` (as Python `snapshot()` does), wait for the render thread. |
 | Toolkit GL thread, context current | `attachGraphics`, `presentFrame`, `releaseGraphics` | Required. None waits for the render thread. |
 | Any thread | `attachEngine` | Headless engine, or a factory run on the render thread (offscreen engines). |
 | Any thread (notifier) | `setNotifier` callback | Called when events are pending, a new frame is ready or a release is complete. It must only schedule work on the GUI thread, and must not call `waitUntilIdle` or wait for a snapshot. |

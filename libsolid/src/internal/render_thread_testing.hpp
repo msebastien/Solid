@@ -15,6 +15,9 @@ namespace solid::internal {
 ///        only: it is exported so that they can reach the registry of libsolid.
 SOLID_EXPORT void resetRenderThreadShutdownForTests() noexcept;
 
+/// @brief Makes the next attach fail as if its render thread could not be started. For tests.
+SOLID_EXPORT void failNextRenderThreadStartForTests() noexcept;
+
 } // namespace solid::internal
 
 /// @endcond

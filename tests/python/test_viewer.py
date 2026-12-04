@@ -689,9 +689,18 @@ def test_joining_the_render_threads_is_final() -> None:
             late.attach_engine(libsolid.Engine.create_headless())
         except libsolid.Error:
             print("refused")
+
+        # The first attach of a viewer does not raise, but the engine is destroyed.
+        engine = libsolid.Engine.create_headless()
+        libsolid.Viewer().attach_engine(engine)
+        try:
+            engine.render()
+        except libsolid.Error as error:
+            assert "destroyed" in str(error), error
+            print("destroyed")
         """)
     assert result.returncode == 0, result.stderr
-    assert result.stdout.strip() == "refused", result.stderr
+    assert result.stdout.split() == ["refused", "destroyed"], result.stderr
 
 
 @pytest.mark.parametrize("kind", ["headless", "offscreen"])
@@ -733,6 +742,18 @@ def test_interpreter_exit_with_a_load_in_flight_is_clean(kind: str, tmp_path: Pa
         "waited True",
     ], result.stdout
     assert not result.stderr, result.stderr
+
+
+def test_a_closed_viewer_is_never_notified_again(tmp_path: Path) -> None:
+    model = make_models(tmp_path, 1)[0]
+    viewer = libsolid.Viewer()
+    viewer.close()
+    calls: list[int] = []
+    with pytest.raises(libsolid.Error, match="closed"):
+        viewer.set_notifier(lambda: calls.append(1))
+    viewer.set_notifier(None)  # accepted, like a second close()
+    viewer.request_open(model)  # notifies on this thread, if there is a notifier
+    assert calls == []
 
 
 def test_context_manager_is_not_exceptional() -> None:

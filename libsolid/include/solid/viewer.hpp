@@ -261,6 +261,8 @@ public:
     /// @throws Error if @p engine is null or not headless (the context of another engine belongs
     ///         to the thread that made it: use an EngineFactory), if graphics are already
     ///         attached, or after GraphicsFailed.
+    /// @note After Runtime::joinRenderThreads() it does not throw: it only reports
+    ///       GraphicsFailed (see graphicsError()), and @p engine is destroyed.
     void attachEngine(std::unique_ptr<Engine> engine);
 
     /// @brief Starts a render thread whose engine is made there by @p factory.
@@ -271,6 +273,8 @@ public:
     /// @param[in] factory Called once, on the render thread.
     /// @throws Error if @p factory is empty, if graphics are already attached, or after
     ///         GraphicsFailed.
+    /// @note After Runtime::joinRenderThreads() it only reports GraphicsFailed: @p factory is
+    ///       destroyed without being called.
     void attachEngine(EngineFactory factory);
 
     /// @brief Copies the newest finished frame into the bound draw framebuffer.
