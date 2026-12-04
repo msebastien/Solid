@@ -78,7 +78,13 @@ if(TARGET solid_gtk_package)
         "gtk_app|x11-scale2"
         "gtk_app_close|wayland"
         "gtk_app_loading|wayland"
-        "gtk_app_loading|x11")
+        "gtk_app_loading|x11"
+        "gtk_app_renderer|wayland-gl"
+        "gtk_app_renderer|x11-vulkan"
+        "gtk_app_renderer|wayland-cairo"
+        "gtk_app_user_disable|wayland-vulkan"
+        "gtk_app_no_gl|wayland"
+        "gtk_app_no_gl|x11")
 endif()
 # The Qt cells need the QML plugin of the build tree: a build without it (SOLID_FRONTEND=gtk)
 # must not list them, not even as skipped.

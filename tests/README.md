@@ -11,7 +11,7 @@ are in [libsolid/README.md](../libsolid/README.md#running-the-tests).
 | `qt` | `tests/qt/` (33 tests, plus 4 static checks) | offscreen Qt | The QML plugin converts values and behaves as a QML item without any OpenGL. |
 | `python` | `tests/python/` | none | The Python binding, the toolkit-free frontend code and the shared `solid_common` package. |
 | `gtk` | `tests/gtk/` (4 checks) | none | The GTK data files are valid and complete. |
-| `window` | `tests/window/` (15 cells with the Qt frontend, 10 with GTK) | graphical session | The real toolkits and the real applications work end to end. |
+| `window` | `tests/window/` (15 cells with the Qt frontend, 16 with GTK) | graphical session | The real toolkits and the real applications work end to end. |
 
 Test models are in `tests/data/`: `cube.obj` (6 cells), `asym.obj` (two triangles, one large and
 one tiny, so that a flipped or mirrored picture is detected), and the broken files `broken.obj`,
@@ -302,6 +302,19 @@ not a pass**. The cells for a frontend are registered only when that frontend is
   follows, change the preferences and check the picture, the dialog's round trip and the saved file,
   and quit with nothing leaked. The close cell checks that closing every window leaves the application
   and, before that, that a window whose graphics fail shows the error page.
+- `window.gtk_app_renderer.*`: a short run of the real GTK application (check that the display
+  context is desktop OpenGL, open a model, check the picture, quit with nothing leaked) with
+  `GSK_RENDERER` set: `gl` and `cairo` on Wayland, `vulkan` on X11. Each checks that GTK really uses
+  that renderer, because it falls back to another one without failing. The `vulkan` and `cairo`
+  cells are skipped where GTK cannot use their renderer. The `gl` cell fails there: without desktop
+  OpenGL the application shows no model. A desktop OpenGL context or picture that is wrong fails
+  every one of them.
+- `window.gtk_app_user_disable.wayland-vulkan`: the same run with `GDK_DISABLE=vulkan` set by the
+  user. In the process the value is `vulkan:gles-api`, GTK does not render with Vulkan and the
+  picture is right.
+- `window.gtk_app_no_gl.*` (Wayland and X11): `GDK_DISABLE=all` is left as it is, so GTK has no
+  OpenGL at all. Creating a context fails, opening a model shows the error page, and the application
+  quits with status 0. There is no picture to check.
 - `window.qt_app.*` (Wayland, X11, X11 at scale 2): the real Qt application started through its real
   entry point, with real key, mouse and wheel events and the pixels of `grabWindow`:
   - opening from the command line, browsing past the broken files (the toast texts are asserted),
@@ -340,7 +353,44 @@ not a pass**. The cells for a frontend are registered only when that frontend is
   and whether a compositor raises a window on a second launch.
 - That the spinner turns means that two captures differ under it; the animation is not judged.
   No assistive technology reads its accessible name in a test.
+- The renderers of `window.gtk_app_renderer.*` are not the default ones on the machine where they
+  were chosen (AMD, GTK 4.24: Vulkan on Wayland, GL on X11). Where GTK has other defaults, a cell may
+  test the default again, and `window.gtk_app_user_disable.*` proves less if Vulkan was not going to
+  be used anyway.
 - On Wayland, no client can ask whether a window is gone: the quit during a load only shows that the
   application had no window left when it started to wait.
 - The Qt application cells need the display to themselves: another program taking the keyboard focus
   fails them (they wait for the focus before sending keys).
+
+### Manual checklist: other GPUs and GTK versions
+
+One machine cannot cover these. For each one, build the frontend under test and run the window
+cells. These commands use a directory of their own for each frontend, so that `build/` keeps its
+configuration:
+
+```sh
+uv sync --no-install-project
+F=gtk                                                # or qt
+cmake --preset debug -B build-check-$F -DSOLID_BUILD_PYTHON=ON -DSOLID_FRONTEND=$F \
+      -DPython_EXECUTABLE="$PWD/.venv/bin/python"
+cmake --build build-check-$F -j
+ctest --test-dir build-check-$F -N -L window         # lists 16 tests with GTK, 15 with Qt
+ctest --test-dir build-check-$F -L window --output-on-failure
+```
+
+A run counts only if all those tests are listed (a test that is not registered is not reported as
+skipped) and the summary lists no skipped test: **a skip is not a pass**. The exception is a
+`window.gtk_app_renderer.*` cell skipped because GTK cannot use that renderer: note it. Note the
+GPU, the driver, the GTK or Qt version and the compositor with the result.
+
+- [ ] **NVIDIA as the only or the primary GPU** (the compositor runs on it too). Run the commands
+  above with both frontends.
+- [ ] **NVIDIA through PRIME offload** (hybrid laptop):
+  `prime-run ctest --test-dir build-check-$F -L window --output-on-failure`. The compositor stays on the
+  other GPU, so this does not replace the previous item. The cells do not report which GPU drew.
+  With a GTK build, `GDK_DEBUG=opengl prime-run build-check-gtk/bin/solid` must print `Vendor: NVIDIA`.
+- [ ] **Intel graphics.** Run the commands above with both frontends.
+- [ ] **GTK 4.19.4**, the oldest supported version. Run the commands above with the GTK frontend.
+- [ ] **GTK releases newer than 4.24.** The same. GTK does not guarantee its environment variables:
+  look first at the display context check (`*.display_context_is_desktop_gl`) and at the renderer
+  and `GDK_DISABLE` cells.
