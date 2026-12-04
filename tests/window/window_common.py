@@ -11,7 +11,10 @@ import ctypes
 import json
 import os
 import re
+import shutil
+import subprocess
 import sys
+import threading
 import time
 import traceback
 from collections.abc import Callable, Generator
@@ -291,6 +294,157 @@ class Script:
     def close(self) -> None:
         """Drop the generator (and the references its frame holds)."""
         self._steps.close()
+
+
+def shown(viewer: "libsolid.Viewer", area: Any, count: int = 1) -> Wait:
+    """Wait until the requests made so far are applied and on screen, then for ``count`` renders.
+
+    libsolid applies requests on its own thread, so a number of renders alone says nothing about
+    them. First the viewer must be idle with no frame waiting to be presented.
+
+    Args:
+        viewer: The viewer that the area presents.
+        area: A GTK area with ``queue_render()`` and a ``presented`` counter.
+        count: Further renders showing a frame to wait for.
+    """
+    target: int | None = None
+
+    def drawn() -> bool:
+        nonlocal target
+        if target is None and viewer.wait_until_idle(0) and not viewer.needs_redraw:
+            target = area.presented + count
+        if target is not None and area.presented >= target:
+            return True
+        area.queue_render()  # one frame per request
+        return False
+
+    return Wait(drawn, "frames", 30.0)
+
+
+def write_large_model(path: Path, repeats: int = 40) -> Path:
+    """Write an OBJ file that takes seconds to load, and return its path.
+
+    A wavy grid of vertices whose faces are listed ``repeats`` times: about 80,000 triangles and
+    0.1 s of loading per repeat, for a file that is quick to write.
+    """
+    side = 200
+    vertices = "".join(
+        f"v {x / side - 0.5:.4f} {y / side - 0.5:.4f} {((x * x + y * y) % 37) / 400:.4f}\n"
+        for y in range(side)
+        for x in range(side)
+    )
+    faces = []
+    for y in range(side - 1):
+        for x in range(side - 1):
+            a = y * side + x + 1
+            faces.append(f"f {a} {a + 1} {a + side + 1}\nf {a} {a + side + 1} {a + side}\n")
+    block = "".join(faces)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", encoding="ascii") as stream:
+        stream.write(vertices)
+        for _ in range(repeats):
+            stream.write(block)
+    return path
+
+
+@dataclass
+class LoadingModels:
+    """The files of a "loading" scenario, each alone in its folder (no browsing buttons)."""
+
+    small: Path
+    large: Path
+    other_large: Path  # the same content as `large` under another name
+
+    @classmethod
+    def create(cls, scratch: Path) -> "LoadingModels":
+        """Write the files below ``scratch``."""
+        small = scratch / "small" / MODEL.name
+        small.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(MODEL, small)
+        large = write_large_model(scratch / "large" / "large.obj")
+        other = scratch / "other" / "other.obj"
+        other.parent.mkdir(parents=True, exist_ok=True)
+        os.link(large, other)
+        return cls(small, large, other)
+
+
+class JoinProbe:
+    """Stands in for ``Runtime.join_render_threads`` and records what happens around the wait.
+
+    Calling it records when the application got there and how many windows it still had, then
+    joins. On X11 a thread meanwhile asks the server, with xprop, when the given windows are gone:
+    the join releases the GIL, and the application cannot process anything during it.
+    """
+
+    def __init__(self, join: Callable[[], None], windows: Callable[[], int]) -> None:
+        self.original = join
+        """The function stood in for."""
+        self._windows = windows
+        self.xids: list[int] = []
+        """X11 windows to watch (empty on Wayland: no client can ask the compositor)."""
+        self.started: float | None = None
+        self.seconds = 0.0
+        self.windows_at_start = -1
+        self.gone_after: float | None = None
+        """Seconds after the start of the join at which the X server no longer had the windows."""
+
+    @staticmethod
+    def window_exists(xid: int) -> bool:
+        """Whether the X server still has this window."""
+        result = subprocess.run(
+            ["xprop", "-id", hex(xid), "WM_CLASS"], capture_output=True, timeout=10, check=False
+        )
+        return result.returncode == 0
+
+    def __call__(self) -> None:
+        if self.started is not None:  # atexit and further calls: nothing to record
+            self.original()
+            return
+        self.started = time.monotonic()
+        self.windows_at_start = self._windows()
+        done = threading.Event()
+        watcher = threading.Thread(target=self._watch, args=(done,))
+        watcher.start()
+        try:
+            self.original()
+            self.seconds = time.monotonic() - self.started
+        finally:
+            done.set()
+            watcher.join()
+
+    def _watch(self, done: threading.Event) -> None:
+        """Poll the X server while the join runs."""
+        assert self.started is not None
+        while self.xids and not done.is_set():
+            if not any(self.window_exists(xid) for xid in self.xids):
+                self.gone_after = time.monotonic() - self.started
+                return
+            done.wait(0.05)
+
+    def judge(self, report: Report, name: str, in_flight: bool, quit_at: float) -> None:
+        """Record the step "quit during a load".
+
+        The load must still have been in progress, the application must have reached the join at
+        once, without windows, and the join must have waited for the load. Where the server can
+        be asked (X11), the windows must have disappeared while it was waiting.
+        """
+        delay = None if self.started is None else self.started - quit_at
+        unmapped = not self.xids or (self.gone_after is not None and self.gone_after < 0.5)
+        report.step(
+            name,
+            in_flight
+            and delay is not None
+            and delay < 1.5
+            and self.windows_at_start == 0
+            and self.seconds > 0.5
+            and unmapped,
+            load_in_progress=in_flight,
+            seconds_to_the_join=delay,
+            windows_at_the_join=self.windows_at_start,
+            seconds_of_the_join=round(self.seconds, 3),
+            x11_windows_watched=len(self.xids),
+            x11_windows_gone_after=self.gone_after,
+        )
 
 
 def current_gl_backend() -> str:

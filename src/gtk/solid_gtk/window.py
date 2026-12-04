@@ -3,9 +3,11 @@
 The layout is in ``data/ui/window.ui``. This module holds the behavior only: actions, the
 notifier that drains viewer events on the GUI thread, drag and drop, and the teardown order.
 
-Threading: the viewer notifier may run on any thread and only schedules ``_drain`` on the GUI
-thread with ``GLib.idle_add``. Every request that can change the picture is followed by
-``queue_render``, because a request alone wakes nobody: the frame applies the queued requests.
+Threading: the viewer notifier may run on any thread (mostly the render thread of libsolid) and
+only schedules ``_drain`` on the GUI thread with ``GLib.idle_add``. It is called for events, for
+each new frame and when a release of the graphics completes; ``_drain`` queues a render when a frame
+is waiting. Requests are applied by libsolid as they are made, so nothing here waits for them, and
+closing a window does not wait for a load in progress.
 """
 
 from __future__ import annotations
@@ -279,7 +281,7 @@ class SolidWindow(Adw.ApplicationWindow):  # type: ignore[misc]
         self.gl_area.queue_render()
 
     def _set_loading(self) -> None:
-        """Show "Loading…" until the model arrives (the load blocks the next frame)."""
+        """Show "Loading…" until the model arrives."""
         self._loading = True
         self.window_title.set_subtitle(_("Loading…"))
 
@@ -373,6 +375,8 @@ class SolidWindow(Adw.ApplicationWindow):  # type: ignore[misc]
                 self._show_navigation(event.state)
             case libsolid.OperationFailed():
                 self.show_toast(event.message)
+            case libsolid.GraphicsFailed():
+                self._on_graphics_failed(self.gl_area, event.message)
 
     def _on_model_loaded(self, info: libsolid.ModelInfo) -> None:
         self._has_model = True

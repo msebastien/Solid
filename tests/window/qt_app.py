@@ -15,6 +15,10 @@ Scenarios (``--scenario``):
 ``close``
     A window closed before its view attached graphics, then every window closed: the application
     leaves by itself with status 0.
+``loading``
+    Large models, written below ``--scratch``: frames keep coming and the old model stays on
+    screen during a load, a window closes at once during a load, and Ctrl+Q during a load makes
+    the windows disappear at once, then waits for the load and exits cleanly.
 ``processes``
     Real processes (``python -m solid_qt``): a second launch hands its file to the first one, and
     SIGINT quits like Ctrl+Q. Needs no window of its own.
@@ -43,6 +47,7 @@ from typing import Any, TextIO
 from unittest import mock
 
 import numpy as np
+import shiboken6
 from PySide6.QtCore import (
     QCoreApplication,
     QEvent,
@@ -65,6 +70,8 @@ from window_common import (
     OTHER_BACKGROUND,
     BACKGROUND_TOLERANCE,
     Image,
+    JoinProbe,
+    LoadingModels,
     Rect,
     Report,
     Script,
@@ -257,11 +264,21 @@ def center_of(item: Any) -> QPoint:
 class QtAppTest:
     """Drives the real application from a timer of its event loop and records the results."""
 
-    def __init__(self, timeout: float, scenario: str) -> None:
+    def __init__(self, timeout: float, scenario: str, scratch: Path | None = None) -> None:
         self.report = Report("qt-app")
         self.timeout = timeout
         self.scenario = scenario
-        steps = self.steps_close() if scenario == "close" else self.steps_app()
+        self.probe = JoinProbe(
+            libsolid.Runtime.join_render_threads,
+            lambda: sum(window.isVisible() for window in QGuiApplication.allWindows()),
+        )
+        self.quit_at = 0.0
+        self.quit_in_flight = False
+        if scenario == "loading":
+            assert scratch is not None
+            steps = self.steps_loading(scratch)
+        else:
+            steps = self.steps_close() if scenario == "close" else self.steps_app()
         self.script = Script(steps, self.report, self.diagnostics)
         self.application: Any = None  # the SolidApplication
         self.toasts: list[str] = []
@@ -330,6 +347,8 @@ class QtAppTest:
         with nobody: the window we last worked with is then allowed to take it again.
         """
         wanted = self.wanted
+        if wanted is not None and not shiboken6.isValid(wanted):
+            self.wanted = wanted = None  # the window was closed and destroyed meanwhile
         if (
             wanted is not None
             and QGuiApplication.focusWindow() is None
@@ -384,6 +403,11 @@ class QtAppTest:
             windows=[w.title() for w in QGuiApplication.allWindows()],
         )
         self.report.step("quit.left_by_itself", not self.forced)
+        self.report.step("quit.joined_the_render_threads", self.probe.started is not None)
+        if self.scenario == "loading":
+            self.probe.judge(
+                self.report, "loading.quit_during_a_load", self.quit_in_flight, self.quit_at
+            )
         if self.expected_edges is not None:
             self.check_flushed()
 
@@ -1155,6 +1179,135 @@ class QtAppTest:
         # Nothing else is done: the application must leave by itself (checked in after_run).
         yield Wait(lambda: not solid_windows(), "last window closed", 20.0)
 
+    # -- scenario "loading" -----------------------------------------------------------------
+
+    def steps_loading(self, scratch: Path) -> Generator[Wait, None, None]:
+        """Large loads: the interface stays alive, and closing and quitting do not wait."""
+        models = LoadingModels.create(scratch)
+        yield from self.wait_for_windows(1)
+        window = solid_windows()[0]
+        self.spy_on_the_application()
+        self.watch_view(window)
+        view = view_of(window)
+        self.backend.update_settings(plain_settings(BACKGROUND))
+
+        def shows(target: Any, path: Path) -> bool:
+            return target.property("modelName") == path.name and not target.property("loading")
+
+        def frames() -> int:
+            return int(view.diagnostics()["frames"])
+
+        yield from self.activate(window)
+        invoke(window, "openPath", str(models.small))
+        yield Wait(lambda: shows(window, models.small), "small model", 30.0)
+        before = yield from self.settled(window)
+        rect = view_rect(window)
+
+        # 1. During a load the event loop runs, frames are drawn and the old model stays.
+        started = time.monotonic()
+        invoke(window, "openPath", str(models.large))
+        yield pause(0.3)
+        request_started = time.monotonic()
+        view.scroll(0.0)
+        view.setOption("render.effect.tone_mapping", False)
+        request_seconds = time.monotonic() - request_started
+        count = frames()
+        ticks = [time.monotonic()]
+        end = ticks[0] + 1.0
+
+        def sample() -> bool:
+            ticks.append(time.monotonic())
+            view.update()
+            return ticks[-1] >= end
+
+        yield Wait(sample, "frames during the load")
+        longest = max(b - a for a, b in zip(ticks, ticks[1:]))
+        count = frames() - count
+        during = grab(window)
+        in_flight = bool(window.property("loading"))
+        self.report.step(
+            "loading.frames_keep_coming",
+            in_flight and count >= 10 and longest < 0.5 and request_seconds < 0.1,
+            load_in_progress=in_flight,
+            frames=count,
+            longest_gap=round(longest, 3),
+            request_seconds=round(request_seconds, 4),
+        )
+        changed = changed_pixels(before, during, rect)
+        self.report.step(
+            "loading.old_picture_kept",
+            bool(window.property("loading")) and changed <= SAME_PICTURE,
+            changed_pixels=changed,
+        )
+        yield Wait(lambda: shows(window, models.large), "large model", 60.0)
+        load_seconds = time.monotonic() - started
+        after = yield from self.settled(window)
+        changed = changed_pixels(before, after, rect)
+        self.report.step(
+            "loading.large_model_shown",
+            changed > MIN_CHANGE,
+            changed_pixels=changed,
+            load_seconds=round(load_seconds, 2),
+        )
+
+        # 2. A window is closed while it loads.
+        self.backend.requestNewWindow()
+        second = yield from self.open_window([window])
+        invoke(second, "openPath", str(models.large))
+        yield pause(0.8)
+        # Before the first model of a window arrives, its view holds nothing undefined: one color.
+        left, top, right, bottom = view_rect(second)
+        # Inset: a descender of the header's "Loading…" reaches one row into the rectangle.
+        top += round(4 * second.devicePixelRatio())
+        colors = np.unique(grab(second)[top:bottom, left:right].reshape(-1, 4), axis=0)
+        loading = bool(second.property("loading"))
+        self.report.step(
+            "loading.empty_view_is_clean",
+            loading and len(colors) == 1,
+            load_in_progress=loading,
+            colors=len(colors),
+            first_color=colors[0].tolist(),
+        )
+        count = frames()
+        closed_at = time.monotonic()
+        second.close()
+        call_seconds = time.monotonic() - closed_at
+        second = None  # the window must be free to go
+        yield Wait(
+            lambda: sum(w.property("view") is not None for w in QGuiApplication.allWindows()) == 1,
+            "second window destroyed",
+        )
+        gone_seconds = time.monotonic() - closed_at
+
+        def first_renders() -> bool:
+            view.update()
+            return frames() >= count + 3
+
+        yield Wait(first_renders, "the first window renders", 2.0)
+        self.report.step(
+            "loading.close_window_returns_at_once",
+            loading and call_seconds < 0.5 and gone_seconds < 1.0,
+            load_in_progress=loading,
+            call_seconds=round(call_seconds, 3),
+            gone_seconds=round(gone_seconds, 3),
+        )
+        yield pause(load_seconds * 1.5)  # the abandoned load ends
+
+        # 3. Quit while a model loads.
+        yield from self.activate(window)
+        invoke(window, "openPath", str(models.other_large))
+        yield pause(0.5)
+        yield Wait(lambda: QGuiApplication.focusWindow() is window, "focus to quit", 20.0)
+        self.quit_in_flight = bool(window.property("loading")) and (
+            window.property("modelName") == models.large.name
+        )
+        if QGuiApplication.platformName() == "xcb":
+            self.probe.xids = [int(window.winId())]
+            assert JoinProbe.window_exists(self.probe.xids[0])
+        self.quit_at = time.monotonic()
+        QTest.keyClick(window, KEY.Key_Q, MOD.ControlModifier)
+        yield Wait(lambda: not solid_windows(), "windows closed by Ctrl+Q", 20.0)
+
 
 # -- scenario "processes" ---------------------------------------------------------------------
 
@@ -1324,8 +1477,9 @@ def run_application(test: QtAppTest) -> int:
         test.after_run(status)
         return status
 
-    arguments = ["solid"] if test.scenario == "close" else ["solid", str(MODEL)]
+    arguments = ["solid", str(MODEL)] if test.scenario == "app" else ["solid"]
     with (
+        mock.patch.object(libsolid.Runtime, "join_render_threads", test.probe),
         mock.patch.object(SolidApplication, "run", hooked),
         mock.patch.object(QtScheduler, "schedule", held),
     ):
@@ -1339,11 +1493,16 @@ def main() -> int:
     """Entry point."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0] if __doc__ else None)
     parser.add_argument("--timeout", type=float, default=40.0, help="seconds before giving up")
-    parser.add_argument("--scenario", choices=("app", "close", "processes"), default="app")
+    parser.add_argument(
+        "--scenario", choices=("app", "close", "loading", "processes"), default="app"
+    )
+    parser.add_argument("--scratch", type=Path, help="where the loading scenario writes models")
     arguments = parser.parse_args()
+    if arguments.scenario == "loading" and arguments.scratch is None:
+        parser.error("--scenario loading needs --scratch")
     if arguments.scenario == "processes":
         return ProcessTest(arguments.timeout).run()
-    test = QtAppTest(arguments.timeout, arguments.scenario)
+    test = QtAppTest(arguments.timeout, arguments.scenario, arguments.scratch)
     status = run_application(test)
     test.dispose()
     del test

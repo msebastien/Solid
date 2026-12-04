@@ -17,10 +17,15 @@ type is subclassed here, and no Python runs on the render thread. Steps (see spi
    graphics with the context current), show it again (new renderer) and check the model;
 8. close directly from Python; the renderer is destroyed with the context current; exit 0.
 
-Added checks: libsolid.so is mapped once although both ``import libsolid`` and the plugin use
-it, the runtime is initialized by the plugin only, ``hide()``, ``show()`` and ``close()`` never
-block, the view survives being destroyed and recreated, and ``ViewerSettings.to_options()``
-applied through ``SolidView.setOption`` reaches the pixels.
+libsolid draws on its own thread, so the waits are for a picture that stopped changing and passes
+the checks, never for a number of renders alone.
+
+Added checks: ``Runtime.join_render_threads()`` called from Python ends the render thread of the
+plugin's viewer (the application relies on it), libsolid.so is mapped once although both
+``import libsolid`` and the plugin use it, the runtime is initialized by the plugin only,
+``hide()``, ``show()`` and ``close()`` never block, the view survives being destroyed and
+recreated, and ``ViewerSettings.to_options()`` applied through ``SolidView.setOption`` reaches the
+pixels.
 
 PySide6 notes: properties of the item are read with ``view.property("name")`` (they are not
 attributes), and enumerations are passed as ``int``.
@@ -230,23 +235,39 @@ class App:
             device_pixel_ratio=ratio,
         )
 
+    def framed(self) -> Wait:
+        """Wait for a settled picture of the model that passes the pixel checks."""
+        return self.settled(lambda image, view, marker: analyze_frame(image, view, marker).ok)
+
     def check_frame(self, name: str) -> None:
         """Capture and run the pixel checks, also verifying device pixel sizing."""
         image, view, marker = self.capture()
         self.check_device_pixels(name, image, view)
         self.report.frame(name, analyze_frame(image, view, marker))
 
-    def settled(self, frames: int = 2) -> Wait:
-        """Ask for a few more frames and wait for them: the last request reached the screen."""
-        target = self.counters()["frames"] + frames
+    def settled(self, expected: Callable[[Image, Rect, Rect], bool] | None = None) -> Wait:
+        """Wait until the picture stops changing, and holds ``expected`` if given.
 
-        def drawn() -> bool:
-            if self.counters()["frames"] >= target:
-                return True
-            self.view.update()  # one frame per request
-            return False
+        The viewer of the plugin cannot be asked from here whether the requests were applied, so
+        the picture itself is watched: the same four times, a tenth of a second apart.
+        """
+        last: Image | None = None
+        calm = 0
+        due = 0.0
 
-        return Wait(drawn, "frames")
+        def stable() -> bool:
+            nonlocal last, calm, due
+            now = time.monotonic()
+            if now < due:
+                return False
+            due = now + 0.1
+            self.view.update()
+            image, view, marker = self.capture()
+            calm = calm + 1 if last is not None and np.array_equal(last, image) else 0
+            last = image
+            return calm >= 3 and (expected is None or expected(image, view, marker))
+
+        return Wait(stable, "settled picture")
 
     # -- the script --------------------------------------------------------------------------
 
@@ -266,7 +287,6 @@ class App:
     def step_context(self) -> Generator[Wait, None, None]:
         """1-2. Options and model are requested at once; the first frame creates the context."""
         report = self.report
-        report.step("runtime_initialized_by_plugin", libsolid.Runtime.is_initialized() is True)
         view = self.view
         accepted = [
             view.setOption("render.background.color", list(BACKGROUND)),
@@ -277,6 +297,9 @@ class App:
         view.open(str(MODEL))
         yield Wait(lambda: self.counters()["frames"] > 0, "first frame")
         yield Wait(lambda: bool(self.prop("hasGraphics")), "graphics attached")
+        # The render thread of libsolid creates the engine, some time after the attach.
+        yield Wait(libsolid.Runtime.is_initialized, "runtime initialized")
+        report.step("runtime_initialized_by_plugin", libsolid.Runtime.is_initialized() is True)
         platform = QGuiApplication.platformName()
         counters = self.counters()
         interface = self.window.rendererInterface()
@@ -324,7 +347,7 @@ class App:
 
     def step_pixels(self) -> Generator[Wait, None, None]:
         """4-5. Composited capture with the overlay, pixel checks, and the camera invokables."""
-        yield self.settled()
+        yield self.framed()
         self.check_frame("5.frame")
         counters = self.counters()
         self.report.step(
@@ -364,7 +387,7 @@ class App:
         )
         view.resetView()
         view.setStandardView(VIEW_FRONT)
-        yield self.settled(3)
+        yield self.framed()
 
     def step_resize(self) -> Generator[Wait, None, None]:
         """6. Resize once and check the frame, then resize many times and check again."""
@@ -376,7 +399,7 @@ class App:
             and self.counters()["frames"] > before,
             "resize",
         )
-        yield self.settled()
+        yield self.framed()
         self.check_frame("6.resized")
 
         for index in range(RESIZES):
@@ -386,7 +409,7 @@ class App:
         yield Wait(
             lambda: self.counters()["framebufferWidth"] == round(RESIZED[0] * ratio), "last resize"
         )
-        yield self.settled()
+        yield self.framed()
         self.check_frame("6.after_resizes")
         self.report.step("6.resizes_survived", not self.operation_errors, count=RESIZES)
 
@@ -413,7 +436,7 @@ class App:
         )
         show_time = self._timed(window.show)
         yield Wait(lambda: len(self.loaded) > loads and bool(self.prop("hasGraphics")), "reload")
-        yield self.settled()
+        yield self.framed()
         counters = self.counters()
         self.report.step(
             "7.attached_again",
@@ -433,7 +456,7 @@ class App:
             durations.append(self._timed(window.hide) + self._timed(window.show))
             yield Wait(lambda: True, "cycle")
         yield Wait(lambda: bool(self.prop("hasGraphics")), "final attach")
-        yield self.settled()
+        yield self.framed()
         self.check_frame("7.cycled")
         counters = self.counters()
         self.report.step(
@@ -450,10 +473,12 @@ class App:
         view = self.view
         options = plain_settings(OTHER_BACKGROUND).to_options()
         accepted = {name: view.setOption(name, value) for name, value in options.items()}
-        yield self.settled(3)
-        image, region, _marker = self.capture()
         r, g, b = (round(channel * 255) for channel in OTHER_BACKGROUND)
         expected = (r, g, b)
+        yield self.settled(
+            lambda image, region, _marker: color_matches(corner_color(image, region), expected)
+        )
+        image, region, _marker = self.capture()
         found = corner_color(image, region)
         self.report.step(
             "settings.applied_through_set_option",
@@ -469,7 +494,7 @@ class App:
         # Back to the colors of the other checks, with the same options.
         for name, value in plain_settings(BACKGROUND).to_options().items():
             view.setOption(name, value)
-        yield self.settled(3)
+        yield self.framed()
         self.check_frame("settings.restored")
 
         # An option the engine does not know is reported, not ignored.
@@ -501,7 +526,7 @@ class App:
             yield Wait(
                 lambda: len(self.loaded) > before and bool(self.prop("hasGraphics")), "reloaded"
             )
-            yield self.settled(3)
+            yield self.framed()
             self.check_frame(f"item_recreated_{round_}")
         counters = self.counters()
         self.report.step(
@@ -520,7 +545,38 @@ class App:
         self.final_diagnostics["hasGraphics"] = self.prop("hasGraphics")
         self.final_diagnostics["closeSeconds"] = round(close_time, 3)
         self.final_diagnostics["operation_errors"] = list(self.operation_errors)
+        yield from self.step_join()
         # The view is gone with the engine: nothing of Qt must be read after this point.
+
+    def step_join(self) -> Generator[Wait, None, None]:
+        """Extra. The join of Python reaches the render threads that the plugin started.
+
+        Shown again, the view has a render thread again. After
+        ``libsolid.Runtime.join_render_threads()`` it has none, without being closed, and every
+        further attach of the plugin is refused. Both only happen if the plugin and the binding
+        share one libsolid. Last step: the join is final for the process.
+        """
+        self.window.show()
+        yield Wait(lambda: bool(self.prop("hasGraphics")), "attach before the join")
+        yield self.framed()
+        libsolid.Runtime.join_render_threads()
+        failed: list[str] = []
+        self.view.graphicsFailed.connect(failed.append)
+        yield Wait(lambda: not self.prop("hasGraphics"), "joined")
+
+        def refused() -> bool:
+            self.view.update()  # render() tries to attach again
+            return bool(self.prop("graphicsError"))
+
+        yield Wait(refused, "attach refused")
+        self.report.step(
+            "join_from_python_reaches_the_plugin",
+            "shutting down" in self.prop("graphicsError") and not self.operation_errors,
+            graphics_error=self.prop("graphicsError"),
+            signals=failed,
+            operation_errors=self.operation_errors,
+        )
+        self.window.close()
 
     # -- driver ------------------------------------------------------------------------------
 
@@ -597,6 +653,8 @@ def main() -> int:
     app.setQuitOnLastWindowClosed(False)
     window_app = App(arguments.timeout, report)
     status = window_app.run(app)
+    # Before the QGuiApplication goes (the script has done it already, unless it failed).
+    libsolid.Runtime.join_render_threads()
     del window_app
     gc.collect()
     return status

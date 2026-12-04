@@ -5,32 +5,27 @@
 ///
 /// Threading argument
 /// ------------------
-/// Qt Quick (OpenGL scene graph, threaded render loop) runs three kinds of code:
+/// Qt Quick (OpenGL scene graph, threaded render loop) runs two kinds of code:
 /// - the GUI thread: the QML engine, this item and its invokables (every public function below
 ///   except those documented otherwise);
-/// - the render thread, with the OpenGL context current: SolidRenderer (createRenderer(),
-///   createFramebufferObject(), render() and its destructor). While synchronize() runs, the
-///   GUI thread is blocked;
-/// - any thread: the notifier of the Viewer, which libsolid calls from the thread producing
-///   the events (the render thread for the results of renderFrame()).
+/// - the render thread of the window, with the OpenGL context current: the renderer
+///   (createRenderer(), createFramebufferObject(), render() and its destructor). While
+///   synchronize() runs, the GUI thread is blocked.
 ///
-/// Every window has its own render thread, so two windows that show a model render at the same
-/// time. f3d keeps process-wide state (the current Dear ImGui context, among others), which two
-/// concurrent frames would corrupt: libsolid serializes the f3d work of all the Viewers of the
-/// process with one lock (see solid::Engine), taken inside attachGraphics(), renderFrame() and
-/// releaseGraphics(). The renderer needs nothing for it: the context of its window is already
-/// current when it calls them, and stays current while it waits. The GUI thread never takes
-/// that lock, since it only queues requests; it can wait for a render thread only through the
-/// synchronization of the scene graph, as before. A long load in one window delays the frames of
-/// the other windows.
+/// libsolid loads and draws on a third thread, one per Viewer, with an OpenGL context shared
+/// with the one of the window (see solid::Viewer). The renderer only copies the newest finished
+/// frame into the framebuffer object of the item, so neither a long load nor another window
+/// delays Qt Quick: the last frame stays on screen meanwhile. The notifier of the Viewer may be
+/// called from any thread, the one of libsolid in particular.
 ///
-/// The item and the renderer share one solid::Viewer through a std::shared_ptr. The Viewer is
-/// thread-safe for everything except the graphics functions, and only the renderer calls those
-/// (attachGraphics() in the first render() of a renderer without graphics, renderFrame() in
-/// every render(), releaseGraphics() in its destructor), always on the render thread with the
-/// context current. The Viewer is destroyed by whoever drops the last reference, after
-/// releaseGraphics(): the renderer when it outlives the item, the item otherwise. In both cases
-/// no graphics are attached, so no OpenGL call is needed.
+/// The item and the renderer share one solid::Viewer through a std::shared_ptr. Only the
+/// renderer calls the graphics functions (attachGraphics() in render() when there are none or
+/// they are being released, presentFrame() in every render(), releaseGraphics() in its
+/// destructor), always on the render thread with the context current. The Viewer is destroyed
+/// by whoever drops the last reference, after releaseGraphics(): the renderer when it outlives
+/// the item, the item otherwise. Its destructor does not wait for the thread of libsolid, so
+/// closing a window never blocks, even during a load. The application calls
+/// solid::Runtime::joinRenderThreads() before it destroys the Qt application.
 ///
 /// Nothing ever touches the item from a foreign thread. The notifier only calls
 /// ViewerLink::wake(), which posts a function to the event loop of the application. That
@@ -42,26 +37,27 @@
 /// function, not one per event.
 ///
 /// When the window is hidden or its scene graph invalidated, Qt deletes the renderer on the
-/// render thread with the context current: the renderer releases the graphics (the Viewer
-/// saves the scene). Showing the window again creates a new renderer, possibly on a new render
-/// thread, whose first render() attaches graphics again: the Viewer restores the scene and
-/// reports ModelLoaded again. Attaching is decided by Viewer::hasGraphics(), not by a flag of
-/// the renderer, so it works whatever happened to the previous renderer (except a failed attach,
-/// see below). Unsupported: moving an
-/// item to another window while both windows render, since two render threads could then use
-/// the Viewer's graphics at once.
+/// render thread with the context current: the renderer asks for the release (releaseRequested
+/// turns true at once, hasGraphics false once libsolid has saved the scene and destroyed the
+/// engine). Showing the window again creates a new renderer, possibly on a new render thread,
+/// whose first render() attaches graphics again, even if the release is still in progress: the
+/// Viewer restores the scene and reports ModelLoaded again. Attaching is decided by the state
+/// of the Viewer, not by a flag of the renderer, so it works whatever happened to the previous
+/// renderer (except a failed attach, see below). Unsupported: moving an item to another window
+/// while both windows render, since two render threads could then use the Viewer's graphics at
+/// once.
 ///
 /// A failure to attach the graphics (no usable OpenGL, for instance) is not an operation
-/// failure: the renderer reports it to the ViewerLink with reportGraphicsFailure(), which
-/// latches it for the item. Every later renderer sees ViewerLink::graphicsFailed() and does not
-/// try again, so a hide/show cycle cannot retry. The GUI thread takes the message once in
+/// failure. It is found either by attachGraphics() or later on the thread of libsolid
+/// (solid::GraphicsFailed); both reach ViewerLink::reportGraphicsFailure(), which latches it
+/// for the item. Every later renderer sees ViewerLink::graphicsFailed() and does not try
+/// again, so a hide/show cycle cannot retry. The GUI thread takes the message once in
 /// serviceViewer(), stores it in graphicsError() and emits graphicsFailed(); operationFailed()
 /// is not emitted for it, so a frontend that shows an error page does not get a toast too.
 ///
-/// The item is opaque: f3d clears its background with alpha 0, and Qt Quick composites the
-/// texture as premultiplied alpha, so after each frame that was drawn the renderer writes alpha
-/// 1 over the framebuffer object (only the alpha channel, on the render thread, with the
-/// context current). Without it the page behind the item would show through.
+/// The item is opaque once it has a frame (libsolid writes alpha 1 over each one, since Qt
+/// Quick composites the texture as premultiplied alpha); before the first frame it is
+/// transparent.
 ///
 /// No Python is run by this plugin and the GIL is never taken: the item is plain C++.
 
@@ -96,8 +92,11 @@ class SolidView : public QQuickFramebufferObject {
     Q_PROPERTY(QString currentPath READ currentPath NOTIFY currentPathChanged)
     /// Whether a model is currently loaded.
     Q_PROPERTY(bool hasModel READ hasModel NOTIFY hasModelChanged)
-    /// Whether OpenGL graphics are attached (false while the window is hidden).
+    /// Whether OpenGL graphics are attached. Stays true after the window is hidden until the
+    /// release is complete, which waits for a load in progress.
     Q_PROPERTY(bool hasGraphics READ hasGraphics NOTIFY hasGraphicsChanged)
+    /// Whether the graphics are being released: the window is no longer needed for it.
+    Q_PROPERTY(bool releaseRequested READ releaseRequested NOTIFY releaseRequestedChanged)
     /// Why the graphics could not be attached, empty if they could (or no attempt failed yet).
     /// Set once and never cleared: the failure is latched for the life of the item.
     Q_PROPERTY(QString graphicsError READ graphicsError NOTIFY graphicsErrorChanged)
@@ -167,6 +166,7 @@ public:
     [[nodiscard]] QString graphicsError() const;
     [[nodiscard]] bool hasModel() const noexcept;
     [[nodiscard]] bool hasGraphics() const noexcept;
+    [[nodiscard]] bool releaseRequested() const noexcept;
     [[nodiscard]] bool renderOnGuiThread() const noexcept;
     /// @}
 
@@ -299,6 +299,7 @@ Q_SIGNALS:
     void currentPathChanged();
     void hasModelChanged();
     void hasGraphicsChanged();
+    void releaseRequestedChanged();
     void graphicsErrorChanged();
     void renderOnGuiThreadChanged();
 
@@ -325,6 +326,7 @@ private:
     QString graphicsError_;
     bool hasModel_ = false;
     bool hasGraphics_ = false;
+    bool releaseRequested_ = false;
     bool renderOnGui_ = false;
     /// @endcond
 };

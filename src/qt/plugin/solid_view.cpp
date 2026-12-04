@@ -28,12 +28,10 @@
 
 namespace solid::qt {
 
-namespace {
-
 // The Qt enumerations mirror the libsolid ones; the switches below are checked by -Wswitch.
 
 /// Nothing if @p value is not a SolidView::GestureKind enumerator.
-std::optional<solid::GestureKind> toSolid(int value) noexcept {
+static std::optional<solid::GestureKind> toGestureKind(int value) noexcept {
     switch (static_cast<SolidView::GestureKind>(value)) {
     case SolidView::GestureKind::Orbit:
         return solid::GestureKind::Orbit;
@@ -46,7 +44,7 @@ std::optional<solid::GestureKind> toSolid(int value) noexcept {
 }
 
 /// Nothing if @p value is not a SolidView::StandardView enumerator.
-std::optional<solid::StandardView> toSolidView(int value) noexcept {
+static std::optional<solid::StandardView> toStandardView(int value) noexcept {
     switch (static_cast<SolidView::StandardView>(value)) {
     case SolidView::StandardView::Front:
         return solid::StandardView::Front;
@@ -66,7 +64,7 @@ std::optional<solid::StandardView> toSolidView(int value) noexcept {
     return std::nullopt;
 }
 
-constexpr SolidView::LoadErrorKind fromSolid(solid::LoadErrorKind kind) noexcept {
+static constexpr SolidView::LoadErrorKind toViewErrorKind(solid::LoadErrorKind kind) noexcept {
     switch (kind) {
     case solid::LoadErrorKind::NotFound:
         return SolidView::LoadErrorKind::NotFound;
@@ -82,13 +80,13 @@ constexpr SolidView::LoadErrorKind fromSolid(solid::LoadErrorKind kind) noexcept
     return SolidView::LoadErrorKind::ReaderFailed;
 }
 
-int clampToInt(std::size_t value) noexcept {
+static int clampToInt(std::size_t value) noexcept {
     return static_cast<int>(
         std::min<std::size_t>(value, static_cast<std::size_t>(std::numeric_limits<int>::max())));
 }
 
 /// Kind of the OpenGL context current on the calling thread.
-ContextKind currentContextKind() {
+static ContextKind currentContextKind() {
     QOpenGLContext* const context = QOpenGLContext::currentContext();
     if (context == nullptr) {
         return ContextKind::None;
@@ -106,7 +104,7 @@ ContextKind currentContextKind() {
     return ContextKind::Other;
 }
 
-QString toString(ContextKind kind) {
+static QString contextKindName(ContextKind kind) {
     switch (kind) {
     case ContextKind::None:
         return QStringLiteral("none");
@@ -120,60 +118,61 @@ QString toString(ContextKind kind) {
     return QStringLiteral("other");
 }
 
-QString describe(const std::exception& error) {
+static QString describeError(const std::exception& error) {
     return QString::fromUtf8(error.what());
 }
 
 /// Runs @p operation; an exception becomes operationFailed() instead of leaving an invokable.
 /// Returns whether the operation completed.
-template <typename Operation> bool guarded(SolidView& view, Operation&& operation) {
+template <typename Operation> static bool guarded(SolidView& view, Operation&& operation) {
     try {
         std::forward<Operation>(operation)();
         return true;
     } catch (const std::exception& error) {
-        Q_EMIT view.operationFailed(describe(error));
+        Q_EMIT view.operationFailed(describeError(error));
     } catch (...) {
         Q_EMIT view.operationFailed(QStringLiteral("unknown error"));
     }
     return false;
 }
 
-/// Draws the Viewer into the framebuffer object of the item. Lives on the render thread: it is
-/// created, used and deleted there, with the OpenGL context current.
-class SolidRenderer final : public QQuickFramebufferObject::Renderer {
+/// Shows the frames of the Viewer in the framebuffer object of the item. Lives on the render
+/// thread of Qt Quick: it is created, used and deleted there, with the OpenGL context current.
+/// libsolid draws on a thread of its own; nothing here waits for it.
+class SolidViewRenderer final : public QQuickFramebufferObject::Renderer {
 public:
-    SolidRenderer(std::shared_ptr<solid::Viewer> viewer, std::shared_ptr<ViewerLink> link)
+    SolidViewRenderer(std::shared_ptr<solid::Viewer> viewer, std::shared_ptr<ViewerLink> link)
         : viewer_(std::move(viewer)), link_(std::move(link)) {
         link_->noteRendererCreated();
     }
 
-    SolidRenderer(const SolidRenderer&) = delete;
-    SolidRenderer& operator=(const SolidRenderer&) = delete;
-    SolidRenderer(SolidRenderer&&) = delete;
-    SolidRenderer& operator=(SolidRenderer&&) = delete;
+    SolidViewRenderer(const SolidViewRenderer&) = delete;
+    SolidViewRenderer& operator=(const SolidViewRenderer&) = delete;
+    SolidViewRenderer(SolidViewRenderer&&) = delete;
+    SolidViewRenderer& operator=(SolidViewRenderer&&) = delete;
 
-    /// Render thread, context current: the scene is saved, the engine destroyed. The item may
-    /// be gone already, in which case this drops the last reference to the Viewer.
-    ~SolidRenderer() override {
-        const bool attached = viewer_->hasGraphics();
+    /// Render thread, context current: asks for the release, which libsolid carries out on its
+    /// own thread (the scene is saved, the engine destroyed). The item may be gone already, in
+    /// which case this drops the last reference to the Viewer, which does not wait either.
+    ~SolidViewRenderer() override {
+        const bool attached = viewer_->hasGraphics() && !viewer_->releaseRequested();
         link_->noteRelease(attached && QOpenGLContext::currentContext() != nullptr,
                            attached && QThread::isMainThread());
         try {
             viewer_->releaseGraphics();
         } catch (const std::exception& error) {
-            link_->reportFailure(describe(error));
+            link_->reportFailure(describeError(error));
         }
-        link_->wake(); // hasGraphics changed, and nothing else tells the item
+        link_->wake(); // releaseRequested changed, and nothing else tells the item at once
     }
 
-    /// Qt owns the returned object. @p size is in device pixels.
+    /// Qt owns the returned object. @p size is in device pixels. The frames are blitted into it:
+    /// it needs no depth buffer and must not be multisampled.
     QOpenGLFramebufferObject* createFramebufferObject(const QSize& size) override {
-        QOpenGLFramebufferObjectFormat format;
-        format.setAttachment(QOpenGLFramebufferObject::CombinedDepthStencil);
         viewer_->requestResize(size.width(), size.height());
         link_->noteFramebuffer(size.width(), size.height());
         // NOLINTNEXTLINE(cppcoreguidelines-owning-memory): the Qt Quick API takes ownership.
-        return new QOpenGLFramebufferObject(size, format);
+        return new QOpenGLFramebufferObject(size);
     }
 
     /// The item has nothing to copy: the Viewer is shared and thread-safe. Keeping the
@@ -184,50 +183,41 @@ public:
         if (link_->setRenderedOnGuiThread(QThread::isMainThread())) {
             link_->wake();
         }
-        if (!viewer_->hasGraphics() && !link_->graphicsFailed()) {
+        // Also when the graphics of an earlier renderer are still being released.
+        if ((!viewer_->hasGraphics() || viewer_->releaseRequested()) && !link_->graphicsFailed() &&
+            !viewer_->graphicsError()) {
             attach();
         }
-        if (viewer_->hasGraphics()) {
-            try {
-                if (viewer_->renderFrame()) {
-                    makeOpaque();
-                }
-            } catch (const std::exception& error) {
-                link_->reportFailure(describe(error));
-            }
+        bool presented = false;
+        try {
+            presented = viewer_->presentFrame();
+        } catch (const std::exception& error) {
+            link_->reportFailure(describeError(error));
         }
-        // The engine changed the OpenGL state behind the back of the scene graph.
+        if (!presented) {
+            clear();
+        }
+        // The framebuffer bindings and some state changed behind the back of the scene graph.
         QQuickOpenGLUtils::resetOpenGLState();
         link_->noteFrame();
-        if (viewer_->hasGraphics() && viewer_->needsRedraw()) {
-            update(); // more requests arrived while drawing
+        if (viewer_->needsRedraw()) {
+            update(); // a newer frame was published meanwhile
         }
     }
 
 private:
-    /// Writes alpha 1 over the whole framebuffer object, the colors untouched.
-    ///
-    /// f3d clears the background with the alpha of its renderer, which is 0 (the framebuffer
-    /// object has 8 alpha bits): the colors are right but Qt Quick composites the texture as
-    /// premultiplied alpha, so the page behind the item shows through. The view is opaque by
-    /// contract, it draws its own background. Only the alpha channel is written, so nothing a
-    /// model, a skybox or a blurred background drew is changed. The color mask is restored
-    /// here; the scissor test and the clear color are put back by
-    /// QQuickOpenGLUtils::resetOpenGLState() in render().
-    ///
-    /// Render thread, context current, after a frame was drawn into the bound framebuffer.
-    void makeOpaque() {
+    /// Until there is a frame the framebuffer object holds nothing defined: make it
+    /// transparent, so that the page behind the item shows.
+    static void clear() {
         QOpenGLContext* const context = QOpenGLContext::currentContext();
-        if (context == nullptr || framebufferObject() == nullptr) {
+        if (context == nullptr) {
             return;
         }
         QOpenGLFunctions* const gl = context->functions();
-        framebufferObject()->bind(); // f3d may have bound another target
         gl->glDisable(GL_SCISSOR_TEST);
-        gl->glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_TRUE);
-        gl->glClearColor(0.0F, 0.0F, 0.0F, 1.0F);
-        gl->glClear(GL_COLOR_BUFFER_BIT);
         gl->glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+        gl->glClearColor(0.0F, 0.0F, 0.0F, 0.0F);
+        gl->glClear(GL_COLOR_BUFFER_BIT);
     }
 
     void attach() {
@@ -235,10 +225,14 @@ private:
             viewer_->attachGraphics(solid::GlBackend::Auto);
             link_->noteAttached(currentContextKind());
         } catch (const std::exception& error) {
-            // Latched by the link, so for the item and not for this renderer only: a context that
-            // cannot host the engine will not do better next frame, nor with the next renderer.
-            link_->reportGraphicsFailure(QStringLiteral("cannot attach the graphics: ") +
-                                         describe(error));
+            // A failure that the Viewer latched comes back as its GraphicsFailed event. Any
+            // other one is latched by the link, so for the item and not for this renderer
+            // only: a context that cannot host the engine will not do better next frame, nor
+            // with the next renderer.
+            if (!viewer_->graphicsError()) {
+                link_->reportGraphicsFailure(QStringLiteral("cannot attach the graphics: ") +
+                                             describeError(error));
+            }
             return;
         }
         link_->wake(); // hasGraphics changed
@@ -247,8 +241,6 @@ private:
     std::shared_ptr<solid::Viewer> viewer_;
     std::shared_ptr<ViewerLink> link_;
 };
-
-} // namespace
 
 SolidView::SolidView(QQuickItem* parent) : SolidView(std::make_shared<solid::Viewer>(), parent) {}
 
@@ -269,7 +261,7 @@ SolidView::~SolidView() {
 }
 
 QQuickFramebufferObject::Renderer* SolidView::createRenderer() const {
-    return new SolidRenderer(viewer_, link_); // NOLINT(cppcoreguidelines-owning-memory)
+    return new SolidViewRenderer(viewer_, link_); // NOLINT(cppcoreguidelines-owning-memory)
 }
 
 std::shared_ptr<solid::Viewer> SolidView::viewer() const {
@@ -300,6 +292,10 @@ bool SolidView::hasGraphics() const noexcept {
     return hasGraphics_;
 }
 
+bool SolidView::releaseRequested() const noexcept {
+    return releaseRequested_;
+}
+
 bool SolidView::renderOnGuiThread() const noexcept {
     return renderOnGui_;
 }
@@ -320,8 +316,8 @@ QVariantMap SolidView::collectDiagnostics() const {
     map.insert(QStringLiteral("renderers"), statistics.renderers);
     map.insert(QStringLiteral("framebufferWidth"), statistics.framebufferWidth);
     map.insert(QStringLiteral("framebufferHeight"), statistics.framebufferHeight);
-    map.insert(QStringLiteral("firstContext"), toString(statistics.firstContext));
-    map.insert(QStringLiteral("lastContext"), toString(statistics.lastContext));
+    map.insert(QStringLiteral("firstContext"), contextKindName(statistics.firstContext));
+    map.insert(QStringLiteral("lastContext"), contextKindName(statistics.lastContext));
     map.insert(QStringLiteral("releases"), statistics.releases);
     map.insert(QStringLiteral("releasesWithContext"), statistics.releasesWithContext);
     map.insert(QStringLiteral("releasesOnGuiThread"), statistics.releasesOnGuiThread);
@@ -334,7 +330,8 @@ double SolidView::pixelRatio() const {
 }
 
 // -- requests ----------------------------------------------------------------------------------
-// Each request is queued in the Viewer, then update() makes Qt Quick call render() to apply it.
+// Each request is queued in the Viewer, whose thread applies it and notifies when there is a new
+// frame; update() makes Qt Quick call render(), which attaches the graphics if there are none.
 // An exception must never leave an invokable (Qt would terminate the program): it is reported
 // by operationFailed() and the invokable returns its "nothing happened" value.
 
@@ -365,7 +362,7 @@ bool SolidView::previous() {
 
 void SolidView::beginGesture(int kind, double x, double y) {
     guarded(*this, [&] {
-        const std::optional<solid::GestureKind> gesture = toSolid(kind);
+        const std::optional<solid::GestureKind> gesture = toGestureKind(kind);
         if (!gesture) {
             Q_EMIT operationFailed(QStringLiteral("unknown gesture kind %1").arg(kind));
             return;
@@ -422,7 +419,7 @@ void SolidView::resetView() {
 
 void SolidView::setStandardView(int view) {
     guarded(*this, [&] {
-        const std::optional<solid::StandardView> standard = toSolidView(view);
+        const std::optional<solid::StandardView> standard = toStandardView(view);
         if (!standard) {
             Q_EMIT operationFailed(QStringLiteral("unknown standard view %1").arg(view));
             return;
@@ -556,7 +553,7 @@ void SolidView::handle(const solid::ViewerEvent& event) {
             }
             if (self) {
                 Q_EMIT view->loadFailed(toQString(failed.path),
-                                        static_cast<int>(fromSolid(failed.error.kind)),
+                                        static_cast<int>(toViewErrorKind(failed.error.kind)),
                                         QString::fromStdString(failed.error.message));
             }
         }
@@ -586,6 +583,11 @@ void SolidView::handle(const solid::ViewerEvent& event) {
         void operator()(const solid::OperationFailed& failed) const {
             Q_EMIT view->operationFailed(QString::fromStdString(failed.message));
         }
+        void operator()(const solid::GraphicsFailed& failed) const {
+            // Latched by the link, which wakes the item again to report it.
+            view->link_->reportGraphicsFailure(QStringLiteral("cannot attach the graphics: ") +
+                                               QString::fromStdString(failed.message));
+        }
     };
     std::visit(Visitor{this}, event);
 }
@@ -593,11 +595,16 @@ void SolidView::handle(const solid::ViewerEvent& event) {
 void SolidView::refreshGraphicsState() {
     const QPointer<SolidView> self{this};
     const bool graphics = viewer_->hasGraphics();
+    const bool releasing = viewer_->releaseRequested();
     const bool onGui = link_->renderedOnGuiThread();
     const bool graphicsChanged = std::exchange(hasGraphics_, graphics) != graphics;
+    const bool releasingChanged = std::exchange(releaseRequested_, releasing) != releasing;
     const bool onGuiChanged = std::exchange(renderOnGui_, onGui) != onGui;
     if (graphicsChanged) {
         Q_EMIT hasGraphicsChanged();
+    }
+    if (self && releasingChanged) {
+        Q_EMIT releaseRequestedChanged();
     }
     if (self && onGuiChanged) {
         Q_EMIT renderOnGuiThreadChanged();

@@ -1,5 +1,5 @@
 // Tests needing offscreen EGL rendering. They are skipped when it is unavailable.
-#include "test_support.hpp"
+#include "viewer_test_support.hpp"
 
 #include "solid/viewer.hpp"
 
@@ -21,6 +21,8 @@ using solid::Engine;
 using solid::GestureKind;
 using solid::Image;
 using solid::test::dataFile;
+using solid::test::pumpUntilSettled;
+using solid::test::settleTimeout;
 using solid::test::TempDir;
 
 constexpr int size = 200;
@@ -481,19 +483,28 @@ TEST(GpuSettings, HdriSkyboxCanBeSetAndUnset) {
     EXPECT_EQ(pixel(engine->snapshot(), 0, 0), (Pixel{0, 0, 0, 255}));
 }
 
+/// Makes an offscreen engine on the render thread of a viewer.
+solid::Viewer::EngineFactory offscreen(int side) {
+    return [side] { return Engine::createOffscreen(side, side); };
+}
+
 TEST(GpuSession, TheFrontendFacadeDrawsAndSurvivesReattaching) {
     SOLID_OFFSCREEN_OR_SKIP(first, size, size);
     solid::Viewer viewer;
+    EXPECT_THROW(viewer.attachEngine(std::move(first)), solid::Error)
+        << "its context belongs to this thread";
+    EXPECT_FALSE(viewer.hasGraphics());
     viewer.requestResize(size, size);
     viewer.requestOpen(dataFile("asym.obj"));
-    viewer.attachEngine(std::move(first));
-    EXPECT_TRUE(viewer.renderFrame());
+    viewer.attachEngine(offscreen(size));
+    ASSERT_TRUE(pumpUntilSettled(viewer)) << viewer.graphicsError().value_or("");
     viewer.beginGesture(GestureKind::Orbit, 10.0, 10.0);
     viewer.updateGesture(20.0, 10.0);
     viewer.updateGesture(60.0, 30.0);
     viewer.endGesture();
-    EXPECT_TRUE(viewer.needsRedraw());
-    EXPECT_TRUE(viewer.renderFrame());
+    ASSERT_TRUE(pumpUntilSettled(viewer));
+    EXPECT_FALSE(viewer.needsRedraw()) << "an offscreen engine presents nothing";
+    EXPECT_FALSE(viewer.presentFrame());
     const auto camera = viewer.sceneModel().camera;
     ASSERT_TRUE(camera);
     EXPECT_NEAR(camera->azimuthDeg, -45.0, 1e-6) << "coalesced updates keep the total motion";
@@ -504,11 +515,13 @@ TEST(GpuSession, TheFrontendFacadeDrawsAndSurvivesReattaching) {
 
     viewer.releaseGraphics();
     // A new engine, of another size: the last requested size must be applied to it.
-    SOLID_OFFSCREEN_OR_SKIP(second, size / 2, size / 2);
-    const solid::Engine* const reattached = second.get();
-    viewer.attachEngine(std::move(second));
-    EXPECT_TRUE(viewer.renderFrame());
-    EXPECT_EQ(const_cast<solid::Engine*>(reattached)->snapshot().width, size);
+    viewer.attachEngine(offscreen(size / 2));
+    auto snapshot = viewer.requestSnapshot();
+    ASSERT_TRUE(pumpUntilSettled(viewer));
+    ASSERT_EQ(snapshot.wait_for(settleTimeout), std::future_status::ready);
+    const Image image = snapshot.get();
+    EXPECT_EQ(image.width, size);
+    EXPECT_GT(foreground(image).count, 0);
     ASSERT_TRUE(viewer.sceneModel().camera);
     EXPECT_NEAR(viewer.sceneModel().camera->azimuthDeg, -45.0, 1e-6);
     EXPECT_EQ(viewer.sceneModel().modelPath, dataFile("asym.obj"));
@@ -573,11 +586,11 @@ TEST(GpuThreads, ViewersOnDifferentThreadsRenderFramesConcurrently) {
         solid::Viewer viewer;
         viewer.requestResize(size, size);
         viewer.requestOpen(dataFile(index % 2 == 0 ? "asym.obj" : "cube.obj"));
-        viewer.attachEngine(Engine::createOffscreen(size, size));
+        viewer.attachEngine(offscreen(size));
         for (int frame = 0; frame < 60; ++frame) {
             viewer.setStandardView(static_cast<solid::StandardView>(frame % 6));
-            if (!viewer.renderFrame()) {
-                throw solid::Error("a frame was not drawn");
+            if (!pumpUntilSettled(viewer)) {
+                throw solid::Error("the viewer did not settle");
             }
             for (const auto& event : viewer.drainEvents()) {
                 if (const auto* failed = std::get_if<solid::OperationFailed>(&event)) {
@@ -586,6 +599,9 @@ TEST(GpuThreads, ViewersOnDifferentThreadsRenderFramesConcurrently) {
             }
         }
         viewer.releaseGraphics();
+        if (!pumpUntilSettled(viewer)) {
+            throw solid::Error("the viewer did not detach");
+        }
     });
     for (const std::string& failure : failures) {
         ADD_FAILURE() << failure;

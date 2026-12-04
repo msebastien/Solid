@@ -286,6 +286,7 @@ QT_STEPS = {
     "2.render_off_gui_thread",
     "libsolid_mapped_once",
     "runtime_shared",
+    "join_from_python_reaches_the_plugin",
     "camera_invokables",
     "5.frame.device_pixels",
     "6.after_resizes",
@@ -342,6 +343,7 @@ GTK_APP_STEPS = frozenset(
         "ui.shortcuts_dialog_builds",
         "quit.exit_status",
         "quit.no_window_left",
+        "quit.joined_the_render_threads",
     }
 )
 """Steps of the real GTK frontend: a check that silently did not run must not read as a pass."""
@@ -356,11 +358,65 @@ def test_gtk_app(display: str, env: dict[str, str], scale: int, tmp_path: Path) 
 @pytest.mark.window
 @pytest.mark.parametrize("display, env, scale", GTK_CELLS[:1])
 def test_gtk_app_close(display: str, env: dict[str, str], scale: int, tmp_path: Path) -> None:
-    """Closing every window with win.close ends the application by itself."""
-    _gtk_app(display, env, tmp_path, "close")
+    """Closing every window with win.close ends the application by itself.
+
+    Before that, a window opened after the render threads were joined shows the error page.
+    """
+    _gtk_app(display, env, tmp_path, "close", expected=GTK_APP_STEPS | {"failure.error_page"})
 
 
-def _gtk_app(display: str, env: dict[str, str], tmp_path: Path, exit_mode: str) -> None:
+LOADING_STEPS = frozenset(
+    {
+        "loading.frames_keep_coming",
+        "loading.old_picture_kept",
+        "loading.large_model_shown",
+        "loading.empty_view_is_clean",
+        "loading.close_window_returns_at_once",
+        "loading.quit_during_a_load",
+        "quit.exit_status",
+        "quit.no_window_left",
+        "quit.joined_the_render_threads",
+    }
+)
+"""Steps of the "loading" scenario of both real frontends."""
+LOADING_TIMEOUT = 100.0
+
+
+@pytest.mark.window
+@pytest.mark.parametrize("display, env, scale", GTK_CELLS[:2])
+def test_gtk_app_loading(display: str, env: dict[str, str], scale: int, tmp_path: Path) -> None:
+    """Large loads in the real GTK application: it stays alive, closing and quitting do not wait."""
+    models = tmp_path / "models"
+    try:
+        result = _gtk_app(
+            display,
+            env,
+            tmp_path,
+            "quit",
+            ("--scenario", "loading", "--scratch", str(models)),
+            LOADING_STEPS,
+            LOADING_TIMEOUT,
+        )
+    finally:
+        shutil.rmtree(models, ignore_errors=True)  # large files
+    _check_unmapped(result, display)
+
+
+def _check_unmapped(result: dict[str, Any], display: str) -> None:
+    """On X11 the server was asked about the windows during the quit: it must have been."""
+    watched = result["details"]["loading.quit_during_a_load"]["x11_windows_watched"]
+    assert (watched > 0) == (display == "x11"), f"{watched} X11 windows watched on {display}"
+
+
+def _gtk_app(
+    display: str,
+    env: dict[str, str],
+    tmp_path: Path,
+    exit_mode: str,
+    extra: tuple[str, ...] = (),
+    expected: frozenset[str] = GTK_APP_STEPS,
+    app_timeout: float = APP_TIMEOUT,
+) -> dict[str, Any]:
     if not os.environ.get("SOLID_GTK_STAGING"):
         pytest.skip(
             "SOLID_GTK_STAGING is not set: the build has no GTK frontend (SOLID_FRONTEND=gtk)"
@@ -372,9 +428,10 @@ def _gtk_app(display: str, env: dict[str, str], tmp_path: Path, exit_mode: str) 
         "XDG_STATE_HOME": str(tmp_path / "state"),
     }
     result, stdout, stderr, status = _run_app(
-        "gtk", "gtk_app.py", display, isolated, ("--exit", exit_mode)
+        "gtk", "gtk_app.py", display, isolated, ("--exit", exit_mode, *extra), app_timeout
     )
-    _check(result, stdout, stderr, status, "gtk_app.py", GTK_APP_STEPS)
+    _check(result, stdout, stderr, status, "gtk_app.py", expected)
+    return result
 
 
 QT_APP_STEPS = frozenset(
@@ -431,6 +488,7 @@ QT_APP_STEPS = frozenset(
         "quit.exit_status",
         "quit.no_window_left",
         "quit.left_by_itself",
+        "quit.joined_the_render_threads",
     }
 )
 """Steps of the real Qt frontend: a check that silently did not run must not read as a pass."""
@@ -493,6 +551,14 @@ def test_qt_app_processes(display: str, env: dict[str, str], scale: int) -> None
     _qt_app(display, env, "processes", QT_APP_PROCESS_STEPS)
 
 
+@pytest.mark.window
+@pytest.mark.parametrize("display, env, scale", QT_CELLS[:2])
+def test_qt_app_loading(display: str, env: dict[str, str], scale: int) -> None:
+    """Large loads in the real Qt application: it stays alive, closing and quitting do not wait."""
+    result = _qt_app(display, env, "loading", LOADING_STEPS)[0]
+    _check_unmapped(result, display)
+
+
 def _private_runtime_dir(display: str) -> Path:
     """A runtime directory of the test: the single instance socket must not meet the user's own.
 
@@ -541,7 +607,7 @@ def _qt_app(
             "qt_app.py",
             display,
             isolated,
-            ("--scenario", scenario),
+            ("--scenario", scenario, "--scratch", str(scratch / "models")),
             app_timeout=QT_APP_TIMEOUT,
         )
     finally:

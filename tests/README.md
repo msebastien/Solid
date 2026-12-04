@@ -11,7 +11,7 @@ are in [libsolid/README.md](../libsolid/README.md#running-the-tests).
 | `qt` | `tests/qt/` (27 tests, plus 4 static checks) | offscreen Qt | The QML plugin converts values and behaves as a QML item without any OpenGL. |
 | `python` | `tests/python/` | none | The Python binding, the toolkit-free frontend code and the shared `solid_common` package. |
 | `gtk` | `tests/gtk/` (4 checks) | none | The GTK data files are valid and complete. |
-| `window` | `tests/window/` (13 cells) | graphical session | The real toolkits and the real applications work end to end. |
+| `window` | `tests/window/` (15 cells with the Qt frontend, 10 with GTK) | graphical session | The real toolkits and the real applications work end to end. |
 
 Test models are in `tests/data/`: `cube.obj` (6 cells), `asym.obj` (two triangles, one large and
 one tiny, so that a flipped or mirrored picture is detected), and the broken files `broken.obj`,
@@ -217,6 +217,9 @@ imports no toolkit.
   what is specific to Python: every C++ exception is a `libsolid.Error`, snapshots are NumPy arrays
   that own their memory, the GIL is released during a snapshot, notifiers may be called from a Python
   thread or one Python did not create, and exceptions in a notifier are reported and swallowed.
+  `test_viewer.py` also covers the render thread: release and close return without waiting (also
+  while its notifier runs), `GraphicsFailed` stays, joining the render threads is final, and the
+  interpreter exits cleanly with a load in flight (the last two in subprocesses).
 - `test_lifetime.py`: closing, garbage collection and interpreter shutdown: proxies fail cleanly after
   `close()`, a viewer is collected even with a self-referencing notifier, a notifier firing while the
   interpreter exits does not hang, and closing races with attaching.
@@ -267,7 +270,8 @@ not a pass**. The cells for a frontend are registered only when that frontend is
   application, driven through its actions and public methods rather than by clicking: open a model,
   browse past the two unreadable files and expect their toasts, change the view and check the picture
   follows, change the preferences and check the picture, the dialog's round trip and the saved file,
-  and quit with nothing leaked. The close cell checks that closing every window leaves the application.
+  and quit with nothing leaked. The close cell checks that closing every window leaves the application
+  and, before that, that a window whose graphics fail shows the error page.
 - `window.qt_app.*` (Wayland, X11, X11 at scale 2): the real Qt application started through its real
   entry point, with real key, mouse and wheel events and the pixels of `grabWindow`:
   - opening from the command line, browsing past the broken files (the toast texts are asserted),
@@ -287,6 +291,11 @@ not a pass**. The cells for a frontend are registered only when that frontend is
 - `window.qt_app_processes.wayland`: real processes. A second launch with a file exits 0 and the first
   process opens the file; a launch without a file exits 0; SIGINT quits like Ctrl+Q, removes the
   socket and saves the state.
+- `window.gtk_app_loading.*` and `window.qt_app_loading.*` (Wayland and X11): large models, written
+  below the test's scratch directory. While one loads, frames keep being presented and the old picture
+  stays; a new window shows a clean view; closing a window returns at once; quitting removes the
+  windows before it waits for the load, and exits with status 0. On X11 the server is asked whether the
+  window is gone during that wait.
 
 ### What the window tests do not prove
 
@@ -296,5 +305,7 @@ not a pass**. The cells for a frontend are registered only when that frontend is
 - Not tested: touch input and the sign of the twist on real hardware, the real file chooser
   (a portal dialog), drag and drop from a file manager, a real HiDPI screen (a scale of 2 is simulated),
   and whether a compositor raises a window on a second launch.
+- On Wayland, no client can ask whether a window is gone: the quit during a load only shows that the
+  application had no window left when it started to wait.
 - The Qt application cells need the display to themselves: another program taking the keyboard focus
   fails them (they wait for the focus before sending keys).

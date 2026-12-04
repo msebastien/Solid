@@ -9,6 +9,11 @@ the actions and the public methods that the menus and shortcuts call. Steps:
 4. change the view through the actions and check that the picture follows;
 5. change the preferences, check the picture, the dialog's round trip and the saved file;
 6. quit through ``app.quit``: windows are destroyed, graphics released, nothing leaked.
+
+``--scenario loading`` instead loads large models, written below ``--scratch``: frames keep coming
+and the old model stays on screen during a load, a window closes at once during a load, and
+``app.quit`` during a load makes the windows disappear at once, then waits for the load and exits
+cleanly.
 """
 
 from __future__ import annotations
@@ -17,26 +22,33 @@ import argparse
 import gc
 import json
 import threading
+import time
+import warnings
 from collections.abc import Generator
 from pathlib import Path
 from typing import Any
+from unittest import mock
 
 import gi
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Gdk", "4.0")
+gi.require_version("GdkX11", "4.0")
 gi.require_version("Adw", "1")
 gi.require_version("Graphene", "1.0")
 
 import numpy as np  # noqa: E402
-from gi.repository import Gdk, Gio, GLib, Graphene, Gtk  # noqa: E402
+from gi.repository import Gdk, GdkX11, Gio, GLib, Graphene, Gtk  # noqa: E402
 
+import libsolid  # noqa: E402
 from window_common import (  # noqa: E402
     BACKGROUND,
     DATA_DIR,
     MODEL,
     OTHER_BACKGROUND,
     Image,
+    JoinProbe,
+    LoadingModels,
     Rect,
     Report,
     Script,
@@ -45,6 +57,7 @@ from window_common import (  # noqa: E402
     color_matches,
     corner_color,
     plain_settings,
+    shown,
 )
 
 HERE = Path(__file__).resolve().parent
@@ -55,7 +68,7 @@ CUBE = DATA_DIR / "cube.obj"
 class SmokeTest:
     """Drives one SolidApplication through the steps and records the results."""
 
-    def __init__(self, timeout: float, exit_mode: str) -> None:
+    def __init__(self, timeout: float, exit_mode: str, scratch: Path | None = None) -> None:
         from solid_gtk import bootstrap
 
         bootstrap.prepare()
@@ -72,7 +85,13 @@ class SmokeTest:
         self.window: Any = None  # a SolidWindow: gi types are untyped here
         self.marker: Gtk.Widget | None = None
         self.toasts: list[str] = []
-        self.script = Script(self.steps(), self.report)
+        self.scratch = scratch  # set for the "loading" scenario
+        self.probe: JoinProbe | None = None
+        self.quit_at = 0.0
+        self.quit_in_flight = False
+        self.script = Script(
+            self.steps() if scratch is None else self.loading_steps(scratch), self.report
+        )
         self.finished = False
         self._sources: list[int] = []
 
@@ -96,7 +115,7 @@ class SmokeTest:
             window: The window to capture. Defaults to the first one, which has the marker.
         """
         window = window or self.window
-        assert window is not None and self.marker is not None
+        assert window is not None
         overlay = window.view_overlay
         scale = window.get_scale_factor()
         width, height = overlay.get_width(), overlay.get_height()
@@ -113,23 +132,16 @@ class SmokeTest:
         data, stride = downloader.download_bytes()
         rows = np.frombuffer(data.get_data(), dtype=np.uint8).reshape(texture.get_height(), stride)
         image = rows[:, : texture.get_width() * 4].reshape(texture.get_height(), -1, 4)
-        marker = self._rect(self.marker, overlay) if window is self.window else (0, 0, 0, 0)
+        marker = (0, 0, 0, 0)
+        if window is self.window and self.marker is not None:
+            marker = self._rect(self.marker, overlay)
         return image.copy(), self._rect(window.gl_area, overlay), marker
 
     def frames_later(self, count: int, window: Any = None) -> Wait:
-        """Ask for a few more frames and wait for them."""
+        """Wait until the last requests are on screen, then for a few more frames."""
         window = window or self.window
         assert window is not None
-        area = window.gl_area
-        target = area.frames + count
-
-        def drawn() -> bool:
-            if area.frames >= target:
-                return True
-            area.queue_render()
-            return False
-
-        return Wait(drawn, "frames")
+        return shown(window.viewer, window.gl_area, count)
 
     def check_frame(self, name: str) -> Image:
         """Capture, run the pixel checks of window_common, return the picture."""
@@ -175,7 +187,7 @@ class SmokeTest:
         app.update_settings(plain_settings(BACKGROUND))
         report.step("open.empty_page_first", window.stack.get_visible_child_name() == "empty")
         window.open_path(MODEL)
-        yield Wait(lambda: window.has_model and window.gl_area.frames > 0, "ModelLoaded")
+        yield Wait(lambda: window.has_model, "ModelLoaded")
         yield self.frames_later(3)
         report.step(
             "open.model_loaded",
@@ -282,6 +294,9 @@ class SmokeTest:
             "ui.shortcuts_dialog_builds", builder.get_object("shortcuts_dialog") is not None
         )
 
+        if self.exit_mode == "close":
+            yield from self.failed_graphics_steps(app)
+
         # 6. End. "quit": the windows are destroyed by app.quit. "close": every window is closed
         # with win.close, and the application leaves by itself with the last one.
         self.window = None
@@ -291,6 +306,25 @@ class SmokeTest:
         else:
             for each in list(app.get_windows()):
                 each.activate_action("win.close", None)
+
+    def failed_graphics_steps(self, app: Any) -> Generator[Wait, None, None]:
+        """A window whose viewer reports ``GraphicsFailed`` shows the error page.
+
+        Joining the render threads makes libsolid refuse every later attach that way. It is final,
+        so this comes after everything that draws.
+        """
+        assert self.probe is not None
+        self.probe.original()
+        known = app.get_windows()
+        app.activate_action("new-window", None)
+        yield Wait(lambda: len(app.get_windows()) == len(known) + 1, "window without graphics")
+        window: Any = next(w for w in app.get_windows() if w not in known)
+        window.open_path(MODEL)  # the view is shown, hence realized, by the first model
+        yield Wait(lambda: window.stack.get_visible_child_name() == "error", "error page")
+        description = window.error_page.get_description()
+        self.report.step(
+            "failure.error_page", "shutting down" in description, description=description
+        )
 
     def input_steps(self, window: Any) -> Generator[Wait, None, None]:
         """Emit the signals of the real controllers of the GL area, as GTK would."""
@@ -363,7 +397,8 @@ class SmokeTest:
         yield Wait(lambda: len(app.get_windows()) == 2, "second window")
         second = next(w for w in app.get_windows() if w is not first)
         second.open_path(MODEL)
-        yield Wait(lambda: second.has_model and second.gl_area.frames > 0, "second model")
+        yield Wait(lambda: second.has_model, "second model")
+        yield self.frames_later(1, second)
         app.update_settings(plain_settings(OTHER_BACKGROUND))
         yield self.frames_later(3, first)
         yield self.frames_later(3, second)
@@ -399,6 +434,130 @@ class SmokeTest:
             )
             yield self.frames_later(2)
 
+    # -- the "loading" scenario -------------------------------------------------------------
+
+    @staticmethod
+    def _after(seconds: float) -> Wait:
+        until = time.monotonic() + seconds
+        return Wait(lambda: time.monotonic() >= until, f"pause {seconds}", seconds + 10)
+
+    def loading_steps(self, scratch: Path) -> Generator[Wait, None, None]:
+        """Large loads: the interface stays alive, and closing and quitting do not wait."""
+        report = self.report
+        app = self.app
+        models = LoadingModels.create(scratch)
+        yield Wait(lambda: app.get_active_window() is not None, "window")
+        window: Any = app.get_active_window()
+        self.window = window
+        title = window.window_title.get_title
+
+        app.update_settings(plain_settings(BACKGROUND))
+        window.open_path(models.small)
+        yield Wait(lambda: window.has_model, "small model")
+        yield self.frames_later(3)
+        before = self.capture()[0]
+
+        # 1. During a load the main loop runs, frames are presented and the old model stays.
+        started = time.monotonic()
+        window.open_path(models.large)
+        yield self._after(0.3)
+        request_started = time.monotonic()
+        window.viewer.scroll(0.0)
+        window.viewer.request_set_option("render.effect.tone_mapping", False)
+        window.gl_area.queue_render()
+        request_seconds = time.monotonic() - request_started
+        presented = window.gl_area.presented
+        ticks = [time.monotonic()]
+        end = ticks[0] + 1.0
+
+        def sample() -> bool:
+            ticks.append(time.monotonic())
+            window.gl_area.queue_render()
+            return ticks[-1] >= end
+
+        yield Wait(sample, "frames during the load")
+        longest = max(b - a for a, b in zip(ticks, ticks[1:]))
+        count = window.gl_area.presented - presented
+        yield self._after(0.2)  # a widget just queued for drawing cannot be captured
+        during = self.capture()[0]
+        in_flight = title() == models.small.name
+        report.step(
+            "loading.frames_keep_coming",
+            in_flight and count >= 10 and longest < 0.5 and request_seconds < 0.1,
+            load_in_progress=in_flight,
+            frames=count,
+            longest_gap=round(longest, 3),
+            request_seconds=round(request_seconds, 4),
+        )
+        report.step(
+            "loading.old_picture_kept",
+            title() == models.small.name and np.array_equal(before, during),
+        )
+        yield Wait(lambda: title() == models.large.name, "large model", 60.0)
+        load_seconds = time.monotonic() - started
+        yield self.frames_later(2)
+        report.step(
+            "loading.large_model_shown",
+            not np.array_equal(before, self.capture()[0]),
+            load_seconds=round(load_seconds, 2),
+        )
+
+        # 2. A window is closed while it loads.
+        app.activate_action("new-window", None)
+        yield Wait(lambda: len(app.get_windows()) == 2, "second window")
+        second: Any = next(w for w in app.get_windows() if w is not window)
+        second.open_path(models.large)
+        yield self._after(0.8)
+        # Before the first model of a window arrives, its view holds nothing undefined: one color.
+        image, view, _marker = self.capture(second)
+        left, top, right, bottom = view
+        colors = np.unique(image[top:bottom, left:right].reshape(-1, 4), axis=0)
+        loading = not second.has_model
+        report.step(
+            "loading.empty_view_is_clean",
+            loading and len(colors) == 1,
+            load_in_progress=loading,
+            colors=len(colors),
+            first_color=colors[0].tolist(),
+        )
+        presented = window.gl_area.presented
+        closed_at = time.monotonic()
+        second.activate_action("win.close", None)
+        call_seconds = time.monotonic() - closed_at
+        second = None  # the window must be free to go
+        yield Wait(lambda: len(app.get_windows()) == 1, "second window closed")
+        gone_seconds = time.monotonic() - closed_at
+
+        def first_renders() -> bool:
+            window.gl_area.queue_render()
+            return bool(window.gl_area.presented >= presented + 3)
+
+        yield Wait(first_renders, "the first window renders", 2.0)
+        report.step(
+            "loading.close_window_returns_at_once",
+            loading and call_seconds < 0.5 and gone_seconds < 1.0,
+            load_in_progress=loading,
+            call_seconds=round(call_seconds, 3),
+            gone_seconds=round(gone_seconds, 3),
+        )
+        yield self._after(load_seconds * 1.5)  # the abandoned load ends
+
+        # 3. Quit while a model loads.
+        window.open_path(models.other_large)
+        yield self._after(0.5)
+        self.quit_in_flight = title() == models.large.name
+        surface = window.get_surface()
+        if isinstance(surface, GdkX11.X11Surface):
+            assert self.probe is not None
+            with warnings.catch_warnings():  # deprecated in GTK 4.18, with no successor
+                warnings.simplefilter("ignore", DeprecationWarning)
+                self.probe.xids = [GdkX11.X11Surface.get_xid(surface)]
+            assert JoinProbe.window_exists(self.probe.xids[0])
+        del surface
+        self.window = None
+        self.quit_at = time.monotonic()
+        app.activate_action("quit", None)
+
     # -- driver -----------------------------------------------------------------------------
 
     def _tick(self) -> bool:
@@ -422,8 +581,17 @@ class SmokeTest:
         """Run the application until it quits and return the process exit status."""
         self._sources.append(GLib.timeout_add(20, self._tick))
         self._sources.append(GLib.timeout_add_seconds(int(self.timeout), self._on_timeout))
-        status = self.app.run([])
+        self.probe = JoinProbe(
+            libsolid.Runtime.join_render_threads, lambda: len(self.app.get_windows())
+        )
+        with mock.patch.object(libsolid.Runtime, "join_render_threads", self.probe):
+            status = self.app.run([])
         self.report.step("quit.exit_status", status == 0, status=status)
+        self.report.step("quit.joined_the_render_threads", self.probe.started is not None)
+        if self.scratch is not None:
+            self.probe.judge(
+                self.report, "loading.quit_during_a_load", self.quit_in_flight, self.quit_at
+            )
         self.report.step("quit.no_window_left", not self.app.get_windows())
         return self.report.emit()
 
@@ -450,9 +618,16 @@ def main() -> int:
         default="quit",
         help="end with app.quit (windows still open) or by closing every window",
     )
+    parser.add_argument("--scenario", choices=("smoke", "loading"), default="smoke")
+    parser.add_argument("--scratch", type=Path, help="where the loading scenario writes models")
     arguments = parser.parse_args()
+    scratch = None
+    if arguments.scenario == "loading":
+        if arguments.scratch is None:
+            parser.error("--scenario loading needs --scratch")
+        scratch = arguments.scratch
     Gtk.init()
-    test = SmokeTest(arguments.timeout, arguments.exit)
+    test = SmokeTest(arguments.timeout, arguments.exit, scratch)
     status = test.run()
     test.dispose()
     del test

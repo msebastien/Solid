@@ -4,6 +4,8 @@ libsolid\._core\.__suffix__:
     __version__: str
 
 # A one element tuple is printed without its trailing comma.
+libsolid\._core\.GraphicsFailed\.__match_args__:
+    __match_args__ = ("message",)
 libsolid\._core\.ModelLoaded\.__match_args__:
     __match_args__ = ("info",)
 libsolid\._core\.NavigatorChanged\.__match_args__:

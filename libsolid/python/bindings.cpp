@@ -10,12 +10,15 @@
 // need the GIL. A call that waits, runs long or reaches f3d releases the GIL first and takes
 // the lock afterwards: the gil_scoped_release is declared before the lock, so it is destroyed
 // after it. The binding locks, PyEngineState::mutex and PyViewer::gl, are always acquired with
-// the GIL released and held only by code that does not touch Python, except for the notifier,
-// which runs inside render_frame() with gl held. A second render_frame() has by then dropped
-// the GIL while it waits for gl, so the notifier can take the GIL and finish. solid::Viewer
-// calls the notifier with none of its own locks held (see viewer.hpp). No Python callable is
-// ever called under a libsolid lock, which is why ModelNavigator offers no Python filter: it
-// would run under the navigator mutex, and a callback may release the GIL while holding it.
+// the GIL released and held only by code that does not touch Python, except that a notifier
+// may be called by an attach, with gl held: gl is recursive, so that it may call close(), and
+// a second call has by then dropped the GIL while it waits for gl. solid::Viewer calls the
+// notifier with none of its own locks held (see viewer.hpp). Viewer.wait_until_idle() and
+// Viewer.snapshot() wait for the render thread of libsolid, which may itself be waiting for the
+// GIL in a notifier, so they release it, as Runtime.join_render_threads() does. No Python
+// callable is ever called under a libsolid lock, which is why ModelNavigator offers no Python
+// filter: it would run under the navigator mutex, and a callback may release the GIL while
+// holding it.
 //
 // f3d is never entered with the GIL held, except for the directory listing of ModelNavigator,
 // which loads the formats first, with the GIL released. Calls that cannot reach f3d keep the
@@ -29,11 +32,14 @@
 // or handed to a Viewer. The mutex protects against use after close(), not against use from
 // another thread.
 //
-// Notifier. The Viewer notifier is called from arbitrary threads. The C++ side only holds a
-// shared PyNotifierSlot, which is read and written with the GIL held. The Python callable is
+// Notifier. The Viewer notifier is called from arbitrary threads, the render threads of
+// libsolid in particular. The C++ side only holds a shared PyNotifierSlot, whose callable is
+// read and written with the GIL held; its `closing` flag lets a closed or collected viewer be
+// left alone without taking the GIL at all. The Python callable is
 // owned by the PyViewer and exposed to the garbage collector through tp_traverse and tp_clear,
-// so that a Viewer -> callable -> Viewer cycle can be collected. At interpreter shutdown,
-// nanobind refuses to enter Python and the notification is dropped.
+// so that a Viewer -> callable -> Viewer cycle can be collected. At interpreter shutdown the
+// render threads are joined by atexit (see libsolid/__init__.py); a notification that comes
+// later is dropped, nanobind refusing to enter Python.
 //
 // Error translation. The exception classes live in libsolid/_errors.py and are resolved when
 // the module is imported. A Result<T> failure is thrown as PyLoadException and becomes
@@ -53,8 +59,10 @@
 #include "solid/runtime.hpp"
 #include "solid/viewer.hpp"
 
+#include <algorithm>
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <exception>
@@ -503,13 +511,18 @@ struct PySettingsProxy final {
 
 // --- Viewer ---
 
-/// Holder of the Python notifier. Only read or written with the GIL held.
+/// Holder of the Python notifier.
 struct PyNotifierSlot final {
-    nb::object callable;
+    nb::object callable; ///< Only read or written with the GIL held.
+    /// Set once the viewer is closed or gone: no thread takes the GIL for it any more.
+    std::atomic<bool> closing{false};
 };
 
 /// Calls the notifier from any thread. Never throws, and does nothing at interpreter shutdown.
 static void callNotifier(PyNotifierSlot& slot) noexcept {
+    if (slot.closing.load()) {
+        return;
+    }
     // Attaches (or reuses) a Python thread state and takes the GIL. The guard is invalid, and
     // the call skipped, when the interpreter is finalizing or already gone.
     const nb::detail::cleanup_guard guard{};
@@ -535,9 +548,9 @@ static void callNotifier(PyNotifierSlot& slot) noexcept {
 /// Python Viewer.
 struct PyViewer final {
     Viewer viewer;
-    /// Serializes the GL thread calls (attach, render, release), so that misuse from several
-    /// Python threads is an ordered sequence instead of a data race. Recursive: the notifier
-    /// runs inside render_frame() and may call close(). Acquired with the GIL released.
+    /// Serializes the GL thread calls (attach, present, release), so that misuse from several
+    /// Python threads is an ordered sequence instead of a data race. Recursive: a notifier
+    /// called by an attach may call close(). Acquired with the GIL released.
     std::recursive_mutex gl;
     std::shared_ptr<PyNotifierSlot> slot = std::make_shared<PyNotifierSlot>();
     /// Set, with `gl` held, before the graphics are released, and read under `gl` by the attach
@@ -551,6 +564,8 @@ struct PyViewer final {
     PyViewer(PyViewer&&) = delete;
     PyViewer& operator=(PyViewer&&) = delete;
     ~PyViewer() {
+        // The render thread is not waited for: it must not come for the GIL on our behalf.
+        slot->closing.store(true);
         // The GIL is held (instance deallocation). The callable is released here so that the
         // slot, which a notifier running on another thread may still reference, never owns a
         // Python object without the GIL.
@@ -590,12 +605,14 @@ static void setNotifier(PyViewer& self, const nb::object& callable) {
     if (PyCallable_Check(callable.ptr()) == 0) {
         throw nb::type_error("the notifier must be callable or None");
     }
+    self.slot->closing.store(false);
     self.slot->callable = callable;
     self.viewer.setNotifier([slot = self.slot] { callNotifier(*slot); });
 }
 
 /// Viewer.close.
 static void closeViewer(PyViewer& self) {
+    self.slot->closing.store(true); // first: the release must not wake a closing viewer
     {
         const nb::gil_scoped_release release;
         const std::scoped_lock lock{self.gl};
@@ -621,6 +638,19 @@ static void attachGraphics(PyViewer& self, GlBackend backend) {
     self.viewer.attachGraphics(backend);
 }
 
+/// Throws if @p self cannot take graphics now. The caller holds self.gl.
+static void requireAttachable(const PyViewer& self) {
+    if (self.closed.load()) {
+        throw Error("the viewer is closed");
+    }
+    if (const std::optional<std::string> failure = self.viewer.graphicsError()) {
+        throw Error("the graphics of this viewer have failed: " + *failure);
+    }
+    if (self.viewer.hasGraphics() && !self.viewer.releaseRequested()) {
+        throw Error("graphics are already attached");
+    }
+}
+
 /// Viewer.attach_engine. On success the engine of @p handle is moved into the viewer.
 static void attachEngine(PyViewer& self, PyEngine& handle) {
     if (self.closed.load()) {
@@ -629,24 +659,35 @@ static void attachEngine(PyViewer& self, PyEngine& handle) {
     const nb::gil_scoped_release release;
     const std::scoped_lock lock{self.gl, handle.state->mutex};
     // Every check comes before the engine is moved: a refused call must not consume it.
-    if (self.closed.load()) {
-        throw Error("the viewer is closed");
-    }
-    if (self.viewer.hasGraphics()) {
-        throw Error("graphics are already attached");
-    }
+    requireAttachable(self);
     if (!handle.state->engine) {
         throw Error(std::string("the engine is ") + handle.state->goneReason);
+    }
+    if (!handle.state->engine->isHeadless()) {
+        throw Error("only a headless engine can be handed to a viewer: the OpenGL context of "
+                    "another one belongs to this thread (see attach_offscreen)");
     }
     self.viewer.attachEngine(std::move(handle.state->engine));
     handle.state->goneReason = "owned by a viewer";
 }
 
-/// Viewer.render_frame.
-static bool renderFrame(PyViewer& self) {
+/// Viewer.attach_offscreen.
+static void attachOffscreen(PyViewer& self, int widthPx, int heightPx) {
+    if (self.closed.load()) {
+        throw Error("the viewer is closed");
+    }
     const nb::gil_scoped_release release;
     const std::scoped_lock lock{self.gl};
-    return self.viewer.renderFrame();
+    requireAttachable(self);
+    self.viewer.attachEngine(
+        [widthPx, heightPx] { return Engine::createOffscreen(widthPx, heightPx); });
+}
+
+/// Viewer.present_frame.
+static bool presentFrame(PyViewer& self) {
+    const nb::gil_scoped_release release;
+    const std::scoped_lock lock{self.gl};
+    return self.viewer.presentFrame();
 }
 
 /// Viewer.release_graphics.
@@ -654,6 +695,27 @@ static void releaseGraphics(PyViewer& self) {
     const nb::gil_scoped_release release;
     const std::scoped_lock lock{self.gl};
     self.viewer.releaseGraphics();
+}
+
+/// Viewer.graphics_error.
+static std::optional<nb::str> graphicsError(const PyViewer& self) {
+    const std::optional<std::string> failure = self.viewer.graphicsError();
+    if (!failure) {
+        return std::nullopt;
+    }
+    return toStr(*failure);
+}
+
+/// Viewer.wait_until_idle.
+static bool waitUntilIdle(const PyViewer& self, double timeoutSeconds) {
+    if (!(timeoutSeconds >= 0.0)) { // negative or NaN
+        throw nb::value_error("timeout_s must be a non-negative number of seconds");
+    }
+    // About 30 years: enough for "forever", and it fits the integer of the duration.
+    constexpr double longestSeconds = 1.0e9;
+    const std::chrono::duration<double> seconds{std::min(timeoutSeconds, longestSeconds)};
+    const nb::gil_scoped_release release;
+    return self.viewer.waitUntilIdle(std::chrono::ceil<std::chrono::milliseconds>(seconds));
 }
 
 // --- Image ---
@@ -671,6 +733,16 @@ static ImageArray toArray(Image&& image) {
     const std::array<std::size_t, 3> shape{static_cast<std::size_t>(raw->height),
                                            static_cast<std::size_t>(raw->width), Image::channels};
     return ImageArray{raw->pixels.data(), shape.size(), shape.data(), owner};
+}
+
+/// Viewer.snapshot: waits for the render thread.
+static ImageArray viewerSnapshot(PyViewer& self, bool transparentBackground) {
+    Image image;
+    {
+        const nb::gil_scoped_release release;
+        image = self.viewer.requestSnapshot(transparentBackground).get();
+    }
+    return toArray(std::move(image));
 }
 
 // --- Value type helpers ---
@@ -930,6 +1002,16 @@ static void bindEvents(nb::module_& m) {
                  return toStr(std::format("OperationFailed(message='{}')", event.message));
              })
         .attr("__match_args__") = nb::make_tuple("message");
+
+    nb::class_<GraphicsFailed>(m, "GraphicsFailed",
+                               "The engine could not be created; the viewer accepts no other "
+                               "graphics. Same text as Viewer.graphics_error.")
+        .def_prop_ro("message", [](const GraphicsFailed& event) { return toStr(event.message); })
+        .def("__repr__",
+             [](const GraphicsFailed& event) {
+                 return toStr(std::format("GraphicsFailed(message='{}')", event.message));
+             })
+        .attr("__match_args__") = nb::make_tuple("message");
 }
 
 /// Loads the f3d formats, initializing f3d on the first call, with the GIL released. The default
@@ -952,6 +1034,15 @@ static void bindRuntime(nb::module_& m) {
             "config"_a = nb::none(),
             "Loads the plugins and sets the log level. Only the first call has an effect.")
         .def_static("is_initialized", &Runtime::isInitialized)
+        .def_static(
+            "join_render_threads",
+            [] {
+                const nb::gil_scoped_release release; // they may be waiting for it
+                Runtime::joinRenderThreads();
+            },
+            "Stops and joins the render thread of every Viewer, and refuses new ones. Blocks "
+            "until the loads in progress end. Call it before the toolkit application or its "
+            "display is destroyed; atexit calls it too. Idempotent.")
         .def_static(
             "supported_formats",
             [] {
@@ -1230,11 +1321,13 @@ static void bindViewer(nb::module_& m) {
     nb::class_<PyViewer>(
         m, "Viewer",
         "Thread-safe facade over an Engine, used by the graphical frontends.\n\n"
-        "Requests, input, events and queries may be called from any thread. attach_graphics, "
-        "attach_engine, render_frame and release_graphics belong to the GL thread, with the "
-        "context current. Call release_graphics() (or close()) with the GL context current "
-        "before dropping the viewer: a viewer garbage collected with an external engine and "
-        "no current context leaks that engine, with a warning, rather than corrupting GL state.",
+        "The engine runs on a render thread owned by the viewer, so that loading a model "
+        "blocks nobody. Requests, input, events and queries may be called from any thread. "
+        "attach_graphics, present_frame and release_graphics belong to the GL thread of the "
+        "toolkit, with its context current. Call release_graphics() (or close()) with that "
+        "context current before dropping the viewer, else a few OpenGL objects are leaked, "
+        "with a warning. Neither of them, nor dropping the viewer, waits for the render "
+        "thread; Runtime.join_render_threads() does.",
         nb::type_slots(slots.data()), nb::is_weak_referenceable())
         .def(nb::init<>())
         // Requests (any thread, no GL). They keep the GIL, except request_open, request_next
@@ -1273,31 +1366,60 @@ static void bindViewer(nb::module_& m) {
         .def("request_update_light", bound<P, &V::requestUpdateLight>(), "id"_a, "state"_a)
         .def("request_remove_light", bound<P, &V::requestRemoveLight>(), "id"_a)
         .def("request_remove_all_lights", bound<P, &V::requestRemoveAllLights>())
-        // Graphics (GL thread, context current). The GIL is released.
+        // Graphics (toolkit GL thread, context current). The GIL is released.
         .def("attach_graphics", &attachGraphics, "backend"_a = GlBackend::Auto,
-             "Creates an external engine drawing into the framebuffer bound in the current "
-             "OpenGL context. Raises ContextError if there is none.")
-        .def("attach_engine", &attachEngine, "engine"_a,
-             "Adopts an offscreen or headless Engine, which then raises Error when used directly.")
-        .def("render_frame", &renderFrame,
-             "Applies the queued requests and draws. Returns True if a frame was drawn.")
+             "Starts a render thread drawing for the current OpenGL context, with a context "
+             "shared with it, and returns. Does nothing while an attach is pending. Raises "
+             "ContextError if there is no current context; a later failure arrives as a "
+             "GraphicsFailed event.")
+        .def("present_frame", &presentFrame,
+             "Copies the newest frame into the framebuffer bound for drawing, scaled to the "
+             "last requested size. Returns False, drawing nothing, without a frame. Never "
+             "waits for a load.")
         .def("release_graphics", &releaseGraphics,
-             "Saves the scene and destroys the engine. The OpenGL context MUST be current.")
-        .def_prop_ro("has_graphics", bound<P, &V::hasGraphics>())
+             "Frees the toolkit side OpenGL objects, whose context MUST be current, and asks "
+             "the render thread to save the scene and destroy the engine, without waiting: "
+             "has_graphics turns False once it has, and the notifier is called. Idempotent.")
+        // Graphics without a toolkit context (any thread). The GIL is released.
+        .def("attach_engine", &attachEngine, "engine"_a,
+             "Adopts a headless Engine on a render thread; it then raises Error when used "
+             "directly. Any other engine raises Error and is kept.")
+        .def("attach_offscreen", &attachOffscreen, "width_px"_a, "height_px"_a,
+             "Starts a render thread with its own offscreen engine. A failure to create it "
+             "arrives as a GraphicsFailed event.")
+        .def_prop_ro("has_graphics", bound<P, &V::hasGraphics>(),
+                     "True from an attach until the release is complete.")
+        .def_prop_ro("release_requested", bound<P, &V::releaseRequested>(),
+                     "True once release_graphics() was called for the latest attach.")
+        .def_prop_ro("graphics_error", &graphicsError,
+                     "Why the engine could not be created, or None. Latched: no later attach "
+                     "is accepted.")
+        .def("wait_until_idle", &waitUntilIdle, "timeout_s"_a,
+             "Waits until the requests are applied and their events published, or until a "
+             "requested release is complete. Returns False without graphics, after a "
+             "failure, or on timeout. Not from the notifier.")
+        .def("snapshot", &viewerSnapshot, "transparent_background"_a = false,
+             "Renders an image on the render thread, after the requests made before, and "
+             "waits for it: an array of shape (height, width, 4), dtype uint8 (RGBA), first "
+             "row on top. Raises Error without graphics or if they are released meanwhile. "
+             "Not from the notifier.")
         // Events and state (any thread). They keep the GIL.
         .def("set_notifier", &setNotifier, "notifier"_a.none(),
              nb::sig("def set_notifier(self, notifier: collections.abc.Callable[[], object] | "
                      "None) -> None"),
-             "Sets the function called, from the thread producing events, whenever events are "
-             "pending. It must only schedule drain_events() on the GUI thread. Exceptions it "
-             "raises are reported through sys.unraisablehook and swallowed.")
+             "Sets the function called, from any thread, whenever events are pending, a new "
+             "frame is ready or a release is complete. It must only schedule that work on the "
+             "GUI thread. Exceptions it raises are reported through sys.unraisablehook and "
+             "swallowed.")
         .def("drain_events", bound<P, &V::drainEvents>(), "Takes the pending events.")
-        .def_prop_ro("needs_redraw", bound<P, &V::needsRedraw>())
+        .def_prop_ro("needs_redraw", bound<P, &V::needsRedraw>(),
+                     "A frame newer than the last presented one is ready.")
         .def_prop_ro("navigator_state", bound<P, &V::navigatorState>())
         .def("scene_model", bound<P, &V::sceneModel>())
         .def("close", &closeViewer,
-             "release_graphics() then drops the notifier. The OpenGL context MUST be current "
-             "when graphics are attached. Idempotent; attach_* raise Error afterwards.")
+             "release_graphics() and drops the notifier, which is not called any more. The "
+             "OpenGL context MUST be current when toolkit graphics are attached. Does not wait "
+             "for the render thread. Idempotent; attach_* raise Error afterwards.")
         .def_prop_ro("closed", [](const PyViewer& self) { return self.closed.load(); })
         .def(
             "__enter__", [](PyViewer& self) -> PyViewer& { return self; }, nb::rv_policy::none)

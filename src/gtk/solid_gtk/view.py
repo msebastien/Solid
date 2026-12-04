@@ -1,9 +1,13 @@
 """The 3D view: a ``Gtk.GLArea`` that draws a libsolid ``Viewer`` and turns input into camera moves.
 
 Lifecycle (verified by tests/window/gtk_window.py): graphics are attached in ``realize``, frames
-are drawn in ``render`` and graphics are released in ``unrealize``, always with the GL context
+are presented in ``render`` and graphics are released in ``unrealize``, always with the GL context
 current. GTK destroys the context right after the ``unrealize`` handlers, so releasing later
-would leak the engine.
+would leak OpenGL objects.
+
+libsolid loads and draws on a thread of its own: ``render`` only copies the newest finished frame,
+and neither it nor the release waits. The window queues a render when the viewer notifies that a
+new frame is ready.
 
 Importing this module registers the ``SolidGLArea`` GType that ``window.ui`` refers to, so it
 must be imported before the window template is instantiated.
@@ -11,6 +15,8 @@ must be imported before the window template is instantiated.
 
 from __future__ import annotations
 
+import ctypes
+import functools
 from typing import Any
 
 import gi
@@ -23,6 +29,38 @@ from gi.repository import Gdk, GLib, GObject, Gtk  # noqa: E402
 import libsolid  # noqa: E402
 
 from . import gestures  # noqa: E402
+
+_GL_SCISSOR_TEST = 0x0C11
+_GL_COLOR_BUFFER_BIT = 0x4000
+
+
+@functools.cache
+def _gl_library() -> ctypes.CDLL:
+    """Return the OpenGL library (GLVND's, else the classic one), with typed entry points."""
+    try:
+        library = ctypes.CDLL("libOpenGL.so.0")
+    except OSError:
+        library = ctypes.CDLL("libGL.so.1")
+    library.glDisable.argtypes = [ctypes.c_uint]
+    library.glColorMask.argtypes = [ctypes.c_ubyte] * 4
+    library.glClearColor.argtypes = [ctypes.c_float] * 4
+    library.glClear.argtypes = [ctypes.c_uint]
+    for name in ("glDisable", "glColorMask", "glClearColor", "glClear"):
+        getattr(library, name).restype = None
+    return library
+
+
+def _clear_transparent() -> None:
+    """Make the bound framebuffer transparent, so that the window behind the area shows.
+
+    Until the viewer has a frame, the framebuffer of the area holds nothing defined. The context of
+    the area must be current.
+    """
+    gl = _gl_library()
+    gl.glDisable(_GL_SCISSOR_TEST)
+    gl.glColorMask(1, 1, 1, 1)
+    gl.glClearColor(0.0, 0.0, 0.0, 0.0)
+    gl.glClear(_GL_COLOR_BUFFER_BIT)
 
 
 class SolidGLArea(Gtk.GLArea):  # type: ignore[misc]
@@ -40,7 +78,8 @@ class SolidGLArea(Gtk.GLArea):  # type: ignore[misc]
         super().__init__()
         self.viewer: libsolid.Viewer | None = None
         self.pixel_size = (0, 0)
-        self.frames = 0  # frames drawn: tests wait for it
+        self.frames = 0  # renders of the area: tests wait for it
+        self.presented = 0  # renders that showed a frame of the viewer
         self._dragging = False
         self._drag_start = (0.0, 0.0)
         self._pinch = gestures.PinchTracker()
@@ -64,10 +103,14 @@ class SolidGLArea(Gtk.GLArea):  # type: ignore[misc]
         if error is not None:
             self._fail(error.message)
             return
-        if self.viewer is None:
+        viewer = self.viewer
+        if viewer is None or viewer.graphics_error is not None:
+            return
+        # Also while the graphics of an earlier realization are still being released.
+        if viewer.has_graphics and not viewer.release_requested:
             return
         try:
-            self.viewer.attach_graphics(libsolid.GlBackend.AUTO)
+            viewer.attach_graphics(libsolid.GlBackend.AUTO)
         except libsolid.Error as error_:
             self._fail(str(error_))
 
@@ -79,19 +122,24 @@ class SolidGLArea(Gtk.GLArea):  # type: ignore[misc]
 
     def _on_render(self, area: Gtk.GLArea, context: Gdk.GLContext) -> bool:
         viewer = self.viewer
-        if viewer is None or not viewer.has_graphics:
+        if viewer is None:
             return True
-        viewer.render_frame()
+        if viewer.present_frame():
+            self.presented += 1
+        else:
+            _clear_transparent()  # no frame yet, or no graphics
         self.frames += 1
         if viewer.needs_redraw:
-            area.queue_render()
+            area.queue_render()  # a newer frame was published meanwhile
         return True
 
     def _on_unrealize(self, area: Gtk.GLArea) -> None:
         # The class handler destroys the context after this one: make it current first.
         area.make_current()
         viewer = self.viewer
-        if viewer is not None and viewer.has_graphics:
+        # Not only when has_graphics: a session whose thread has ended still holds the objects of
+        # this context. Without graphics, or with a release under way, this does nothing.
+        if viewer is not None:
             viewer.release_graphics()
 
     # -- input ------------------------------------------------------------------------------

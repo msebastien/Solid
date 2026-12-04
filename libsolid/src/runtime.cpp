@@ -11,6 +11,7 @@
 #include "solid/runtime.hpp"
 
 #include "internal/f3d_boundary.hpp"
+#include "internal/render_thread.hpp"
 
 #include "solid/errors.hpp"
 
@@ -253,6 +254,10 @@ LibraryInfo Runtime::libraryInfo() {
 std::vector<std::string> Runtime::failedPlugins() {
     initialize();
     return runtimeState().failedPlugins;
+}
+
+void Runtime::joinRenderThreads() noexcept {
+    internal::joinRenderThreads();
 }
 
 } // namespace solid

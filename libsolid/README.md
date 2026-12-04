@@ -20,7 +20,8 @@ nanobind) are built from the same library.
 
 The public headers live in `libsolid/include/solid/` and the sources in `libsolid/src/`. The
 public API lives in the `solid` namespace. The private headers (`engine_core.hpp`,
-`f3d_boundary.hpp`, `f3d_lock.hpp`, `gl_context.hpp`, `c_numeric_locale.hpp`) live in `libsolid/src/internal/`,
+`f3d_boundary.hpp`, `f3d_lock.hpp`, `render_thread.hpp`, `shared_gl_context.hpp`, `frame_ring.hpp`
+and a few others) live in `libsolid/src/internal/`,
 in the `solid::internal` namespace: they expose f3d types and are not installed. Only the types marked
 `SOLID_EXPORT` are visible: the library is a shared object (`libsolid.so`, SOVERSION 0) that the
 Python module and the Qt plugin load together, so both share one copy of its state.
@@ -28,11 +29,11 @@ Python module and the Qt plugin load together, so both share one copy of its sta
 | Component | Header | Role |
 | --- | --- | --- |
 | `Runtime` | `runtime.hpp` | Process-wide, initialized once: loads f3d plugins, sets the log level, lists supported formats and library versions. |
-| `Engine` | `engine.hpp` | Synchronous engine: `open`, `resize`, `render`, `snapshot`, `restore`. Owns a `CameraController` and a `RenderSettings`. Confined to the GL thread. |
+| `Engine` | `engine.hpp` | Synchronous engine: `open`, `resize`, `render`, `snapshot`, `restore`. Owns a `CameraController` and a `RenderSettings`. Confined to the thread of its OpenGL context. |
 | `CameraController` | `camera_controller.hpp`, `camera_math.hpp` | Turntable camera (orbit, pan, dolly, standard views). Sets position, focal point and view-up itself: it never calls f3d `azimuth` or `elevation`, which drift and flip. |
 | `RenderSettings` | `render_settings.hpp` | Typed settings and a generic option bridge (`get`, `set`, `describe`, `names`), plus libsolid lights with stable `LightId`s. |
 | `ModelNavigator` | `model_navigator.hpp` | Browses the supported files of a directory (natural sort, wrap-around). Filesystem only. |
-| `Viewer` | `viewer.hpp` | Thread-safe facade used by the GUIs: queued requests, events, notifier. |
+| `Viewer` | `viewer.hpp` | Thread-safe facade used by the GUIs: runs the engine on its own render thread; queued requests, events, notifier, frames to present. |
 | `SceneModel` | `scene_model.hpp` | Toolkit-independent description of a scene (model, options, camera, lights). Used to restore the scene after the GL context is lost. |
 
 Errors derive from `solid::Error` (`ContextError`, `OptionError`). A model load failure is returned
@@ -42,38 +43,49 @@ as `Result<ModelInfo>`, a `std::expected` carrying a `LoadError{kind, message}`.
 
 ### Thread model
 
+Each attached `Viewer` runs its engine on a render thread of its own, so a model load blocks no
+toolkit thread: the last frame stays on screen until the new one is ready.
+
 | Caller | Functions | Constraint |
 | --- | --- | --- |
-| Any thread | `Viewer::request*`, gestures, option and light requests, `drainEvents`, `needsRedraw`, `navigatorState`, `sceneModel` | Mutex-protected. Open and navigation requests are coalesced: only the latest target loads. |
-| GL thread, context current | `attachGraphics`, `renderFrame`, `releaseGraphics` | Required. `renderFrame` applies the queued requests, then draws. |
-| Any thread (notifier) | `setNotifier` callback | Called from the thread that produced the event. It must only schedule `drainEvents()` on the GUI thread. |
+| Any thread | `Viewer::request*`, gestures, option and light requests, `drainEvents`, `needsRedraw`, `hasGraphics`, `releaseRequested`, `graphicsError`, `navigatorState`, `sceneModel`, `requestSnapshot`, `waitUntilIdle` | Mutex-protected. Open and navigation requests are coalesced: only the latest target loads. Only `waitUntilIdle` waits for the render thread. |
+| Toolkit GL thread, context current | `attachGraphics`, `presentFrame`, `releaseGraphics` | Required. None waits for the render thread. |
+| Any thread | `attachEngine` | Headless engine, or a factory run on the render thread (offscreen engines). |
+| Any thread (notifier) | `setNotifier` callback | Called when events are pending, a new frame is ready or a release is complete. It must only schedule work on the GUI thread, and must not call `waitUntilIdle` or wait for a snapshot. |
 
-The `Viewer` destructor must not run concurrently with other calls. Call `releaseGraphics()` on the
-GL thread first. `Engine` itself is not thread-safe.
+**Graphics.** `attachGraphics` creates an OpenGL context shared with the current one and returns. The
+render thread draws into one of three textures and publishes it; `presentFrame` copies the newest
+one into the bound draw framebuffer (which must not be multisampled), scaled to the last requested
+size, and returns false while there is none. While a published frame has not been presented, no
+further frame is drawn for input or resizes (the requests are still applied). `releaseGraphics`
+frees the toolkit side objects, asks the thread to save the scene and destroy its engine, and
+returns: `releaseRequested` is true at once, `hasGraphics` turns false when it is done. A new
+attach meanwhile waits for the old thread on the new one. If the engine cannot be created, a
+`GraphicsFailed` event arrives, `graphicsError` keeps the message and later attaches are refused.
 
-**Several viewers, several threads.** Each `Viewer` (or `Engine`) is used by one GL thread, and
-different viewers may use different GL threads at the same time, for example one Qt Quick window per
-render thread (the default threaded render loop). f3d shares state between all the engines of a
-process: the current Dear ImGui context is a plain global of libf3d, which the creation and the
-destruction of an engine and its frames create, bind or destroy. Two engines on two threads therefore abort
-in `ImGui::NewFrame` (assertions of Dear ImGui) or corrupt each other. libsolid serializes the f3d
-work of all engines with one process-wide recursive lock (`src/internal/f3d_lock.hpp`), taken by the
-calls that can reach that state: creation, `resize`, `render`, snapshots, option and camera
-changes, model loading and the destruction of the engine. A few reads of one engine's own state
-(camera coordinate conversions, option queries) run without it; they are not known to touch
-anything shared between engines.
+**Teardown.** The `Viewer` destructor never waits: it drops the queued requests and leaves the
+thread to finish the load in progress. `Runtime::joinRenderThreads()` stops and joins every render
+thread and refuses new ones. Call it before the toolkit application or its display is destroyed,
+and before the process exits (the Python package also registers it with `atexit`). The `Viewer`
+destructor must not run concurrently with other calls. `Engine` itself is not thread-safe.
+
+**Several viewers.** f3d shares state between all the engines of a process: the current Dear ImGui
+context is a plain global of libf3d, which the creation and the destruction of an engine and its
+frames create, bind or destroy. Two engines on two threads therefore abort in `ImGui::NewFrame`
+(assertions of Dear ImGui) or corrupt each other. libsolid serializes the f3d work of all engines
+with one process-wide recursive lock (`src/internal/f3d_lock.hpp`), taken by the calls that can
+reach that state: creation, `resize`, `render`, snapshots, option and camera changes, model loading
+and the destruction of the engine. A few reads of one engine's own state (camera coordinate
+conversions, option queries) run without it; they are not known to touch anything shared between
+engines.
 
 - A frame is atomic with respect to the other engines. The lock is held for one f3d call, never
   across a toolkit call, a notifier call or a Viewer mutex, so it cannot take part in a deadlock.
-- It does not change the current OpenGL context: the toolkit makes its context current before calling
-  `renderFrame()`, and the thread keeps it while it waits for the lock.
-- Only the graphics functions can wait (`attachGraphics`, `attachEngine`, `renderFrame`,
-  `releaseGraphics`, and the `Engine` functions). Requests, gestures, `drainEvents`, `needsRedraw`
-  and the other queries never take the lock, so a GUI thread is never blocked behind another window's
-  frame.
+- Only render threads (and users of `Engine`) take it: `presentFrame`, requests and queries do not,
+  so a toolkit is never blocked behind a load or another window's frame.
 - Cost: with several busy engines the f3d work does not run in parallel, and a long model load in
-  one window stalls the frames of the other windows for its duration (see the blocking load below).
-  Single-window use takes the same lock uncontended.
+  one window delays the new frames of the other windows for its duration. They keep showing their
+  last frame.
 - Not covered: f3d overlay widgets (`ui.*` options, which libsolid does not enable) use one Dear ImGui
   context for the whole process; f3d offers no way to give each engine its own.
 
@@ -224,8 +236,8 @@ Facts verified with f3d 4.0.1, VTK 9.7.2 and Mesa 26.2, by the embedding experim
 
 ### Context and graphics
 
-- **External context only.** Frontends create the engine with `createExternal`: f3d draws into the
-  context owned by the toolkit. External engines have no interactor, so libsolid implements the
+- **Shared context.** The render thread of a `Viewer` makes an external engine on a context of its
+  own, shared with the toolkit's. External engines have no interactor, so libsolid implements the
   camera input (`CameraController`).
 - **Desktop OpenGL 3.2 core only.** GLES is not supported. GTK: `set_required_version(3, 2)`,
   `allowed-apis` set to GL, depth buffer enabled. Qt: `SolidGraphics.configure()` (see the Qt
@@ -238,12 +250,14 @@ Facts verified with f3d 4.0.1, VTK 9.7.2 and Mesa 26.2, by the embedding experim
 | GTK 4 `GtkGLArea` | EGL | EGL |
 | Qt 6 `QQuickFramebufferObject` | EGL | GLX (`xcb`) |
 
-- **Render target.** f3d renders into the framebuffer bound by the toolkit, never into framebuffer 0.
-  No GL error was observed on resize, or on engine destroy and recreate.
-- **Toolkit state.** Qt needs `QQuickOpenGLUtils::resetOpenGLState()` after each render, because
-  the engine changes the GL state (the plugin calls it).
-- **Context loss.** `Viewer::attachGraphics` schedules a restore of the scene: the next
-  `renderFrame()` replays the `SceneModel` (model, options, camera, lights) into the new engine.
+- **Render target.** f3d renders into a framebuffer of libsolid, never into framebuffer 0 and
+  never into one of the toolkit. `presentFrame` only blits into the bound draw framebuffer.
+- **Toolkit state.** `presentFrame` restores the read framebuffer binding, the scissor test and
+  `GL_FRAMEBUFFER_SRGB`. The Qt plugin still calls `QQuickOpenGLUtils::resetOpenGLState()`.
+- **Context loss.** Attaching again restores the scene: the new render thread replays the
+  `SceneModel` (model, options, camera, lights) into its engine.
+- **X11 connections.** The shared GLX context uses an X connection of its own, pooled and never
+  closed (closing one crashes radeonsi).
 
 ### Coordinates and images
 
@@ -258,9 +272,8 @@ Facts verified with f3d 4.0.1, VTK 9.7.2 and Mesa 26.2, by the embedding experim
   by default in its constructor).
 - **Alpha.** f3d clears the background with alpha 0 (the colors are right). A `GtkGLArea` ignores
   alpha (no `has-alpha`), but Qt Quick composites the FBO texture as premultiplied alpha, so
-  `SolidView` is opaque: after each drawn frame the renderer writes alpha 1 into the FBO (alpha
-  channel only). A Qt host that renders `Viewer` into its own FBO must do the same.
-  `Engine::snapshot()` is not affected.
+  libsolid writes alpha 1 over every frame it publishes. `Engine::snapshot()` and
+  `Viewer::requestSnapshot()` are not affected.
 
 ### Options, locale and lights
 
@@ -292,16 +305,20 @@ Facts verified with f3d 4.0.1, VTK 9.7.2 and Mesa 26.2, by the embedding experim
   f3d is called. The scene is untouched.
 - **Reader failures.** f3d's `scene::add` clears the scene when it fails. `open` reloads the previous
   model and reports `ReaderFailed`. If that also fails, it reports `ModelCleared`.
-- **Blocking.** A load blocks one frame on the GL thread. This is a known limitation (see TODO.md,
-  asynchronous loading).
+- **Not blocking.** A `Viewer` loads on its render thread. A load cannot be interrupted: a
+  release, a destruction or `joinRenderThreads` takes effect once it ends. `Engine::open` itself
+  is synchronous.
 
 ### Teardown
 
-- Release graphics with the context current: `Viewer::releaseGraphics()`, or `Viewer::close()` in
-  Python (release, then drop the notifier; idempotent).
-- An external engine destroyed while its context is not current is **deliberately leaked**, with a
-  warning on stderr: `libsolid: warning: engine destroyed without its OpenGL context current; leaking
-  it (release graphics on the GL thread first)`. Releasing GL resources without their context is
+- Release graphics with the toolkit context current: `Viewer::releaseGraphics()`, or
+  `Viewer::close()` in Python (release and drop the notifier; idempotent). Neither waits.
+  Without the context, a few toolkit side objects are leaked, with a warning.
+- Before the toolkit application or its display goes: `Runtime::joinRenderThreads()`
+  (`libsolid.Runtime.join_render_threads()`).
+- An external `Engine` used directly and destroyed while its context is not current is
+  **deliberately leaked**, with a warning on stderr: `libsolid: warning: engine destroyed without
+  its OpenGL context current; leaking it (release graphics on the GL thread first)`. Releasing GL resources without their context is
   undefined behavior.
 
 ### Display
@@ -314,8 +331,9 @@ Facts verified with f3d 4.0.1, VTK 9.7.2 and Mesa 26.2, by the embedding experim
 Based on `tests/window/gtk_window.py` and `gtk_window.ui`, which the window tests run. The GTK
 frontend in `src/gtk/` links to this section.
 
-The GL area owns the lifetime of graphics: attach in `realize`, draw in `render`, release in
-`unrealize`, always with the context current.
+The GL area owns the lifetime of graphics: attach in `realize`, present in `render`, release in
+`unrealize`, always with the context current. libsolid draws on its own thread; the notifier asks
+for a repaint when a frame is ready.
 
 ```python
 from __future__ import annotations
@@ -351,7 +369,9 @@ class SolidGLArea(Gtk.GLArea):
         self.viewer.request_resize(width, height)
 
     def _on_render(self, area: Gtk.GLArea, context: Gdk.GLContext) -> bool:
-        self.viewer.render_frame()
+        if not self.viewer.present_frame():
+            # No frame yet: leave nothing undefined on screen.
+            ...  # clear the area with the background color of the page
         if self.viewer.needs_redraw:
             area.queue_render()
         return True
@@ -359,16 +379,15 @@ class SolidGLArea(Gtk.GLArea):
     def _on_unrealize(self, area: Gtk.GLArea) -> None:
         # GTK destroys the GL context after this handler: make it current first.
         area.make_current()
-        if self.viewer.has_graphics:
-            self.viewer.release_graphics()
+        self.viewer.release_graphics()  # does not wait; harmless when nothing is attached
 ```
 
-Notifier and events. The notifier runs on the thread that produced the event, so it only schedules
-the drain on the GUI thread:
+Notifier and events. The notifier runs on any thread (mostly the render thread of libsolid), so it
+only schedules the drain on the GUI thread:
 
 ```python
 def _on_notify() -> None:
-    GLib.idle_add(_drain_events, viewer)   # thread-safe scheduling
+    GLib.idle_add(_drain_events, viewer)   # thread-safe scheduling; also queue_render if needed
 
 def _drain_events(viewer: libsolid.Viewer) -> bool:
     for event in viewer.drain_events():
@@ -380,6 +399,10 @@ def _drain_events(viewer: libsolid.Viewer) -> bool:
             ...
         elif isinstance(event, libsolid.OperationFailed):
             ...
+        elif isinstance(event, libsolid.GraphicsFailed):
+            ...  # show an error page: no later attach is accepted
+    if viewer.needs_redraw:
+        area.queue_render()
     return GLib.SOURCE_REMOVE
 
 viewer = libsolid.Viewer()
@@ -388,7 +411,9 @@ viewer.request_open("/path/to/model.glb")   # placeholder path
 ```
 
 Shutdown. `unrealize` releases the graphics. Then clear the notifier and drop the viewer, so
-that no event is scheduled for a dead window:
+that no event is scheduled for a dead window. When the application quits, destroy the windows,
+flush the display (`Gdk.Display.get_default().flush()`) and call
+`libsolid.Runtime.join_render_threads()` before the display goes:
 
 ```python
 viewer.set_notifier(None)
@@ -404,14 +429,17 @@ constructor, because a widget built from a `.ui` template cannot receive argumen
 
 Qt uses the C++ item `SolidView` of the QML module `Solid.Viewer` (`src/qt/plugin/`), not a PySide6
 subclass of `QQuickFramebufferObject`. The item owns the `Viewer`, and its renderer attaches,
-renders and releases graphics on the render thread. The item is opaque (alpha 1 everywhere, see
-"Alpha" above), so it shows its own background over any page.
+presents and releases graphics on the render thread of Qt Quick. The item is opaque once it has a
+frame (alpha 1 everywhere, see "Alpha" above), so it shows its own background over any page. Call
+`libsolid.Runtime.join_render_threads()` after the event loop returns, before the application
+object is destroyed.
 
 **Why a C++ item.** A PySide6 `QQuickFramebufferObject` returns a framebuffer object that both
 Python and Qt try to free, so every wrapper must be kept alive forever. Qt also tears the renderer
 down on the render thread, which needs the GIL: `hide()` or `close()` can deadlock unless the
 call is queued. The C++ item has neither problem, and it releases graphics in the renderer
-destructor with the context current.
+destructor with the context current. A closed window may be destroyed once `releaseRequested` is
+true (or `hasGraphics` false); with the basic render loop the release happens only then.
 
 ### Setup
 
@@ -493,7 +521,7 @@ In QML, use the scoped names (`SolidView.StandardView.Top`).
 
 | Kind | Members |
 | --- | --- |
-| Read-only properties | `navigatorIndex`, `navigatorCount`, `currentPath`, `hasModel`, `hasGraphics`, `graphicsError` (empty unless the graphics could not be attached), `renderOnGuiThread` (diagnostics: must be `false`) |
+| Read-only properties | `navigatorIndex`, `navigatorCount`, `currentPath`, `hasModel`, `hasGraphics`, `releaseRequested`, `graphicsError` (empty unless the graphics could not be attached), `renderOnGuiThread` (diagnostics: must be `false`) |
 | Signals | `modelLoaded(info)`, `loadFailed(path, kind, message)`, `navigatorChanged(index, count, current)`, `operationFailed(message)`, `graphicsFailed(message)` (once per item; `graphicsError` is already set, and `operationFailed` is not emitted for it) |
 | Models | `open(path)` returns `true` if the request was queued (the load result comes later as `modelLoaded` or `loadFailed`) and `false` if queueing threw (`operationFailed` is emitted), `next()` and `previous()` return `false` if there is no other model |
 | Camera | `beginGesture(kind, x, y)`, `updateGesture(x, y)`, `endGesture()`, `scroll(steps)`, `pinch(scale, x, y)`, `rotate(degrees)`, `resetView()`, `setStandardView(view)`, `setOrthographic(enabled)` |
@@ -520,9 +548,11 @@ rendering and release stay off the GUI thread.
   application (`window.qt_app.*`) also need `TARGET solid_qt_package` (the Python binding:
   `-DSOLID_BUILD_PYTHON=ON`). A build without them lists no Qt cell at all; a registered cell that
   finds no display or no PySide6 is skipped with the reason. Check the summary.
-- **Blocking load:** a model load blocks one frame on the GL thread (TODO.md: asynchronous loading).
+- **Loads:** a load cannot be interrupted, and the NVIDIA driver may stall the toolkit once, for
+  50 to 130 ms, while a large model is uploaded.
 - **Tested versions:** f3d 4.0.1, VTK 9.7.2, Mesa 26.2 only.
 - **Several windows:** the f3d work of the windows is serialized by a process-wide lock, so they do
-  not render in parallel and a long load in one stalls the others (see Thread model).
+  not render in parallel and a long load in one delays the new frames of the others (see Thread
+  model).
 - **Moving a view:** moving a `SolidView` to another window while both windows render is not
   supported (two render threads would use the graphics at once).

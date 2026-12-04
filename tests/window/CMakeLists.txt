@@ -76,7 +76,9 @@ if(TARGET solid_gtk_package)
         "gtk_app|wayland"
         "gtk_app|x11"
         "gtk_app|x11-scale2"
-        "gtk_app_close|wayland")
+        "gtk_app_close|wayland"
+        "gtk_app_loading|wayland"
+        "gtk_app_loading|x11")
 endif()
 # The Qt cells need the QML plugin of the build tree: a build without it (SOLID_FRONTEND=gtk)
 # must not list them, not even as skipped.
@@ -94,7 +96,9 @@ if(TARGET solid_qt_package)
         "qt_app|xcb"
         "qt_app|xcb-scale2"
         "qt_app_close|wayland"
-        "qt_app_processes|wayland")
+        "qt_app_processes|wayland"
+        "qt_app_loading|wayland"
+        "qt_app_loading|xcb")
 endif()
 foreach(_cell IN LISTS _cells)
     string(REPLACE "|" ";" _parts "${_cell}")
