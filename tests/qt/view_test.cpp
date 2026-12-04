@@ -548,6 +548,8 @@ TEST(SolidGraphics, SelectsDesktopOpenGLBeforeAnyWindowExists) {
     EXPECT_TRUE(solid::qt::SolidGraphics::configureGraphics());
     EXPECT_TRUE(solid::qt::SolidGraphics::configureGraphics()); // idempotent
     const QSurfaceFormat format = QSurfaceFormat::defaultFormat();
+    // Left unset, Qt may pick OpenGL ES (it does on NVIDIA Wayland), which libsolid refuses.
+    EXPECT_EQ(format.renderableType(), QSurfaceFormat::OpenGL);
     EXPECT_EQ(format.profile(), QSurfaceFormat::CoreProfile);
     EXPECT_EQ(format.majorVersion(), 3);
     EXPECT_EQ(format.minorVersion(), 2);

@@ -85,8 +85,8 @@ The 3D view is the C++ item `SolidView`. Python does not subclass `QQuickFramebu
 PySide6 cannot host it safely (framebuffer ownership and GIL deadlocks at render-thread teardown).
 
 - Call `SolidGraphics.configure()` **before the first window is created**: it selects desktop
-  OpenGL 3.2 core with depth and stencil buffers. It sets no renderable type yet, see "Known
-  limitations".
+  OpenGL 3.2 core with depth and stencil buffers. Desktop OpenGL is asked for explicitly: left
+  unset, Qt creates an OpenGL ES context on NVIDIA Wayland.
 - Drive the view through its properties, signals and invokables. Pass enumerations as `int`.
 - A failure to attach the graphics is reported by `SolidView.graphicsFailed(message)` once per
   view, and the window shows an error page.
@@ -131,5 +131,3 @@ Lifecycle rules (learned the hard way):
 - Quitting during a load hides the windows, then waits for the load to finish.
 - NVIDIA driver: the first frame of a large new model can stall the interface for about a tenth
   of a second.
-- NVIDIA on Wayland: Qt creates an OpenGL ES context and the window shows the graphics error
-  page (see TODO.md).
