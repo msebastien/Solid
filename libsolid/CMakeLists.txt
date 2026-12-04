@@ -3,14 +3,25 @@ include(GNUInstallDirs)
 
 find_package(Threads REQUIRED)
 
-# gl_context.cpp includes <EGL/egl.h> and <EGL/eglext.h> to tell which context is current. The
-# library itself is found at run time (dlopen): only the development headers are needed.
-find_package(OpenGL QUIET COMPONENTS EGL)
+# The private OpenGL code (src/internal/) includes the EGL, GLX and Xlib headers to name types
+# and constants. The libraries themselves are resolved at run time (dlopen): only the
+# development headers are needed, and libsolid links none of them.
+find_package(OpenGL QUIET COMPONENTS EGL GLX)
 if(NOT TARGET OpenGL::EGL)
     message(FATAL_ERROR
         "The EGL development headers (EGL/egl.h, EGL/eglext.h) are required to build libsolid "
         "but were not found. Install your distribution's EGL development package (for example "
         "libegl-dev or libglvnd-dev on Debian/Ubuntu, libglvnd-devel on Fedora, libglvnd on "
+        "Arch Linux), then configure again.")
+endif()
+find_package(X11 QUIET)
+find_path(SOLID_GLCOREARB_INCLUDE_DIR GL/glcorearb.h)
+if(NOT TARGET OpenGL::GLX OR NOT TARGET X11::X11 OR NOT SOLID_GLCOREARB_INCLUDE_DIR)
+    message(FATAL_ERROR
+        "The OpenGL, GLX and Xlib development headers (GL/glcorearb.h, GL/glx.h, X11/Xlib.h, "
+        "X11/Xlibint.h) are required to build libsolid but were not found. Install your "
+        "distribution's packages (for example libgl-dev, libglx-dev and libx11-dev on "
+        "Debian/Ubuntu, libglvnd-devel and libX11-devel on Fedora, libglvnd and libx11 on "
         "Arch Linux), then configure again.")
 endif()
 
@@ -33,7 +44,6 @@ add_library(solid SHARED
     src/camera_controller.cpp
     src/engine.cpp
     src/internal/f3d_lock.cpp
-    src/internal/gl_context.cpp
     src/model_navigator.cpp
     src/render_settings.cpp
     src/runtime.cpp
@@ -84,9 +94,39 @@ target_compile_definitions(solid PRIVATE
     SOLID_F3D_PLUGIN_DIR="${SOLID_F3D_PLUGIN_DIR}")
 # libf3d stays a shared system dependency; no f3d type appears in the public headers.
 target_link_libraries(solid
-    PRIVATE f3d::libf3d ${CMAKE_DL_LIBS} $<COMPILE_ONLY:OpenGL::EGL>
+    PRIVATE solid_internal f3d::libf3d $<COMPILE_ONLY:OpenGL::EGL>
     PUBLIC Threads::Threads)
 solid_set_warnings(solid)
+
+# The private OpenGL code, as objects: part of libsolid, and also linked by the internal tests,
+# which cannot reach the symbols that libsolid hides. Never installed.
+add_library(solid_internal OBJECT
+    src/internal/frame_ring.cpp
+    src/internal/gl_api.cpp
+    src/internal/gl_context.cpp
+    src/internal/shared_egl_context.cpp
+    src/internal/shared_gl_context.cpp
+    src/internal/shared_glx_context.cpp
+    src/internal/x_error_trap.cpp)
+set_target_properties(solid_internal PROPERTIES
+    POSITION_INDEPENDENT_CODE ON
+    CXX_VISIBILITY_PRESET hidden
+    VISIBILITY_INLINES_HIDDEN ON)
+target_compile_features(solid_internal PUBLIC cxx_std_23)
+# The binary include/ holds export.hpp, generated above for the solid target.
+target_include_directories(solid_internal
+    PUBLIC
+        "${CMAKE_CURRENT_SOURCE_DIR}/src"
+        "${CMAKE_CURRENT_SOURCE_DIR}/include"
+        "${CMAKE_CURRENT_BINARY_DIR}/include"
+        "${SOLID_GLCOREARB_INCLUDE_DIR}")
+target_link_libraries(solid_internal
+    PUBLIC ${CMAKE_DL_LIBS} Threads::Threads
+    PRIVATE
+        $<COMPILE_ONLY:OpenGL::EGL>
+        $<COMPILE_ONLY:OpenGL::GLX>
+        $<COMPILE_ONLY:X11::X11>)
+solid_set_warnings(solid_internal)
 
 # Installation. In a wheel (scikit-build-core) the library goes next to the extension module.
 if(SKBUILD)

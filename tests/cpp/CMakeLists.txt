@@ -1,5 +1,6 @@
 find_package(GTest REQUIRED)
-find_package(OpenGL COMPONENTS EGL)
+find_package(OpenGL COMPONENTS EGL GLX)
+find_package(X11 REQUIRED)
 include(GoogleTest)
 
 # Tests must not write outside the build tree: caches (f3d, Mesa) and temporary files.
@@ -67,3 +68,14 @@ solid_add_test_executable(solid_gpu_tests
     PREFIX "gpu." LABEL gpu
     SOURCES ${_gpu_sources}
     LIBRARIES ${_gpu_libraries})
+
+# libsolid's private OpenGL code, which libsolid hides: linked from its object library. With
+# EGL on a headless display, and with GLX when there is an X server (skipped without DISPLAY).
+solid_add_test_executable(solid_internal_tests
+    PREFIX "gpu.internal." LABEL gpu
+    SOURCES
+        frame_ring_test.cpp
+        gl_toolkit_egl.cpp
+        gl_toolkit_glx.cpp
+        shared_gl_context_test.cpp
+    LIBRARIES solid_internal OpenGL::EGL OpenGL::GLX X11::X11)
