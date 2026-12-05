@@ -150,11 +150,11 @@ Only use this when planning.
 
 ---
 
-## 6. Permission
+## 6. Permission (development)
 
 - **Do NOT read or write outside the current project directory!**
 - **NEVER try to access the user's home directory!**
-- **ALWAYS use a fake XDG:** When running tests for example, every XDG directory should point at a per-run scratch directory in the project directory _(`XDG_CONFIG_HOME`, `XDG_STATE_HOME`, `XDG_CACHE_HOME`, `XDG_DATA_HOME` and `XDG_RUNTIME_DIR`)_
+- **DEVELOPMENT ONLY: ALWAYS use a fake XDG:** When running tests for example, every XDG directory should point at a per-run scratch directory in the project directory _(`XDG_CONFIG_HOME`, `XDG_STATE_HOME`, `XDG_CACHE_HOME`, `XDG_DATA_HOME` and `XDG_RUNTIME_DIR`)_
 - Documentation directories are **read-only**.
 - **For purposes other than documentation, read and write access to system directories** _(i.e., any location outside the current project directory)_ is **strictly prohibited**.
 - Certain exceptions applicable to specific directories can be specified in the whitelist below.
@@ -164,10 +164,44 @@ Only use this when planning.
 - Documentation: `/usr/share/doc/` (read-only).
 - Library headers: `/usr/include/` (read-only).
 - Cache: `~/.cache/` (read-only).
+- Local: `~/.local/` (read-write).
 
 ---
 
-## 7. Developer Documentation
+## 7. Installation (`cmake --install`)
+
+The installation of the application follows linux conventions and the `XDG Base Directory` specification for the installation of software built manually. The applications and the library can be installed `system-wide` **or** in a `local` prefix (by default, `~/.local/`).
+
+### Reserved exclusively for the Linux distribution's package manager
+
+An application built manually should **NOT** use these directories. These are used exclusively by the package manager.
+
+- **Executable/Launch script:** `/bin/` _(often a symlink to `/usr/bin/`)_ and `/usr/bin/`.
+- **Shared Library:** `/lib/` _(often a symlink to `/usr/lib/`)_ and `/usr/lib/`.
+- **Application data:** `/usr/share/`.
+- **Configuration:** `/etc/`.
+- **C/C++ Header files for development:** `/usr/include/`.
+
+### System-wide (using `sudo`)
+
+- **Executable/Launch script:** `/usr/local/bin/`.
+- **Shared Library:** `/usr/local/lib/`.
+- **Application data:** `/usr/local/share/`.
+- **Configuration files:** `/usr/local/etc/`.
+- **C/C++ Header files for development:** `/usr/local/include/`.
+
+### Local
+
+- Executable/Launch script: `~/.local/bin/`.
+- Library: `~/.local/lib/`.
+- Application data: `~/.local/share/`.
+- Application state: `~/.local/state/`.
+- Configuration files: `~/.config/`.
+- C/C++ Header files for development: `~/.local/include/`.
+
+---
+
+## 8. Developer Documentation
 
 Adhere to the following strictly on-demand documentation retrieval workflow:
 
