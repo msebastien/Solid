@@ -192,12 +192,12 @@ An application built manually should **NOT** use these directories. These are us
 
 ### Local
 
-- Executable/Launch script: `~/.local/bin/`.
-- Library: `~/.local/lib/`.
-- Application data: `~/.local/share/`.
-- Application state: `~/.local/state/`.
-- Configuration files: `~/.config/`.
-- C/C++ Header files for development: `~/.local/include/`.
+- **Executable/Launch script:** `~/.local/bin/`.
+- **Library:** `~/.local/lib/`.
+- **Application data:** `~/.local/share/`.
+- **Application state:** `~/.local/state/`.
+- **Configuration files:** `~/.config/`.
+- **C/C++ Header files for development:** `~/.local/include/`.
 
 ---
 
