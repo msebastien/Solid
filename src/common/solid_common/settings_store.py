@@ -16,6 +16,7 @@ pins every value.
 
 from __future__ import annotations
 
+import errno
 import json
 import os
 import tempfile
@@ -85,7 +86,7 @@ def _over_defaults(text: str, defaults: BaseModel | None) -> str:
         return text
     try:
         document = json.loads(text)
-    except ValueError:
+    except (ValueError, RecursionError):  # not JSON, or nested too deeply for Python
         return text
     if not isinstance(document, dict):
         return text
@@ -136,20 +137,25 @@ def _save(model: BaseModel, path: Path, defaults: BaseModel | None = None) -> No
             are left out. ``None`` writes every field.
 
     Raises:
-        OSError: If the file cannot be written.
+        OSError: If the file cannot be written, or holds a text that is not valid UTF-8 (a path of
+            the file system that is not): JSON could not carry it, and the file would be refused
+            as a whole at the next start.
     """
     document = model.model_dump(mode="json")
     if defaults is not None:
         baseline = defaults.model_dump(mode="json")
         document = {key: value for key, value in document.items() if baseline.get(key) != value}
+    try:
+        data = (json.dumps(document, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+    except UnicodeEncodeError as error:
+        raise OSError(errno.EILSEQ, f"{path.name} cannot hold a text that is not UTF-8") from error
     path.parent.mkdir(parents=True, exist_ok=True)
     descriptor, temporary = tempfile.mkstemp(
         dir=path.parent, prefix=f".{path.name}.", suffix=".tmp"
     )
     try:
-        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
-            handle.write(json.dumps(document, indent=2))
-            handle.write("\n")
+        with os.fdopen(descriptor, "wb") as handle:
+            handle.write(data)
             handle.flush()
             os.fsync(handle.fileno())
         os.replace(temporary, path)

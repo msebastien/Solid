@@ -157,7 +157,7 @@ the table for what is not available there yet):
 | --- | --- | --- |
 | Build tools | `cmake g++` | `cmake gcc-c++` |
 | Python headers | `python3-dev` | `python3-devel` |
-| EGL headers | `libegl-dev` | `mesa-libEGL-devel` |
+| EGL, OpenGL, GLX and X11 headers | `libegl-dev libgl-dev libglx-dev libx11-dev` | `mesa-libEGL-devel libglvnd-devel libX11-devel` |
 | libf3d 4.0+ | `f3d` (development files: see the notes) | `f3d f3d-devel` |
 | nanobind 3.1+ | `python3-nanobind` | `python3-nanobind` |
 | numpy, pydantic | `python3-numpy python3-pydantic` | `python3-numpy python3-pydantic` |
@@ -237,8 +237,9 @@ update-desktop-database ~/.local/share/applications
 gtk-update-icon-cache -f -t ~/.local/share/icons/hicolor
 ```
 
-`gtk-update-icon-cache` and `update-desktop-database` come with the GTK 3 tools and
-`desktop-file-utils` packages; skip a command your system does not have. After a system-wide
+`gtk-update-icon-cache` and `update-desktop-database` come with the GTK tools (a package named
+`gtk-update-icon-cache` on some distributions) and `desktop-file-utils`; skip a command your system
+does not have. After a system-wide
 install, run the same two commands on `/usr/local/share` with `sudo`. `ldconfig` is not needed
 to run Solid, only for other programs that link `libsolid`. Then start Solid from your application menu (log out and in if the entry does not
 show up), or from a terminal:
@@ -323,15 +324,21 @@ The prefix is decided when `cmake --install` runs, not at configure time:
   existing parent; a symbolic link is followed). `sudo cmake --install build --prefix ~/.local`
   would leave root-owned files in your home, which you could not change or remove without
   `sudo`. Run it without `sudo`, or use a directory that belongs to root. To install there anyway
-  (a container that runs as root, for example), set `SOLID_INSTALL_ALLOW_USER_OWNED_PREFIX=1` in
-  the environment. `DESTDIR` is not checked: packaging writes into a staging root.
+  (a container that runs as root, for example), pass the variable on the command line, because
+  `sudo` does not keep the variables of its caller:
+  `sudo SOLID_INSTALL_ALLOW_USER_OWNED_PREFIX=1 cmake --install build --prefix <directory>`.
+  `DESTDIR` is not checked: packaging writes into a staging root. A prefix that holds a `;` or,
+  for an application, a `:` is refused.
 - **libf3d must be in a directory of root for a system-wide install.** When libf3d is not in a
-  system library directory (built by hand, for example), the installed libraries find it through
-  their run path. If that directory belongs to a user (libf3d built into `~/.local`), a user could
-  replace the library there, and it would run as every user of Solid, and the other users may not
-  be able to read it. So the install as root refuses it (nothing is copied), and configuring warns
-  about it. Install libf3d under `/usr/local` as root and configure again, or install Solid without
-  `sudo`. The same environment variable lifts this refusal.
+  system library directory (built by hand, for example), the installed libraries find it, and its
+  plugins, through their run path. If a user owns that directory **or any directory above it**
+  (libf3d built into `~/.local`, or `sudo`-installed into `~/f3d/lib`), the user could replace the
+  library there, or rename the directory and put their own in its place, and it would run as every
+  user of Solid; the other users may not be able to read it either. A directory that anyone can
+  write to is refused too, unless it is sticky like `/tmp`. So the install as root refuses it
+  (nothing is copied), and configuring warns about it. Install libf3d under `/usr/local` as root,
+  with nothing of a user above it, and configure again, or install Solid without `sudo`. The same
+  variable lifts this refusal.
 - `DESTDIR` is for packaging. Configure with the package prefix, install into a staging root:
 
   ```sh

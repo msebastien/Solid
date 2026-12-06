@@ -185,6 +185,37 @@ def test_a_value_equal_to_the_code_default_is_kept_when_the_shipped_one_differs(
     assert load_settings(path, shipped_defaults).value == wanted
 
 
+def test_a_file_nested_too_deeply_is_an_error_not_an_exception(
+    tmp_path: Path, shipped_defaults: libsolid.ViewerSettings
+) -> None:
+    path = tmp_path / "settings.json"
+    path.write_text("[" * 100_000 + "]" * 100_000, encoding="utf-8")
+    loaded = load_settings(path, shipped_defaults)
+    assert loaded.value == shipped_defaults
+    assert loaded.error is not None and str(path) in loaded.error
+
+
+def test_a_path_that_is_not_utf8_is_a_save_error_and_leaves_the_file_alone(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "settings.json"
+    save_settings(libsolid.ViewerSettings(grid=True), path)
+    before = path.read_bytes()
+    broken = libsolid.ViewerSettings(hdri_file=Path(os.fsdecode(b"/models/\xff.hdr")))
+    with pytest.raises(OSError, match="UTF-8"):
+        save_settings(broken, path)
+    assert path.read_bytes() == before
+    assert [entry.name for entry in tmp_path.iterdir()] == ["settings.json"]
+    assert load_settings(path).value.grid is True
+
+
+def test_non_ascii_text_round_trips(tmp_path: Path) -> None:
+    path = tmp_path / "settings.json"
+    settings = libsolid.ViewerSettings(hdri_file=Path("/modèles/ciel é.hdr"))
+    save_settings(settings, path)
+    assert load_settings(path).value == settings
+
+
 def test_settings_saved_without_defaults_are_complete(tmp_path: Path) -> None:
     path = tmp_path / "settings.json"
     save_settings(libsolid.ViewerSettings(), path)

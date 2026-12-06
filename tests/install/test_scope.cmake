@@ -4,6 +4,18 @@
 include("${CMAKE_CURRENT_LIST_DIR}/install_common.cmake")
 
 solid_test_setup(scope)
+# The root cases rely on the usual owner of these two: a host where a user owns them cannot run
+# them (nor install system-wide without the override).
+foreach(_dir IN ITEMS /usr/local /opt)
+    if(EXISTS "${_dir}")
+        execute_process(COMMAND stat -c %u "${_dir}" OUTPUT_VARIABLE _owner
+            OUTPUT_STRIP_TRAILING_WHITESPACE RESULT_VARIABLE _status ERROR_QUIET)
+        if(NOT _status EQUAL 0 OR NOT _owner STREQUAL "0")
+            message(STATUS "SOLID_SKIP: ${_dir} does not belong to root on this host")
+            return()
+        endif()
+    endif()
+endforeach()
 set(_path "$ENV{PATH}")
 execute_process(COMMAND id -u OUTPUT_VARIABLE _real_uid OUTPUT_STRIP_TRAILING_WHITESPACE)
 foreach(_uid IN ITEMS 0 1000)
@@ -11,6 +23,15 @@ foreach(_uid IN ITEMS 0 1000)
     file(CHMOD "${SOLID_SCRATCH}/uid${_uid}/id"
         PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE)
 endforeach()
+# A fake `stat` for root: the directories named "rootlib" belong to root, whatever their parents are
+# (nobody may be made the owner of anything for real). The others are the real ones.
+find_program(_real_stat stat REQUIRED)
+file(WRITE "${SOLID_SCRATCH}/uid0/stat" "#!/bin/sh
+for last; do :; done
+case \"$last\" in */rootlib) echo '0 755'; exit 0 ;; esac
+exec '${_real_stat}' \"$@\"
+")
+file(CHMOD "${SOLID_SCRATCH}/uid0/stat" PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE)
 set(_home "$ENV{HOME}")
 set(_default_dirs "bin;lib;include;share;share")
 
@@ -136,7 +157,18 @@ else()
     file(MAKE_DIRECTORY "${SOLID_SCRATCH}/userdir/f3d/lib")
     solid_case("root refuses libf3d in the directory of a user (the run path)" UID 0
         PREFIX /usr/local RUNPATH "${SOLID_SCRATCH}/userdir/f3d/lib"
-        FAIL "refusing to install as root: .*load libf3d from '${SOLID_SCRATCH}/userdir/f3d/lib'.*Nothing was installed")
+        FAIL "refusing to install as root: .*load libf3d, or its plugins, from '${SOLID_SCRATCH}/userdir/f3d/lib', and '${SOLID_SCRATCH}/userdir/f3d/lib' belongs to the user.*Nothing was installed")
+    # Only the last directory belongs to root: the owner of a directory above it can rename it.
+    file(MAKE_DIRECTORY "${SOLID_SCRATCH}/userdir/f3d/rootlib")
+    solid_case("root refuses libf3d in a directory of root below one of a user" UID 0
+        PREFIX /usr/local RUNPATH "${SOLID_SCRATCH}/userdir/f3d/rootlib"
+        FAIL "from '${SOLID_SCRATCH}/userdir/f3d/rootlib', and '${SOLID_SCRATCH}/userdir/f3d' belongs to the user")
+    solid_case("the message names how to pass the override through sudo" UID 0 PREFIX /usr/local
+        RUNPATH "${SOLID_SCRATCH}/userdir/f3d/rootlib"
+        FAIL "sudo SOLID_INSTALL_ALLOW_USER_OWNED_PREFIX=1 cmake --install")
+    solid_case("root may be told that it is meant, for a directory below one of a user" UID 0
+        PREFIX /usr/local RUNPATH "${SOLID_SCRATCH}/userdir/f3d/rootlib" ALLOW_USER_OWNED
+        EXPECT "scope=system ")
     solid_case("root accepts libf3d in a directory of root" UID 0 PREFIX /usr/local RUNPATH /opt/f3d/lib
         EXPECT "scope=system prefix=/usr/local ")
     solid_case("root may be told that libf3d of a user is meant" UID 0 PREFIX /usr/local
@@ -181,3 +213,22 @@ solid_case("a DESTDIR that is a link to / counts as unset" UID 1000 PREFIX /usr 
     FAIL "'/usr' is reserved")
 solid_case("a DESTDIR that is a link to /usr is a staging root, as any directory" UID 1000
     PREFIX /usr DESTDIR "${_links}/usr" EXPECT "scope=destdir prefix=/usr ")
+
+# The owner of a link is not the owner of what it leads to, and ".." follows the real directory:
+# a root install through a link to /usr/local (a directory of root, below a directory of the user)
+# is accepted. Checked on the link itself, or on the path without its ".." resolved, it would not be.
+file(CREATE_LINK /usr/local "${_links}/usrlocal" SYMBOLIC)
+solid_case("root accepts a prefix that is a link to a directory of root" UID 0
+    PREFIX "${_links}/usrlocal" EXPECT "scope=system ")
+solid_case("root accepts a prefix that reaches a directory of root through a link and .." UID 0
+    PREFIX "${_links}/usrlib/../local" EXPECT "scope=system ")
+
+# A ";" would split the lists of the directories that are checked.
+foreach(_uid IN ITEMS 0 1000)
+    solid_case("a ';' in the prefix is refused (uid ${_uid})" UID ${_uid} PREFIX "/opt/a;b"
+        FAIL "holds a ';'.*Nothing was installed")
+endforeach()
+solid_case("a ';' in the prefix is refused with DESTDIR too" UID 1000 PREFIX "/opt/a;b"
+    DESTDIR /some/stage FAIL "holds a ';'")
+solid_case("a ';' in the prefix of a link to /usr is refused, not passed" UID 1000
+    PREFIX "${_links}/semi;/x" FAIL "holds a ';'")

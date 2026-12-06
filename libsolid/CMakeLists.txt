@@ -68,18 +68,23 @@ set(_solid_rpath "$ORIGIN" ${SOLID_F3D_RUNPATH_DIR})
 # libf3d outside of the system directories, in the directory of a user (~/.local): the installed
 # libraries load it from there, so the tree can only be installed without root (the install of a
 # system-wide Solid refuses it, see cmake/ApplyInstallScope.cmake).
-if(NOT SOLID_F3D_RUNPATH_DIR STREQUAL "" AND NOT SKBUILD)
-    execute_process(COMMAND stat -L -c %u "${SOLID_F3D_RUNPATH_DIR}"
-        OUTPUT_VARIABLE _solid_f3d_owner OUTPUT_STRIP_TRAILING_WHITESPACE
-        RESULT_VARIABLE _solid_f3d_stat ERROR_QUIET)
-    if(_solid_f3d_stat EQUAL 0 AND _solid_f3d_owner MATCHES "^[0-9]+$"
-            AND NOT _solid_f3d_owner EQUAL 0)
-        message(WARNING
-            "libf3d is in ${SOLID_F3D_RUNPATH_DIR}, which belongs to the user with id "
-            "${_solid_f3d_owner}. An install without sudo works, but the install as root "
-            "(system-wide) refuses it: install libf3d in a directory of root, such as "
-            "/usr/local, to install Solid system-wide.")
-    endif()
+if(NOT SKBUILD)
+    foreach(_solid_f3d_dir IN ITEMS "${SOLID_F3D_RUNPATH_DIR}" "${SOLID_F3D_PLUGIN_DIR}")
+        if(_solid_f3d_dir STREQUAL "")
+            continue()
+        endif()
+        execute_process(COMMAND stat -L -c %u "${_solid_f3d_dir}"
+            OUTPUT_VARIABLE _solid_f3d_owner OUTPUT_STRIP_TRAILING_WHITESPACE
+            RESULT_VARIABLE _solid_f3d_stat ERROR_QUIET)
+        if(_solid_f3d_stat EQUAL 0 AND _solid_f3d_owner MATCHES "^[0-9]+$"
+                AND NOT _solid_f3d_owner EQUAL 0)
+            message(WARNING
+                "libf3d (or its plugins) is in ${_solid_f3d_dir}, which belongs to the user with "
+                "id ${_solid_f3d_owner}. An install without sudo works, but the install as root "
+                "(system-wide) refuses it: install libf3d in a directory of root, such as "
+                "/usr/local, to install Solid system-wide.")
+        endif()
+    endforeach()
 endif()
 
 set_target_properties(solid PROPERTIES

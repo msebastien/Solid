@@ -42,7 +42,7 @@ function(solid_manifest_case name)
         string(STRIP "${_asked}" _asked)
     endif()
     if(ARG_EXPECT_CHOWN)
-        if(NOT _asked STREQUAL "--reference=${_dir} ${_manifest}")
+        if(NOT _asked STREQUAL "--no-dereference --reference=${_dir} ${_manifest}")
             message(FATAL_ERROR "${name}: chown was asked '${_asked}', expected the list to be "
                 "given to the owner of ${_dir}")
         endif()
