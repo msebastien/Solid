@@ -180,9 +180,11 @@ Notes on that table:
      Fedora (`sudo dnf copr enable <owner>/<project>`). **None was found when this was written**, so
      the project cannot recommend a particular one. Add only a repository you trust: its packages
      replace system packages and are installed as root.
-  2. **Build them from source** into a prefix such as `~/.local`: libf3d 4.0 (see [its installation
+  2. **Build them from source** into a prefix: `~/.local` for an install of Solid without
+     `sudo`, and `/usr/local` (installed as root) for a system-wide one, which refuses a libf3d in
+     your home. libf3d 4.0 (see [its installation
      guide](https://github.com/f3d-app/f3d/blob/master/doc/user/INSTALLATION.md)) and nanobind 3.1.
-     Point CMake at them with `-DCMAKE_PREFIX_PATH=$HOME/.local` (nanobind: also
+     Point CMake at them with `-DCMAKE_PREFIX_PATH=$HOME/.local` (or `/usr/local`; nanobind: also
      `-Dnanobind_DIR=<its cmake directory>`). Do not put them under the Solid source or build
      directory, and not in a virtual environment: the install refuses those.
 - GTK and libadwaita are recent enough on Ubuntu 26.04 (GTK 4.22, libadwaita 1.9) and Fedora 43
@@ -321,6 +323,13 @@ The prefix is decided when `cmake --install` runs, not at configure time:
   `sudo`. Run it without `sudo`, or use a directory that belongs to root. To install there anyway
   (a container that runs as root, for example), set `SOLID_INSTALL_ALLOW_USER_OWNED_PREFIX=1` in
   the environment. `DESTDIR` is not checked: packaging writes into a staging root.
+- **libf3d must be in a directory of root for a system-wide install.** When libf3d is not in a
+  system library directory (built by hand, for example), the installed libraries find it through
+  their run path. If that directory belongs to a user (libf3d built into `~/.local`), a user could
+  replace the library there, and it would run as every user of Solid, and the other users may not
+  be able to read it. So the install as root refuses it (nothing is copied), and configuring warns
+  about it. Install libf3d under `/usr/local` as root and configure again, or install Solid without
+  `sudo`. The same environment variable lifts this refusal.
 - `DESTDIR` is for packaging. Configure with the package prefix, install into a staging root:
 
   ```sh

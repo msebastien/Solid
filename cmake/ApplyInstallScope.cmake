@@ -3,7 +3,9 @@
 #
 # Input: CMAKE_INSTALL_PREFIX (configured, or --prefix), SOLID_USER_SCOPE, SOLID_APPLICATION (the
 # application is installed), SOLID_GUARDED_DIRS
-# (the CMAKE_INSTALL_*DIR values files are installed to), and the DESTDIR environment variable.
+# (the CMAKE_INSTALL_*DIR values files are installed to), SOLID_RUNPATH_DIRS (the directories
+# outside of the prefix that the installed libraries load libf3d from), and the DESTDIR environment
+# variable.
 # Output: SOLID_INSTALL_SCOPE (destdir, system or local) and, without DESTDIR, the
 # CMAKE_INSTALL_PREFIX that every later rule installs to, absolute and normalized.
 #
@@ -183,6 +185,23 @@ if(_solid_uid EQUAL 0 AND NOT "$ENV{SOLID_INSTALL_ALLOW_USER_OWNED_PREFIX}" STRE
                 "that belongs to root. Prefix received: '${CMAKE_INSTALL_PREFIX}'. Nothing was "
                 "installed. To install here anyway, set SOLID_INSTALL_ALLOW_USER_OWNED_PREFIX=1 "
                 "in the environment.")
+        endif()
+    endforeach()
+    # The installed libraries would load libf3d from a directory that a user can write to: that
+    # user could plant a library there, which runs as whoever starts Solid, and the other users
+    # may not be able to read it at all. A system-wide install needs libf3d in a directory of root.
+    foreach(_solid_dir IN LISTS SOLID_RUNPATH_DIRS)
+        solid_path_owner("${_solid_dir}" _solid_owner)
+        if(NOT _solid_owner EQUAL 0)
+            message(FATAL_ERROR
+                "Solid: refusing to install as root: the installed libraries load libf3d from "
+                "'${_solid_dir}', and '${_solid_owner_PATH}' belongs to the user with id "
+                "${_solid_owner}. That user could replace the libraries there, which would then "
+                "run as every user of Solid, and the other users may not be able to read them. "
+                "Install libf3d in a directory of root (for example under /usr/local) and "
+                "configure this tree again, or install Solid without sudo. Nothing was installed. "
+                "To install anyway, set SOLID_INSTALL_ALLOW_USER_OWNED_PREFIX=1 in the "
+                "environment.")
         endif()
     endforeach()
 endif()

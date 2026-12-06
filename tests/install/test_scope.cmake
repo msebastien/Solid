@@ -15,11 +15,11 @@ set(_home "$ENV{HOME}")
 set(_default_dirs "bin;lib;include;share;share")
 
 # solid_case(<description> UID <uid> [PREFIX <prefix>] [DESTDIR <dir>] [HOME <dir>|NOHOME] [APPLICATION]
-#            [ALLOW_USER_OWNED] [USER_SCOPE <ON|OFF>] [DIRS <dir>...] EXPECT <regex>|FAIL <regex>)
+#            [ALLOW_USER_OWNED] [USER_SCOPE <ON|OFF>] [DIRS <dir>...] [RUNPATH <dir>] EXPECT <regex>|FAIL <regex>)
 # Without PREFIX the prefix is empty, as CMake passes "/".
 function(solid_case description)
     cmake_parse_arguments(PARSE_ARGV 1 ARG "NOHOME;APPLICATION;ALLOW_USER_OWNED" "UID;PREFIX;DESTDIR;HOME;USER_SCOPE;EXPECT;FAIL"
-        "DIRS")
+        "DIRS;RUNPATH")
     if(NOT DEFINED ARG_USER_SCOPE)
         set(ARG_USER_SCOPE ON)
     endif()
@@ -47,6 +47,7 @@ function(solid_case description)
             "-DSOLID_USER_SCOPE=${ARG_USER_SCOPE}"
             "-DSOLID_APPLICATION=${ARG_APPLICATION}"
             "-DSOLID_GUARDED_DIRS=${ARG_DIRS}"
+            "-DSOLID_RUNPATH_DIRS=${ARG_RUNPATH}"
             "-DCMAKE_INSTALL_PREFIX=${ARG_PREFIX}"
             -P "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/apply_scope.cmake"
         WORKING_DIRECTORY "${SOLID_SCRATCH}"
@@ -132,6 +133,18 @@ else()
     solid_case("root refuses a library directory in one, with a prefix of root" UID 0
         PREFIX /usr/local DIRS bin "${SOLID_SCRATCH}/userdir/lib" include
         FAIL "refusing to install as root into '${SOLID_SCRATCH}/userdir/lib'")
+    file(MAKE_DIRECTORY "${SOLID_SCRATCH}/userdir/f3d/lib")
+    solid_case("root refuses libf3d in the directory of a user (the run path)" UID 0
+        PREFIX /usr/local RUNPATH "${SOLID_SCRATCH}/userdir/f3d/lib"
+        FAIL "refusing to install as root: .*load libf3d from '${SOLID_SCRATCH}/userdir/f3d/lib'.*Nothing was installed")
+    solid_case("root accepts libf3d in a directory of root" UID 0 PREFIX /usr/local RUNPATH /opt/f3d/lib
+        EXPECT "scope=system prefix=/usr/local ")
+    solid_case("root may be told that libf3d of a user is meant" UID 0 PREFIX /usr/local
+        RUNPATH "${SOLID_SCRATCH}/userdir/f3d/lib" ALLOW_USER_OWNED EXPECT "scope=system ")
+    solid_case("a user installs with libf3d in their own directory" UID 1000
+        PREFIX "${SOLID_SCRATCH}/userdir/.local" RUNPATH "${SOLID_SCRATCH}/userdir/f3d/lib" EXPECT "scope=local ")
+    solid_case("root with DESTDIR is not checked for libf3d (packaging)" UID 0 PREFIX /usr/local
+        DESTDIR /some/stage RUNPATH "${SOLID_SCRATCH}/userdir/f3d/lib" EXPECT "scope=destdir ")
     solid_case("root may be told that it is meant" UID 0 PREFIX "${SOLID_SCRATCH}/userdir/.local"
         ALLOW_USER_OWNED EXPECT "scope=system prefix=${SOLID_SCRATCH}/userdir/\\.local ")
     solid_case("root with DESTDIR may write below a user's directory (packaging)" UID 0
