@@ -9,6 +9,10 @@
 # The wheel (SKBUILD) keeps its own interpreter: it calls none of the functions that configure.
 include_guard(GLOBAL)
 
+# The probe of the toolkits of a frontend, shared with the choice of the build interpreter. By path:
+# the tests include this file without CMAKE_MODULE_PATH.
+include("${CMAKE_CURRENT_LIST_DIR}/SolidPythonProbe.cmake")
+
 # Sets <out> to TRUE when <interpreter> runs and belongs to a virtual environment. The
 # interpreter is asked: the one of a virtual environment is often a link to the system one, so
 # its resolved path says nothing.
@@ -123,7 +127,9 @@ endfunction()
 # Called before any add_subdirectory(), and so before find_package(Python). Sets in the caller:
 # - Python_EXECUTABLE, when it is not given, to SOLID_INSTALL_PYTHON: this keeps an activated
 #   virtual environment out;
-# - SOLID_INSTALL_PYTHON_PROBLEM: why SOLID_INSTALL_PYTHON does not qualify, else "";
+# - SOLID_INSTALL_PYTHON_PROBLEM: why SOLID_INSTALL_PYTHON does not qualify, else "". Besides numpy
+#   and pydantic, it must provide the toolkit of the frontend that is built, probed in isolation
+#   (-I, no variable that adds toolkit directories): an installed GTK or Qt tree runs with it;
 # - SOLID_INSTALL_LIBSOLID_PYTHONDIR: the prefix-relative directory that receives libsolid/.
 # All are normal variables, so that none goes stale in the cache.
 function(solid_configure_install_python)
@@ -144,6 +150,18 @@ prefix (empty: the platlib of SOLID_INSTALL_PYTHON)")
     endif()
 
     solid_probe_install_python("${SOLID_INSTALL_PYTHON}" _problem)
+    # Only an interpreter that qualifies so far is worth asking for the toolkit: otherwise the
+    # answer would repeat or hide the first problem.
+    if(_problem STREQUAL "" AND SOLID_FRONTEND MATCHES "^(gtk|qt)$")
+        solid_python_probe(${SOLID_FRONTEND} "${SOLID_INSTALL_PYTHON}" _toolkit_problem ISOLATED)
+        if(NOT _toolkit_problem STREQUAL "")
+            if(SOLID_FRONTEND STREQUAL "gtk")
+                set(_problem "GTK frontend: ${_toolkit_problem}")
+            else()
+                set(_problem "Qt frontend: ${_toolkit_problem}")
+            endif()
+        endif()
+    endif()
     if(NOT _problem STREQUAL "")
         message(WARNING
             "SOLID_INSTALL_PYTHON=${SOLID_INSTALL_PYTHON} cannot run an installed Solid: "
