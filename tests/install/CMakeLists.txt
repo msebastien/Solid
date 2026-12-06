@@ -169,6 +169,13 @@ _solid_config_value(SOLID_PRIVATE_HEADERS "${_private_header_names}")
 _solid_config_value(SOLID_PYTHONDIR "${SOLID_INSTALL_LIBSOLID_PYTHONDIR}")
 _solid_config_value(SOLID_PYTHON_EXECUTABLE "${Python_EXECUTABLE}")
 _solid_config_value(SOLID_PYTHON_IS_VENV "${_python_venv}")
+# The interpreter of the install.import test: the build one for a tree built with a virtual
+# environment (a development tree), else the test environment, which sees the system packages only.
+if(_python_venv)
+    _solid_config_value(SOLID_IMPORT_PYTHON "${Python_EXECUTABLE}")
+else()
+    _solid_config_value(SOLID_IMPORT_PYTHON "${SOLID_TEST_VENV_PYTHON}")
+endif()
 # The interpreter of tests that need the system packages (the toolkits) while no test runs the
 # system interpreter: cmake/SolidTestVenv.cmake. Empty when it cannot be created.
 _solid_config_value(SOLID_TEST_VENV_PYTHON "${SOLID_TEST_VENV_PYTHON}")
@@ -236,10 +243,16 @@ if(NOT CMAKE_CXX_FLAGS MATCHES "-fsanitize")
     set_tests_properties(install.local PROPERTIES FIXTURES_SETUP solid_local_tree)
     solid_add_install_test(consumer test_consumer.cmake)
     set_tests_properties(install.consumer PROPERTIES FIXTURES_REQUIRED solid_local_tree)
-    # No test runs the system interpreter: only with the one of a virtual environment.
-    if(SOLID_BUILD_PYTHON AND _python_venv)
+    # No test runs the system interpreter: only the one of a virtual environment, the build one for
+    # a development tree and the test environment (which sees the system packages) otherwise.
+    if(SOLID_BUILD_PYTHON AND (_python_venv OR NOT SOLID_TEST_VENV_PYTHON STREQUAL ""))
         solid_add_install_test(import test_import.cmake)
         set_tests_properties(install.import PROPERTIES FIXTURES_REQUIRED solid_local_tree)
+        # What the installed application imports must come from the system, not from the test
+        # environment: a missing package fails here, instead of a user's install.
+        if(NOT SOLID_TEST_VENV_PYTHON STREQUAL "")
+            solid_add_install_test(system_modules test_system_modules.cmake)
+        endif()
         # The frontend runs in the test virtual environment, which sees the toolkits.
         if(SOLID_FRONTEND MATCHES "^(gtk|qt)$" AND NOT SOLID_TEST_VENV_PYTHON STREQUAL "")
             solid_add_install_test(frontend test_frontend.cmake)
@@ -251,7 +264,7 @@ if(NOT CMAKE_CXX_FLAGS MATCHES "-fsanitize")
         endif()
     elseif(SOLID_BUILD_PYTHON)
         message(WARNING
-            "${Python_EXECUTABLE} is not the interpreter of a virtual environment: install.import "
-            "is not registered.")
+            "There is no test virtual environment (${SOLID_TEST_VENV_PROBLEM}) and ${Python_EXECUTABLE} "
+            "is not the interpreter of a virtual environment: install.import is not registered.")
     endif()
 endif()

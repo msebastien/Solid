@@ -355,9 +355,17 @@ ctest --test-dir build -L install --no-tests=error --output-on-failure
 - `install.consumer`: a separate project builds against the installed tree with
   `find_package(Solid)` and with `pkg-config`, and runs. Not registered with `-fsanitize`.
 - `install.import`: in an empty environment (but `GLIBC_TUNABLES`, the fake `HOME` and XDG
-  directories), the interpreter of the build's virtual environment imports the installed
-  `libsolid`, calls `Runtime.initialize()` and loads the installed `libsolid.so`. Needs
-  `SOLID_BUILD_PYTHON=ON` with a virtual environment; not registered with `-fsanitize`.
+  directories), an interpreter of a virtual environment imports the installed `libsolid`, calls
+  `Runtime.initialize()` and loads the installed `libsolid.so`. The interpreter is the one of the
+  build's virtual environment for a development tree (`-DPython_EXECUTABLE=.venv/bin/python`),
+  else the test virtual environment, which sees the system packages. Needs
+  `SOLID_BUILD_PYTHON=ON`; not registered with `-fsanitize`.
+- `install.system_modules`: `numpy`, `pydantic` and the toolkit of the frontend (`gi` or `PySide6`)
+  are located, not imported, from the test virtual environment. A module that is missing fails the
+  test, naming it and asking for the system package. So does one that resolves into the test
+  environment itself or into the user site-packages: the tests would pass while the application,
+  which runs the system interpreter, could not import it. Registered with the install tests, so a
+  tree built with the system Python is covered end to end.
 - `install.frontend` (GTK or Qt frontend): in the test virtual environment (`<build>/test-venv`),
   with GTK the installed `solid_common` and `solid_gtk` load from the install, `_config.py` names
   existing files of the install, `solid_common.paths` has the ID of `SOLID_APP_ID`,
