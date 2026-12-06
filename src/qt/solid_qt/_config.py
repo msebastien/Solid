@@ -17,7 +17,8 @@ QML_DIR: str | None = None
 """Directory holding ``Main.qml`` and the other QML files, or ``None`` outside a build."""
 
 QML_IMPORT_PATHS: tuple[str, ...] = ()
-"""Directories added to the QML import path (the ``Solid.Viewer`` plugin of the build tree)."""
+"""Directories added to the QML import path: the one of the ``Solid.Viewer`` plugin (an install adds
+the one of the QML files too)."""
 
 LOCALE_DIR: str | None = None
 """Directory holding ``<language>/LC_MESSAGES/solid.mo``, or ``None`` for the system default."""

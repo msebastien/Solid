@@ -141,12 +141,13 @@ file(CHMOD "${_root}" "${_root}/${SOLID_BINDIR}" PERMISSIONS
     OWNER_READ OWNER_WRITE OWNER_EXECUTE GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE)
 file(CREATE_LINK "${_victim}" "${_root}/${SOLID_BINDIR}/solid" SYMBOLIC)
 
+set(_package "solid_${SOLID_FRONTEND}")
 set(ENV{DESTDIR} "${_destdir}")
 solid_install("${SOLID_BINARY_DIR}" --prefix "${_prefix}" --component Application)
 set(_first "${SOLID_INSTALL_OUTPUT}")
 foreach(_name IN ITEMS "${SOLID_BINDIR}/solid"
         "${SOLID_DATAROOTDIR}/applications/${SOLID_APP_ID}.desktop"
-        "${SOLID_PKGDATADIR}/python/solid_gtk/_config.py")
+        "${SOLID_PKGDATADIR}/python/${_package}/_config.py")
     string(FIND "${_first}" "-- Installing: ${_root}/${_name}" _found)
     if(_found EQUAL -1)
         message(FATAL_ERROR "${_name} was not announced as Installing: ${_first}")
@@ -161,7 +162,7 @@ message(STATUS "a symlink at the destination is replaced, not followed")
 # The same install again: the generated files are up to date.
 solid_install("${SOLID_BINARY_DIR}" --prefix "${_prefix}" --component Application)
 foreach(_name IN ITEMS "${SOLID_BINDIR}/solid" "${SOLID_DATAROOTDIR}/applications/${SOLID_APP_ID}.desktop"
-        "${SOLID_PKGDATADIR}/python/solid_gtk/_config.py")
+        "${SOLID_PKGDATADIR}/python/${_package}/_config.py")
     string(FIND "${SOLID_INSTALL_OUTPUT}" "-- Up-to-date: ${_root}/${_name}" _up_to_date)
     string(FIND "${SOLID_INSTALL_OUTPUT}" "-- Installing: ${_root}/${_name}" _installing)
     if(_up_to_date EQUAL -1 OR NOT _installing EQUAL -1)
@@ -172,24 +173,27 @@ message(STATUS "a second install finds the generated files up to date")
 
 solid_check_modes("${_root}" "${_root}")
 
-# _config.py, read by a Python parser: the literals are the paths of the prefix.
+# _config.py, run by a Python interpreter: its values are the paths of the prefix.
 set(_config_check [==[
-import ast
 import sys
 from pathlib import Path
 
-root, prefix, app_id, pkgdata, datarootdir = sys.argv[1:6]
-source = Path(root, pkgdata, "python", "solid_gtk", "_config.py").read_text(encoding="utf-8")
-values = {
-    node.target.id: ast.literal_eval(node.value)
-    for node in ast.parse(source).body
-    if isinstance(node, ast.AnnAssign) and node.value is not None
-}
-expected = {
-    "RESOURCE_FILE": f"{prefix}/{pkgdata}/solid.gresource",
+root, prefix, app_id, pkgdata, datarootdir, pkglibdir, frontend = sys.argv[1:8]
+source = Path(root, pkgdata, "python", f"solid_{frontend}", "_config.py").read_text(
+    encoding="utf-8"
+)
+values: dict[str, object] = {}
+exec(compile(source, "_config.py", "exec"), values)
+expected: dict[str, object] = {
     "LOCALE_DIR": f"{prefix}/{datarootdir}/locale",
     "DEFAULT_SETTINGS_FILE": f"{prefix}/{pkgdata}/default-settings.json",
 }
+if frontend == "gtk":
+    expected["RESOURCE_FILE"] = f"{prefix}/{pkgdata}/solid.gresource"
+else:
+    expected["QML_DIR"] = f"{prefix}/{pkgdata}/qml"
+    expected["ICON_FILE"] = f"{prefix}/{datarootdir}/icons/hicolor/scalable/apps/{app_id}.svg"
+    expected["QML_IMPORT_PATHS"] = (f"{prefix}/{pkglibdir}/qml", f"{prefix}/{pkgdata}/qml")
 for name, value in expected.items():
     if values.get(name) != value:
         sys.exit(f"{name} is {values.get(name)!r}, expected {value!r}")
@@ -242,6 +246,7 @@ if arguments != [f"{prefix}/bin/solid", "%F"]:
 execute_process(
     COMMAND "${SOLID_TEST_VENV_PYTHON}" -I -B -c "${_config_check}"
         "${_root}" "${_prefix}" "${SOLID_APP_ID}" "${SOLID_PKGDATADIR}" "${SOLID_DATAROOTDIR}"
+        "${SOLID_PKGLIBDIR}" "${SOLID_FRONTEND}"
     RESULT_VARIABLE _result OUTPUT_VARIABLE _output ERROR_VARIABLE _output)
 if(NOT _result EQUAL 0)
     message(FATAL_ERROR "the generated files of '${_prefix}' are wrong: ${_output}")
@@ -259,27 +264,53 @@ endif()
 
 # The launcher, on a fake interpreter that prints what it receives.
 file(READ "${_root}/${SOLID_BINDIR}/solid" _launcher)
-set(_system_exec "exec \"${SOLID_INSTALL_PYTHON}\" -P -m solid_gtk")
+set(_system_exec "exec \"${SOLID_INSTALL_PYTHON}\" -P -m ${_package}")
 string(FIND "${_launcher}" "${_system_exec}" _found)
 if(_found EQUAL -1)
     message(FATAL_ERROR "the launcher does not start ${SOLID_INSTALL_PYTHON}")
 endif()
 set(_fake "${SOLID_SCRATCH}/fake-python")
-file(WRITE "${_fake}" "#!/bin/sh\necho \"PYTHONPATH=$PYTHONPATH\"\nfor a in \"$@\"; do echo \"arg=$a\"; done\n")
+file(WRITE "${_fake}" "#!/bin/sh
+echo \"PYTHONPATH=$PYTHONPATH\"
+echo \"XDG_DATA_DIRS=$XDG_DATA_DIRS\"
+for a in \"$@\"; do echo \"arg=$a\"; done
+")
 file(CHMOD "${_fake}" PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE)
-string(REPLACE "${_system_exec}" "exec \"${_fake}\" -P -m solid_gtk" _launcher "${_launcher}")
+string(REPLACE "${_system_exec}" "exec \"${_fake}\" -P -m ${_package}" _launcher "${_launcher}")
 set(_launcher_copy "${SOLID_SCRATCH}/solid-launcher")
 file(WRITE "${_launcher_copy}" "${_launcher}")
 file(CHMOD "${_launcher_copy}" PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE)
-execute_process(COMMAND env -i "${_launcher_copy}" "a b" "\$c"
-    RESULT_VARIABLE _result OUTPUT_VARIABLE _output ERROR_VARIABLE _errors)
+
+# solid_check_launcher(<description> <XDG_DATA_DIRS it hands over> [<NAME=value>...]): runs the
+# launcher in an empty environment but the variables given, with two arguments that need quoting.
 set(_python_path
     "${_prefix}/${SOLID_PYTHONDIR}:${_prefix}/${SOLID_PKGDATADIR}/python")
-set(_expected "PYTHONPATH=${_python_path}\narg=-P\narg=-m\narg=solid_gtk\narg=a b\narg=$c\n")
-if(NOT _result EQUAL 0 OR NOT _output STREQUAL _expected)
-    message(FATAL_ERROR "the launcher of '${_prefix}' ran as:\n${_output}${_errors}\nexpected:\n${_expected}")
+function(solid_check_launcher description data_dirs)
+    execute_process(COMMAND env -i ${ARGN} "${_launcher_copy}" "a b" "\$c"
+        RESULT_VARIABLE _result OUTPUT_VARIABLE _output ERROR_VARIABLE _errors)
+    set(_expected "PYTHONPATH=${_python_path}\nXDG_DATA_DIRS=${data_dirs}\n"
+        "arg=-P\narg=-m\narg=${_package}\narg=a b\narg=$c\n")
+    string(CONCAT _expected ${_expected})
+    if(NOT _result EQUAL 0 OR NOT _output STREQUAL _expected)
+        message(FATAL_ERROR
+            "the launcher of '${_prefix}' (${description}) ran as:\n${_output}${_errors}\n"
+            "expected:\n${_expected}")
+    endif()
+    message(STATUS "the launcher of '${_prefix}' (${description}) is right")
+endfunction()
+if(SOLID_FRONTEND STREQUAL "gtk")
+    solid_check_launcher("paths of the prefix" "")
+else()
+    # The Qt launcher puts the data directory of the install (translations, icon) first in
+    # XDG_DATA_DIRS, unless it is already searched: listed there, or the user data directory.
+    set(_datadir "${_prefix}/${SOLID_DATAROOTDIR}")
+    solid_check_launcher("no XDG_DATA_DIRS" "${_datadir}:/usr/local/share:/usr/share")
+    solid_check_launcher("XDG_DATA_DIRS without it" "${_datadir}:/x:/y" "XDG_DATA_DIRS=/x:/y")
+    solid_check_launcher("XDG_DATA_DIRS with it" "/x:${_datadir}:/y"
+        "XDG_DATA_DIRS=/x:${_datadir}:/y")
+    solid_check_launcher("it is the user data directory" "/usr/local/share:/usr/share"
+        "XDG_DATA_HOME=${_datadir}")
 endif()
-message(STATUS "the launcher of '${_prefix}' gives the interpreter the paths of the prefix")
 
 # A prefix with a ':' cannot be in a PYTHONPATH.
 solid_remove("${_destdir}")
