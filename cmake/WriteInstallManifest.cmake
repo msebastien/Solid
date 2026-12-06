@@ -37,3 +37,19 @@ file(WRITE "${_solid_manifest}.tmp" "${_solid_manifest_content}")
 # Readable by the user who removes the files with it, also after a sudo install under umask 077.
 file(CHMOD "${_solid_manifest}.tmp" PERMISSIONS OWNER_READ OWNER_WRITE GROUP_READ WORLD_READ)
 file(RENAME "${_solid_manifest}.tmp" "${_solid_manifest}")
+
+# Written by root (sudo), the list would belong to root in the directory of the user who built
+# the tree. Deleting it only needs write access to that directory, which the user has, except in
+# a sticky one (/tmp). Whoever owns the directory owns the list, so that it is theirs to keep or
+# remove. A failure is only a warning: the installed files do not depend on it.
+execute_process(COMMAND id -u OUTPUT_VARIABLE _solid_manifest_uid
+    OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+if(_solid_manifest_uid STREQUAL "0")
+    execute_process(COMMAND chown "--reference=${_solid_manifest_dir}" "${_solid_manifest}"
+        RESULT_VARIABLE _solid_chown_result ERROR_VARIABLE _solid_chown_error
+        ERROR_STRIP_TRAILING_WHITESPACE)
+    if(NOT _solid_chown_result EQUAL 0)
+        message(WARNING "Solid: the list of installed files ${_solid_manifest} stays owned by "
+            "root (chown: ${_solid_chown_error}): remove it with sudo if needed")
+    endif()
+endif()

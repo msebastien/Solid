@@ -338,6 +338,11 @@ ctest --test-dir build -L install --no-tests=error --output-on-failure
   `appstreamcli validate-tree` accept the tree (each is skipped when the tool is missing).
   `install.local_default` runs the same checks on `~/.local`, which tells the prefix chosen when
   installing from the configured `/usr/local`.
+- `install.manifest`: `cmake/WriteInstallManifest.cmake` alone, with a fake `id` and a fake `chown`
+  on `PATH`. The list of the installed files is complete and written through a temporary file. As
+  root, `chown --reference=<its directory>` is asked for it, so that a `sudo` install does not
+  leave a list owned by root in the build tree; a normal user does not run it; a `chown` that
+  fails is only a warning. Nothing is made the owner of anything.
 - `install.generated` (GTK or Qt frontend): the files generated when installing
   (`cmake/GenerateInstallFile.cmake`). The helper alone: the escaping for Python, the shell and the
   `Exec=` key, the prefix replacing `@PREFIX@`, a value that is not expanded twice, and the refusals
