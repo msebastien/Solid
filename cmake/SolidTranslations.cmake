@@ -42,3 +42,24 @@ function(solid_add_translations out_mo_files)
     endif()
     set(${out_mo_files} "${_mo_files}" PARENT_SCOPE)
 endfunction()
+
+# solid_install_translations(<component> [<solid.mo>...])
+#   Installs the catalogs that solid_add_translations() compiled (or a subset) to
+#   <datarootdir>/locale/<lang>/LC_MESSAGES/solid.mo, each language directory with mode 755. The
+#   directories and rules are the ones of the install scope (SolidInstallScope.cmake), so the
+#   caller must have called solid_install_scope() before. Without a catalog (no language is
+#   shipped yet), nothing is installed. The wheel installs none.
+function(solid_install_translations component)
+    if(SKBUILD)
+        return()
+    endif()
+    foreach(_mo IN LISTS ARGN)
+        # <locale dir>/<lang>/LC_MESSAGES/solid.mo
+        cmake_path(GET _mo PARENT_PATH _messages)
+        cmake_path(GET _messages PARENT_PATH _language_dir)
+        cmake_path(GET _language_dir FILENAME _language)
+        set(_destination "${CMAKE_INSTALL_DATAROOTDIR}/locale/${_language}/LC_MESSAGES")
+        solid_install_directories(${component} "${_destination}")
+        install(FILES "${_mo}" DESTINATION "${_destination}" COMPONENT ${component})
+    endforeach()
+endfunction()

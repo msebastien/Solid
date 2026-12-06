@@ -24,6 +24,10 @@ endif()
 find_program(SOLID_READELF readelf)
 find_program(SOLID_LDD ldd)
 find_program(SOLID_PKG_CONFIG NAMES pkg-config pkgconf)
+find_program(SOLID_DESKTOP_FILE_VALIDATE desktop-file-validate)
+find_program(SOLID_APPSTREAMCLI appstreamcli)
+find_program(SOLID_MSGFMT msgfmt)
+find_program(SOLID_MSGUNFMT msgunfmt)
 
 # -- Expected files --------------------------------------------------------------------------
 # Prefix-relative, one list per install component: the tests compare the installed trees with
@@ -61,6 +65,35 @@ endif()
 set(_expected_Application "")
 # Installed files that must be executable (mode 755). Shared libraries need not be listed.
 set(_expected_programs "")
+# The application of the frontend that is built (component Application). The Python files are
+# the ones of the source packages, whose _config.py is replaced by the one of the install.
+if(SOLID_BUILD_PYTHON AND SOLID_FRONTEND STREQUAL "gtk")
+    set(_pkgdata "${SOLID_INSTALL_PKGDATADIR}")
+    set(_share "${CMAKE_INSTALL_DATAROOTDIR}")
+    foreach(_package IN ITEMS common/solid_common gtk/solid_gtk)
+        file(GLOB _package_files CONFIGURE_DEPENDS RELATIVE "${PROJECT_SOURCE_DIR}/src/${_package}"
+            "${PROJECT_SOURCE_DIR}/src/${_package}/*.py")
+        cmake_path(GET _package FILENAME _package_name)
+        list(TRANSFORM _package_files PREPEND "${_pkgdata}/python/${_package_name}/")
+        list(APPEND _expected_Application ${_package_files})
+    endforeach()
+    list(APPEND _expected_Application
+        "${_pkgdata}/solid.gresource"
+        "${_pkgdata}/default-settings.json"
+        "${CMAKE_INSTALL_BINDIR}/solid"
+        "${_share}/applications/${SOLID_APP_ID}.desktop"
+        "${_share}/metainfo/${SOLID_APP_ID}.metainfo.xml"
+        "${_share}/icons/hicolor/scalable/apps/${SOLID_APP_ID}.svg"
+        "${_share}/icons/hicolor/symbolic/apps/${SOLID_APP_ID}-symbolic.svg")
+    list(APPEND _expected_programs "${CMAKE_INSTALL_BINDIR}/solid")
+    # One catalog per language of translations/po/LINGUAS (none today), when msgfmt compiles it.
+    if(SOLID_MSGFMT AND EXISTS "${PROJECT_SOURCE_DIR}/translations/po/LINGUAS")
+        file(STRINGS "${PROJECT_SOURCE_DIR}/translations/po/LINGUAS" _languages REGEX "^[^#]")
+        foreach(_language IN LISTS _languages)
+            list(APPEND _expected_Application "${_share}/locale/${_language}/LC_MESSAGES/solid.mo")
+        endforeach()
+    endif()
+endif()
 
 # None of these may be installed: the private headers expose f3d types.
 file(GLOB_RECURSE _private_headers CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/libsolid/src/*.hpp")
@@ -83,6 +116,18 @@ _solid_config_value(SOLID_CONFIG "$<CONFIG>")
 _solid_config_value(SOLID_GENERATOR "${CMAKE_GENERATOR}")
 _solid_config_value(SOLID_CXX_COMPILER "${CMAKE_CXX_COMPILER}")
 _solid_config_value(SOLID_CXX_FLAGS "${CMAKE_CXX_FLAGS}")
+_solid_config_value(SOLID_FRONTEND "${SOLID_FRONTEND}")
+_solid_config_value(SOLID_BUILD_PYTHON "${SOLID_BUILD_PYTHON}")
+_solid_config_value(SOLID_APP_ID "${SOLID_APP_ID}")
+_solid_config_value(SOLID_INSTALL_PYTHON "${SOLID_INSTALL_PYTHON}")
+_solid_config_value(SOLID_BINDIR "${CMAKE_INSTALL_BINDIR}")
+_solid_config_value(SOLID_DATAROOTDIR "${CMAKE_INSTALL_DATAROOTDIR}")
+_solid_config_value(SOLID_PKGDATADIR "${SOLID_INSTALL_PKGDATADIR}")
+_solid_config_value(SOLID_PKGLIBDIR "${SOLID_INSTALL_PKGLIBDIR}")
+_solid_config_value(SOLID_DESKTOP_FILE_VALIDATE "${SOLID_DESKTOP_FILE_VALIDATE}")
+_solid_config_value(SOLID_APPSTREAMCLI "${SOLID_APPSTREAMCLI}")
+_solid_config_value(SOLID_MSGFMT "${SOLID_MSGFMT}")
+_solid_config_value(SOLID_MSGUNFMT "${SOLID_MSGUNFMT}")
 _solid_config_value(SOLID_WARNINGS_AS_ERRORS "${SOLID_WARNINGS_AS_ERRORS}")
 _solid_config_value(SOLID_VERSION "${PROJECT_VERSION}")
 _solid_config_value(SOLID_CONFIGURED_PREFIX "${CMAKE_INSTALL_PREFIX}")
@@ -143,6 +188,23 @@ solid_add_install_test(local_default test_local_default.cmake)
 solid_add_install_test(local test_local.cmake)
 solid_add_install_test(system test_system.cmake)
 solid_add_install_test(checks check_install.cmake)
+# The escaping and the replacement of the files generated at install time; installs into DESTDIR
+# with prefixes that hold special characters.
+if(SOLID_BUILD_PYTHON AND SOLID_FRONTEND STREQUAL "gtk")
+    if(NOT SOLID_TEST_VENV_PYTHON STREQUAL "")
+        solid_add_install_test(generated test_generated.cmake)
+    else()
+        message(WARNING
+            "There is no test virtual environment (${SOLID_TEST_VENV_PROBLEM}): "
+            "install.generated is not registered.")
+    endif()
+endif()
+# The rule that installs the translations, with a catalog of its own (nothing is shipped yet).
+if(SOLID_MSGFMT)
+    solid_add_install_test(translations test_translations.cmake)
+else()
+    message(STATUS "msgfmt not found: install.translations is not registered")
+endif()
 set_tests_properties(install.system PROPERTIES FIXTURES_SETUP solid_destdir_tree)
 set_tests_properties(install.checks PROPERTIES FIXTURES_REQUIRED solid_destdir_tree)
 
@@ -156,6 +218,15 @@ if(NOT CMAKE_CXX_FLAGS MATCHES "-fsanitize")
     if(SOLID_BUILD_PYTHON AND _python_venv)
         solid_add_install_test(import test_import.cmake)
         set_tests_properties(install.import PROPERTIES FIXTURES_REQUIRED solid_local_tree)
+        # The frontend runs in the test virtual environment, which sees the toolkits.
+        if(SOLID_FRONTEND STREQUAL "gtk" AND NOT SOLID_TEST_VENV_PYTHON STREQUAL "")
+            solid_add_install_test(frontend test_frontend.cmake)
+            set_tests_properties(install.frontend PROPERTIES FIXTURES_REQUIRED solid_local_tree)
+        elseif(SOLID_FRONTEND STREQUAL "gtk")
+            message(WARNING
+                "There is no test virtual environment (${SOLID_TEST_VENV_PROBLEM}): "
+                "install.frontend is not registered.")
+        endif()
     elseif(SOLID_BUILD_PYTHON)
         message(WARNING
             "${Python_EXECUTABLE} is not the interpreter of a virtual environment: install.import "

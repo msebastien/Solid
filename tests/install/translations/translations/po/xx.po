@@ -1,0 +1,11 @@
+# A made-up language, to compile and install one catalog.
+msgid ""
+msgstr ""
+"Project-Id-Version: install test\n"
+"Language: xx\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+msgid "Open"
+msgstr "Ouvrir xx"

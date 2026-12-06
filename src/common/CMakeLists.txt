@@ -6,6 +6,9 @@
 # The source-tree _config.py holds defaults only: the staged one is generated.
 file(GLOB _common_sources CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/solid_common/*.py")
 list(FILTER _common_sources EXCLUDE REGEX "/_config\\.py$")
+# What a frontend installs besides the staged _config.py (src/common installs nothing itself: only
+# a frontend makes an application).
+set(SOLID_COMMON_SOURCES "${_common_sources}" CACHE INTERNAL "Python sources of solid_common")
 
 set(SOLID_COMMON_STAGING "${CMAKE_BINARY_DIR}/common-python"
     CACHE INTERNAL "Importable solid_common package")

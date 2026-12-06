@@ -7,7 +7,12 @@ frontend must offer the same features.
 ## Building and running
 
 The frontend is Python only: building it stages the packages, compiles the GResource bundle and
-generates the launcher and the desktop files in the build tree. There are no install rules yet.
+generates the launcher and the desktop files in the build tree. `cmake --install` installs it too
+(component `Application`): the packages and their `_config.py` in `<prefix>/share/<app ID>/python`,
+`solid.gresource` and `default-settings.json` in `<prefix>/share/<app ID>`, the launcher in
+`<prefix>/bin`, the desktop file, the metainfo, the icons and one `solid.mo` per language. The
+launcher, `_config.py` and the desktop file are generated when installing, with the absolute paths
+of the prefix chosen then.
 
 ```sh
 uv sync --no-install-project
@@ -30,7 +35,7 @@ and the `PYTHONPATH` of the build tree. Do not run `python -m solid_gtk` by hand
 ## Features
 
 - Open a model: file dialog (Ctrl+O), command line, drag and drop. "Open With" is handled
-  (`HANDLES_OPEN`) but needs the desktop file to be installed, which has no rule yet. The file filter
+  (`HANDLES_OPEN`) but needs the desktop file to be installed (`cmake --install`). The file filter
   lists the navigable formats of libsolid (raster images are left out).
 - Previous and next model of the same folder (arrow buttons over the view, Left/Right, Page
   Up/Down), with the position `3 / 12` in the header bar.
@@ -126,7 +131,8 @@ the window test builds every template for real.
 
 ## Known limitations
 
-- No install rules: the desktop file points at the launcher of the build tree.
+- The desktop file of the build tree points at the launcher of the build tree; only the installed
+  one names the installed launcher.
 - The twist direction and the touch gestures are not verified on real touch hardware.
 - The desktop file and the metainfo are not translated yet (no language is shipped).
 - Quitting during a load hides the windows, then waits for the load to finish.

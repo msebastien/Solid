@@ -48,6 +48,7 @@ message(STATUS "Found f3d ${f3d_VERSION} (${f3d_DIR})")
 include(SolidInstallDirs)
 include(SolidInstallPython)
 include(SolidInstallScope)
+include(SolidInstallApp)
 include(SolidTestVenv)
 # The interpreter of an install, which also builds by default. The wheel keeps its own.
 if(SOLID_BUILD_PYTHON AND NOT SKBUILD)

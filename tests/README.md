@@ -12,7 +12,7 @@ are in [libsolid/README.md](../libsolid/README.md#running-the-tests).
 | `python` | `tests/python/` | none | The Python binding, the toolkit-free frontend code and the shared `solid_common` package. |
 | `gtk` | `tests/gtk/` (4 checks) | none | The GTK data files are valid and complete. |
 | `window` | `tests/window/` (15 cells with the Qt frontend, 23 with GTK) | graphical session | The real toolkits and the real applications work end to end. |
-| `install` | `tests/install/` (7 tests, 6 in a sanitizer build) | none | `cmake --install` puts the expected files, and no others, in the right places. |
+| `install` | `tests/install/` (up to 13 tests, fewer in a sanitizer build) | none | `cmake --install` puts the expected files, and no others, in the right places. |
 
 Test models are in `tests/data/`: `cube.obj` (6 cells), `asym.obj` (two triangles, one large and
 one tiny, so that a flipped or mirrored picture is detected), and the broken files `broken.obj`,
@@ -322,23 +322,52 @@ ctest --test-dir build -L install --no-tests=error --output-on-failure
 - `install.system`: with `DESTDIR`, the configured prefix, `/usr`, and each component alone.
 - `install.checks`: no test file or private header, no f3d type in the headers, `Solid::solid`
   linking `Threads::Threads` only (CMake still records `f3d::libf3d` as a dependent library of the
-  imported target), no source or build path outside ELF files, relocatable run paths, resolved
-  dependencies. The run path and dependency checks need `readelf` and `ldd`.
+  imported target), no source or build path outside ELF files (the compiled resource bundle
+  and catalogs included), relocatable run paths, resolved dependencies. The run path and dependency
+  checks need `readelf` and `ldd`. With a frontend (GTK today) it also reads the installed
+  application (`check_frontend.cmake`, also run on the trees of `local` and `local_default`): the
+  `_config.py` of the frontend names the three files of the install, which exist (a source-tree or
+  build-tree default fails), the launcher starts `SOLID_INSTALL_PYTHON` with the two Python
+  directories of the install, the desktop file's `Exec=` is the absolute installed launcher, no
+  generated file keeps a `@PLACEHOLDER@`, no file mentions `.venv`, and `desktop-file-validate` and
+  `appstreamcli validate-tree` accept the tree (each is skipped when the tool is missing).
+  `install.local_default` runs the same checks on `~/.local`, which tells the prefix chosen when
+  installing from the configured `/usr/local`.
+- `install.generated` (GTK frontend): the files generated when installing
+  (`cmake/GenerateInstallFile.cmake`). The helper alone: the escaping for Python, the shell and the
+  `Exec=` key, the prefix replacing `@PREFIX@`, a value that is not expanded twice, and the refusals
+  (a `@NAME@` without a value, a line break, a `:` in a path list). Then an install into `DESTDIR`
+  with a prefix holding a space, quotes, a dollar, a backquote, `@SOLID_APP_ID@`, `%f` and `&`: a
+  Python parser reads the literals of `_config.py` and the `Exec=` of the desktop file back, a fake
+  interpreter receives the right `PYTHONPATH` and arguments from the launcher, a symlink at the
+  launcher's place is replaced and not followed, and a second install reports the files up to date.
+- `install.translations`: a project of its own (`tests/install/translations`, with a catalog for a
+  made-up language) uses `cmake/SolidTranslations.cmake` for real, because no language is shipped
+  yet: its `solid.mo` is installed to `share/locale/<lang>/LC_MESSAGES` with the right modes and
+  manifest. Needs `msgfmt`.
 - `install.consumer`: a separate project builds against the installed tree with
   `find_package(Solid)` and with `pkg-config`, and runs. Not registered with `-fsanitize`.
 - `install.import`: in an empty environment (but `GLIBC_TUNABLES`, the fake `HOME` and XDG
   directories), the interpreter of the build's virtual environment imports the installed
   `libsolid`, calls `Runtime.initialize()` and loads the installed `libsolid.so`. Needs
   `SOLID_BUILD_PYTHON=ON` with a virtual environment; not registered with `-fsanitize`.
+- `install.frontend` (GTK frontend): in the test virtual environment (`<build>/test-venv`), the
+  installed `solid_common` and `solid_gtk` load from the install, `_config.py` names existing files
+  of the install, `solid_common.paths` has the ID of `SOLID_APP_ID`, `default-settings.json` loads
+  without a complaint, and `bootstrap.prepare()` registers the installed resource bundle (its
+  window template can be read). The installed launcher is then **copied** with its interpreter
+  replaced by the one of the test environment, and the copy answers `--help` with an empty
+  environment; the preferences directories and the installed tree stay empty of new files. Not
+  registered with `-fsanitize` or without the test environment.
 
 An install refuses a tree built with a virtual environment, as the trees under test are. The tests
 lift that refusal with the environment variable `SOLID_INSTALL_ALLOW_VENV_BUILD=1`, which is meant
 for them only. Nothing lifts the refusal of a `SOLID_INSTALL_PYTHON` that does not qualify: such a
 tree only registers the tests that install nothing, with a warning.
 
-`reserved`, `local_default`, `local`, `consumer` and `import` are skipped as root. `local_default` and
-`reserved` are also skipped when the user can write to the system directories they name, and
-`local_default` with `SOLID_INSTALL_USER_SCOPE=OFF`. A real system install (`sudo`) is not tested.
+`reserved`, `local_default`, `local`, `consumer`, `import` and `frontend` are skipped as root.
+`local_default` and `reserved` are also skipped when the user can write to the system directories
+they name, and `local_default` with `SOLID_INSTALL_USER_SCOPE=OFF`. A real system install (`sudo`) is not tested.
 
 The expected files are listed per install component in `tests/install/CMakeLists.txt`: a new
 install rule must add its files there.
