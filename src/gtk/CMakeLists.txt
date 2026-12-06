@@ -49,7 +49,7 @@ message(STATUS "GTK frontend interpreter: ${SOLID_GTK_PYTHON}")
 # solid_gtk is staged with a generated _config.py replacing the source-tree defaults.
 # solid_common (shared with the Qt frontend) is staged by src/common.
 set(SOLID_GTK_STAGING "${CMAKE_BINARY_DIR}/gtk-python" CACHE INTERNAL "Importable GTK frontend packages")
-set(SOLID_GTK_RESOURCE_FILE "${CMAKE_BINARY_DIR}/share/solid/solid.gresource"
+set(SOLID_GTK_RESOURCE_FILE "${CMAKE_BINARY_DIR}/share/${SOLID_APP_ID}/solid.gresource"
     CACHE INTERNAL "Compiled GResource bundle")
 set(SOLID_GTK_LOCALE_DIR "${SOLID_LOCALE_DIR}")
 
@@ -71,7 +71,7 @@ file(GLOB_RECURSE _data_files CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/data/ui/*.ui" "${PROJECT_SOURCE_DIR}/src/common/data/icons/*.svg")
 add_custom_command(
     OUTPUT "${SOLID_GTK_RESOURCE_FILE}"
-    COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_BINARY_DIR}/share/solid"
+    COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_BINARY_DIR}/share/${SOLID_APP_ID}"
     COMMAND "${SOLID_GLIB_COMPILE_RESOURCES}"
         "--sourcedir=${CMAKE_CURRENT_SOURCE_DIR}/data"
         "--sourcedir=${PROJECT_SOURCE_DIR}/src/common/data"

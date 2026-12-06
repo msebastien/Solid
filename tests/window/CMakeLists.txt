@@ -33,6 +33,7 @@ file(MAKE_DIRECTORY "${_cache_dir}" "${_tmp_dir}" "${_pycache_dir}")
 set(_window_environment
     "${SOLID_PYTHON_ENVIRONMENT}"
     "SOLID_PYTHON_STAGING=${SOLID_PYTHON_STAGING}"
+    "SOLID_APP_ID=${SOLID_APP_ID}"
     "XDG_CACHE_HOME=${_cache_dir}"
     "TMPDIR=${_tmp_dir}"
     "PYTHONPYCACHEPREFIX=${_pycache_dir}")

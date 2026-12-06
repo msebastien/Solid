@@ -1,12 +1,19 @@
-"""Locations of the files that Solid keeps between two sessions (XDG base directories)."""
+"""Locations of the files that Solid keeps between two sessions (XDG base directories).
+
+The configuration and state directories are ``$XDG_CONFIG_HOME/<APP_ID>`` and
+``$XDG_STATE_HOME/<APP_ID>``, named after the application ID of the build.
+"""
 
 from __future__ import annotations
 
 import os
 from pathlib import Path
 
-APP_DIRECTORY = "solid"
-"""Name of the per-application directory, shared by the GTK and the Qt frontends."""
+from ._config import APP_ID
+
+APP_DIRECTORY = APP_ID
+"""Name of the per-application directory (the application ID), shared by the GTK and the Qt
+frontends."""
 
 
 def _xdg(variable: str, fallback: str) -> Path:

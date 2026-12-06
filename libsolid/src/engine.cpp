@@ -85,17 +85,17 @@ void internal::EngineCore::loadFile(const std::filesystem::path& path) {
 
 // --- Helpers ---
 
-/// Directory of the f3d caches (HDRI): `$XDG_CACHE_HOME/solid/f3d` when that variable is an
-/// absolute path, else `~/.cache/solid/f3d`. @return An empty path if neither is usable, which
-/// keeps the f3d default.
+/// Directory of the f3d caches (HDRI): `$XDG_CACHE_HOME/<app ID>/f3d` when that variable is an
+/// absolute path, else `~/.cache/<app ID>/f3d`; the app ID is the CMake variable SOLID_APP_ID.
+/// @return An empty path if neither is usable, which keeps the f3d default.
 static std::filesystem::path cacheDirectory() {
     if (const char* xdg = std::getenv("XDG_CACHE_HOME"); xdg != nullptr) {
         if (const std::filesystem::path path{xdg}; path.is_absolute()) {
-            return path / "solid" / "f3d";
+            return path / SOLID_APP_ID / "f3d";
         }
     }
     if (const char* home = std::getenv("HOME"); home != nullptr && *home != '\0') {
-        return std::filesystem::path{home} / ".cache" / "solid" / "f3d";
+        return std::filesystem::path{home} / ".cache" / SOLID_APP_ID / "f3d";
     }
     return {};
 }
