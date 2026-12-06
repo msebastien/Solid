@@ -85,7 +85,9 @@ The same as the GTK frontend:
   frontends share the user's settings. The defaults (first start, "Restore Defaults", which keeps
   the grid and the edges) are `default-settings.json` of the application data
   (`<build>/share/<app ID>/` in a build tree), generated at build time from `ViewerSettings()`:
-  a reinstall overwrites any edit, and without the file the defaults of the code apply. The Qt
+  a reinstall overwrites any edit, and without the file the defaults of the code apply.
+  `settings.json` only holds what differs from them, and is read over them, so a default that a
+  newer version changes reaches the users who did not change that preference. The Qt
   application name is the app ID too, so what Qt and KDE keep for the application (for instance
   the QML cache) is named after it. Screen readers get that name too, so they announce the ID
   rather than "Solid".

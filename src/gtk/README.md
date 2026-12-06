@@ -79,7 +79,9 @@ environment.
   of the application data (`<build>/share/<app ID>/` in a build tree), generated at build time from
   `ViewerSettings()` and read once at startup. It is application data, not a configuration file:
   a reinstall overwrites any edit. Without it (a source tree, or a missing file) the defaults of
-  the code apply. Restore Defaults keeps the grid and the edges.
+  the code apply. Restore Defaults keeps the grid and the edges. `settings.json` only holds what
+  differs from these defaults, and is read over them: a default that a newer version changes
+  reaches the users who did not change that preference.
 - A damaged or invalid preferences file gives the defaults and a toast. It is replaced at the next
   change. An invalid `default-settings.json` also gives a toast, and the defaults of the code.
 - Keyboard shortcuts dialog (Ctrl+?), About dialog with the libsolid, f3d and VTK versions.

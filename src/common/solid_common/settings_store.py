@@ -6,13 +6,17 @@ validate gives the defaults and an error text that the frontend shows to the use
 is left in place until the next save replaces it atomically.
 
 The defaults of the preferences are the ``default-settings.json`` that the build ships in the
-application data (see :func:`load_default_settings`), or the ones of the code without it. They
-apply while the user has no preferences file. A saved file holds every preference, and a key it
-lacks takes the default of the code, not the one of ``default-settings.json``.
+application data (see :func:`load_default_settings`), or the ones of the code without it. The
+preferences file only holds what the user changed: :func:`save_settings` leaves out every value
+that equals the default, and :func:`load_settings` reads a file over the defaults, so that a key
+it lacks takes the default of the moment. A default that a new version changes therefore reaches
+every user who did not change that preference. A file saved without defaults is complete and
+pins every value.
 """
 
 from __future__ import annotations
 
+import json
 import os
 import tempfile
 from dataclasses import dataclass
@@ -66,6 +70,28 @@ class Loaded[T]:
     error: str | None = None
 
 
+def _over_defaults(text: str, defaults: BaseModel | None) -> str:
+    """Read a JSON document over the defaults: a key that it lacks keeps the default's value.
+
+    Args:
+        text: The content of the file.
+        defaults: The values to start from, or ``None`` to read the file alone.
+
+    Returns:
+        The document with the missing keys filled in. Text that is not a JSON object is returned
+        as it is: the validation that follows reports it.
+    """
+    if defaults is None:
+        return text
+    try:
+        document = json.loads(text)
+    except ValueError:
+        return text
+    if not isinstance(document, dict):
+        return text
+    return json.dumps({**defaults.model_dump(mode="json"), **document})
+
+
 def _load[M: BaseModel](kind: type[M], path: Path, fallback: M | None = None) -> Loaded[M]:
     """Read and validate one JSON file.
 
@@ -73,7 +99,8 @@ def _load[M: BaseModel](kind: type[M], path: Path, fallback: M | None = None) ->
         kind: The pydantic model to validate against.
         path: The file to read.
         fallback: The value for a missing or bad file. Defaults to ``kind()``. A copy is returned,
-            so that the result never shares an object with it.
+            so that the result never shares an object with it. A file that holds a JSON object is
+            read over it: a key that the file lacks keeps the value of the fallback.
 
     Returns:
         The model, or the fallback with an error text when the file is unreadable or invalid.
@@ -89,14 +116,14 @@ def _load[M: BaseModel](kind: type[M], path: Path, fallback: M | None = None) ->
     except (OSError, UnicodeDecodeError) as error:
         return Loaded(default(), f"Cannot read {path}: {error}")
     try:
-        return Loaded(kind.model_validate_json(text))
+        return Loaded(kind.model_validate_json(_over_defaults(text, fallback)))
     except ValidationError as error:
         first = error.errors()[0]
         where = ".".join(str(part) for part in first["loc"]) or "document"
         return Loaded(default(), f"Invalid preferences file {path} ({where}: {first['msg']})")
 
 
-def _save(model: BaseModel, path: Path) -> None:
+def _save(model: BaseModel, path: Path, defaults: BaseModel | None = None) -> None:
     """Write a model as JSON, atomically.
 
     The data goes to a temporary file in the same directory, which then replaces the target, so
@@ -105,17 +132,23 @@ def _save(model: BaseModel, path: Path) -> None:
     Args:
         model: The model to write.
         path: The target file. Its directory is created when missing.
+        defaults: The values that a reader starts from (see :func:`_load`). Fields equal to them
+            are left out. ``None`` writes every field.
 
     Raises:
         OSError: If the file cannot be written.
     """
+    document = model.model_dump(mode="json")
+    if defaults is not None:
+        baseline = defaults.model_dump(mode="json")
+        document = {key: value for key, value in document.items() if baseline.get(key) != value}
     path.parent.mkdir(parents=True, exist_ok=True)
     descriptor, temporary = tempfile.mkstemp(
         dir=path.parent, prefix=f".{path.name}.", suffix=".tmp"
     )
     try:
         with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
-            handle.write(model.model_dump_json(indent=2))
+            handle.write(json.dumps(document, indent=2))
             handle.write("\n")
             handle.flush()
             os.fsync(handle.fileno())
@@ -161,17 +194,22 @@ def load_settings(
     return _load(ViewerSettings, settings_file() if path is None else path, defaults)
 
 
-def save_settings(settings: ViewerSettings, path: Path | None = None) -> None:
+def save_settings(
+    settings: ViewerSettings, path: Path | None = None, defaults: ViewerSettings | None = None
+) -> None:
     """Save the render preferences atomically.
 
     Args:
         settings: The preferences to keep.
         path: The target file. Defaults to :func:`~solid_common.paths.settings_file`.
+        defaults: The defaults that :func:`load_settings` will be given. Only the preferences that
+            differ from them are written, so that a later change of a default reaches the user
+            for every other one. ``None`` writes them all, which pins every value.
 
     Raises:
         OSError: If the file cannot be written.
     """
-    _save(settings, settings_file() if path is None else path)
+    _save(settings, settings_file() if path is None else path, defaults)
 
 
 def load_ui_state(path: Path | None = None) -> Loaded[UiState]:

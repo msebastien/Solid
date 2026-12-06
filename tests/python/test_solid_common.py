@@ -136,8 +136,61 @@ def test_a_settings_file_wins_over_the_given_defaults(
     save_settings(libsolid.ViewerSettings(light_intensity=0.5), path)
     loaded = load_settings(path, shipped_defaults)
     assert loaded.error is None
-    # The file holds a complete document: nothing of the defaults leaks into it.
+    # The file is a complete document (saved without defaults): nothing of the defaults leaks in.
     assert loaded.value == libsolid.ViewerSettings(light_intensity=0.5)
+
+
+def test_a_key_that_the_file_lacks_takes_the_given_default(
+    tmp_path: Path, shipped_defaults: libsolid.ViewerSettings
+) -> None:
+    path = tmp_path / "settings.json"
+    path.write_text(json.dumps({"light_intensity": 0.5}), encoding="utf-8")
+    loaded = load_settings(path, shipped_defaults)
+    assert loaded.error is None
+    assert loaded.value == shipped_defaults.model_copy(update={"light_intensity": 0.5})
+    assert loaded.value != libsolid.ViewerSettings(light_intensity=0.5)
+
+
+def test_an_invalid_value_over_the_defaults_is_still_reported(
+    tmp_path: Path, shipped_defaults: libsolid.ViewerSettings
+) -> None:
+    path = tmp_path / "settings.json"
+    path.write_text(json.dumps({"light_intensity": -1}), encoding="utf-8")
+    loaded = load_settings(path, shipped_defaults)
+    assert loaded.value == shipped_defaults
+    assert loaded.error is not None and "light_intensity" in loaded.error
+
+
+def test_only_what_differs_from_the_defaults_is_saved(
+    tmp_path: Path, shipped_defaults: libsolid.ViewerSettings
+) -> None:
+    path = tmp_path / "settings.json"
+    changed = shipped_defaults.model_copy(update={"light_intensity": 0.5})
+    save_settings(changed, path, shipped_defaults)
+    assert json.loads(path.read_text(encoding="utf-8")) == {"light_intensity": 0.5}
+    assert load_settings(path, shipped_defaults).value == changed
+    save_settings(shipped_defaults, path, shipped_defaults)  # restored: nothing is pinned
+    assert json.loads(path.read_text(encoding="utf-8")) == {}
+    assert load_settings(path, shipped_defaults).value == shipped_defaults
+
+
+def test_a_value_equal_to_the_code_default_is_kept_when_the_shipped_one_differs(
+    tmp_path: Path, shipped_defaults: libsolid.ViewerSettings
+) -> None:
+    path = tmp_path / "settings.json"
+    code = libsolid.ViewerSettings()
+    assert shipped_defaults.light_intensity != code.light_intensity
+    wanted = shipped_defaults.model_copy(update={"light_intensity": code.light_intensity})
+    save_settings(wanted, path, shipped_defaults)
+    assert load_settings(path, shipped_defaults).value == wanted
+
+
+def test_settings_saved_without_defaults_are_complete(tmp_path: Path) -> None:
+    path = tmp_path / "settings.json"
+    save_settings(libsolid.ViewerSettings(), path)
+    assert set(json.loads(path.read_text(encoding="utf-8"))) == set(
+        libsolid.ViewerSettings.model_fields
+    )
 
 
 def test_default_settings_of_a_source_tree_are_the_code_defaults() -> None:
