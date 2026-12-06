@@ -230,6 +230,15 @@ No test runs the system interpreter, which is the one a build uses by default: t
 window tests, are registered only when `Python_EXECUTABLE` is the interpreter of a virtual
 environment (`-DPython_EXECUTABLE="$PWD/.venv/bin/python"`). CMake warns otherwise.
 
+Tests that need the system toolkits (PyGObject, PySide6) cannot use the `.venv`, and do not use the
+system interpreter either: they run in `<build>/test-venv`, created at configure time
+(`cmake/SolidTestVenv.cmake`, with `SOLID_BUILD_TESTS` and `SOLID_BUILD_PYTHON`) by
+`${SOLID_INSTALL_PYTHON} -m venv --system-site-packages --without-pip`, with a fake home inside the
+build tree. Nothing is downloaded or installed; the packages of the system are visible and the user
+ones are not (`PYTHONNOUSERSITE=1`). It is created again, with `--clear`, when the interpreter it
+was made from is no longer `SOLID_INSTALL_PYTHON`. pytest itself stays in the `.venv`.
+`tests/install` receives its interpreter as `SOLID_TEST_VENV_PYTHON` in its generated configuration.
+
 - `test_import.py`: the public names, the exception hierarchy, a failed import with the static TLS
   error is explained (it mentions the `GLIBC_TUNABLES` fix), other import errors are left alone,
   `LoadError` survives pickling, and a real import without the tunable gives the helpful message.
@@ -339,6 +348,12 @@ install rule must add its files there.
 These start real windows on the desktop (a window briefly appears). Each cell runs the toolkit in its
 own process with a hard timeout. A missing display or toolkit is reported as a skip, **and a skip is
 not a pass**. The cells for a frontend are registered only when that frontend is built.
+
+The apps run with the python of `<build>/test-venv` (`SOLID_WINDOW_PYTHON`, set by CMake), and with
+`PYTHONNOUSERSITE=1`. `test_windows.py` rejects any other interpreter, one that is not the
+interpreter of a virtual environment, and a missing variable (with the reason, as a skip). When the
+environment cannot be created, or cannot import the toolkit of a cell (GTK, Qt), CMake warns and
+does not register the cells of that toolkit: no app falls back to a system interpreter.
 
 - `window.pixel_checks`: the pixel analysis itself, on synthetic images: a good frame passes, a
   vertically flipped model, a missing or altered overlay and a wrong background are detected, and an

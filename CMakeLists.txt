@@ -48,6 +48,7 @@ message(STATUS "Found f3d ${f3d_VERSION} (${f3d_DIR})")
 include(SolidInstallDirs)
 include(SolidInstallPython)
 include(SolidInstallScope)
+include(SolidTestVenv)
 # The interpreter of an install, which also builds by default. The wheel keeps its own.
 if(SOLID_BUILD_PYTHON AND NOT SKBUILD)
     solid_configure_install_python()
@@ -83,6 +84,11 @@ solid_write_install_check()
 
 if(SOLID_BUILD_TESTS)
     enable_testing()
+    # The environment of the tests that need the toolkits (window apps, installed frontends): no
+    # test runs the system interpreter. It needs SOLID_INSTALL_PYTHON, so a Python build.
+    if(SOLID_BUILD_PYTHON AND NOT SKBUILD)
+        solid_configure_test_venv()
+    endif()
     add_subdirectory(tests/cpp)
     if(SOLID_FRONTEND STREQUAL "qt")
         add_subdirectory(tests/qt)

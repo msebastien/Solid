@@ -6,9 +6,12 @@
 # skipped: the gate is `ctest -L window` AND an empty "The following tests did not run" list in
 # its summary (--no-tests=error only catches a label that matches no test).
 #
-# Each app runs in its own subprocess with a hard timeout (see test_windows.py). The apps are
-# not run with the interpreter of the build when it lacks the toolkit: test_windows.py picks
-# the first interpreter that has it (SOLID_WINDOW_PYTHON, the build one, /usr/bin/python3).
+# Each app runs in its own subprocess with a hard timeout (see test_windows.py). No test runs the
+# system interpreter: pytest runs in the virtual environment of the build (Python_EXECUTABLE, the
+# project .venv), which has no toolkit, and the apps run in <build>/test-venv
+# (cmake/SolidTestVenv.cmake), a virtual environment that sees the system packages. It is passed
+# as SOLID_WINDOW_PYTHON, and test_windows.py rejects any other interpreter. The cells of a
+# toolkit that the environment cannot import are not registered, with a warning.
 if(CMAKE_CXX_FLAGS MATCHES "-fsanitize=[a-z,]*(address|thread|memory|leak)")
     message(STATUS "Sanitizer build: the window tests are not registered")
     return()
@@ -36,6 +39,24 @@ if(NOT _pytest_result EQUAL 0)
     return()
 endif()
 
+# The environment of the apps and the toolkits it provides (cmake/SolidTestVenv.cmake). A toolkit
+# that is missing leaves its cells out, so that no app ever falls back to a system interpreter.
+set(_toolkit_gtk TRUE)
+set(_toolkit_qt TRUE)
+set(_toolkits gtk)
+if(TARGET solid_qt_viewer)
+    list(APPEND _toolkits qt)
+endif()
+foreach(_toolkit IN LISTS _toolkits)
+    solid_test_venv_probe(${_toolkit} _problem)
+    if(NOT _problem STREQUAL "")
+        set(_toolkit_${_toolkit} FALSE)
+        message(WARNING
+            "The test virtual environment cannot run the ${_toolkit} window tests: ${_problem}. "
+            "The ${_toolkit} window tests are not registered.")
+    endif()
+endforeach()
+
 set(_cache_dir "${CMAKE_BINARY_DIR}/test-cache")
 set(_tmp_dir "${CMAKE_BINARY_DIR}/test-tmp")
 set(_pycache_dir "${CMAKE_BINARY_DIR}/test-pycache")
@@ -45,6 +66,9 @@ set(_window_environment
     "${SOLID_PYTHON_ENVIRONMENT}"
     "SOLID_PYTHON_STAGING=${SOLID_PYTHON_STAGING}"
     "SOLID_APP_ID=${SOLID_APP_ID}"
+    # The interpreter of the apps, and no user site-packages: the environment sees the system ones.
+    "SOLID_WINDOW_PYTHON=${SOLID_TEST_VENV_PYTHON}"
+    "PYTHONNOUSERSITE=1"
     "XDG_CACHE_HOME=${_cache_dir}"
     "TMPDIR=${_tmp_dir}"
     "PYTHONPYCACHEPREFIX=${_pycache_dir}")
@@ -130,7 +154,7 @@ endif()
 set(_switching_tests)
 if(SOLID_SWITCHING_TESTS)
     foreach(_frontend IN ITEMS gtk qt)
-        if(TARGET solid_${_frontend}_package)
+        if(TARGET solid_${_frontend}_package AND _toolkit_${_frontend})
             foreach(_format IN ITEMS obj glb)
                 list(APPEND _cells "${_frontend}_app_switching|wayland-${_format}")
                 list(APPEND _switching_tests window.${_frontend}_app_switching.wayland-${_format})
@@ -142,6 +166,10 @@ foreach(_cell IN LISTS _cells)
     string(REPLACE "|" ";" _parts "${_cell}")
     list(GET _parts 0 _function)
     list(GET _parts 1 _id)
+    string(REGEX REPLACE "_.*" "" _cell_toolkit "${_function}")
+    if(NOT _toolkit_${_cell_toolkit})
+        continue()
+    endif()
     string(REPLACE "_window" "" _toolkit "${_function}")
     add_test(NAME window.${_toolkit}.${_id}
         COMMAND "${Python_EXECUTABLE}" -m pytest

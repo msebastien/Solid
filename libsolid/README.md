@@ -209,8 +209,13 @@ ctest --test-dir build-tsan -R viewer --no-tests=error
   subprocess, with a timeout.
 - GTK cells need PyGObject (GTK 4). Qt cells need PySide6 and `SOLID_FRONTEND=qt`. Without the
   plugin, the Qt cells report `SKIPPED` with the reason.
-- The interpreter is the first one that provides the toolkit, in this order: `SOLID_WINDOW_PYTHON`,
-  the build interpreter, `/usr/bin/python3`.
+- No test runs the system interpreter. pytest runs in the virtual environment of the build, and
+  the apps in `<build>/test-venv`, which CMake creates at configure time from `SOLID_INSTALL_PYTHON`
+  (`python -m venv --system-site-packages --without-pip`: nothing is downloaded or installed, and
+  the system PyGObject, PySide6, numpy and pydantic are visible). The apps run with
+  `PYTHONNOUSERSITE=1`, so `~/.local` is not. CMake passes the interpreter as
+  `SOLID_WINDOW_PYTHON`; the tests reject any other one. When that environment cannot be created or
+  cannot import a toolkit, CMake warns and does not register the cells of that toolkit.
 - Not registered under sanitizer presets.
 - **A skip is not a pass.** ctest still exits with 0 when tests are skipped. Check that the summary
   lists no skipped window test before you accept a `window` run.

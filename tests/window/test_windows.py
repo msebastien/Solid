@@ -8,10 +8,12 @@ A test is skipped, with the reason, only when the display server or the toolkit 
 Python bindings) is missing. A skip is NOT a pass: the gate is ``ctest -L window`` with
 nothing skipped.
 
-The apps run with the first interpreter that provides the toolkit: ``SOLID_WINDOW_PYTHON``, the
-interpreter running pytest, then ``/usr/bin/python3``. The toolkits are system packages and a
-virtual environment normally does not see them; the interpreter must also provide numpy and
-pydantic, and the environment (PYTHONPATH) must lead to the built libsolid.
+No test runs the system interpreter. The apps run with ``SOLID_WINDOW_PYTHON``, which CMake sets
+to the python of ``<build>/test-venv``: a virtual environment of the system interpreter that sees
+the system site-packages (the toolkits are system packages, the project ``.venv`` has none), but
+not the user ones (PYTHONNOUSERSITE=1). Any other interpreter is rejected, and so is a variable
+that is not set (pytest itself may run in the project ``.venv``). The interpreter must also
+provide numpy and pydantic, and the environment (PYTHONPATH) must lead to the built libsolid.
 """
 
 from __future__ import annotations
@@ -24,7 +26,6 @@ import signal
 import shutil
 import socket
 import subprocess
-import sys
 import tempfile
 from pathlib import Path
 from typing import Any
@@ -75,6 +76,7 @@ def _environment(extra: dict[str, str]) -> dict[str, str]:
     }
     env.setdefault("GLIBC_TUNABLES", "glibc.rtld.optional_static_tls=4096")
     env["PYTHONDONTWRITEBYTECODE"] = "1"
+    env["PYTHONNOUSERSITE"] = "1"  # the apps see the system packages, never ~/.local
     env["PYTHONUNBUFFERED"] = "1"
     stagings = [
         os.environ[name]
@@ -98,28 +100,46 @@ def _environment(extra: dict[str, str]) -> dict[str, str]:
     return env
 
 
+VENV_CHECK = (
+    "import sys\n"
+    "if sys.prefix == sys.base_prefix:\n"
+    "    sys.exit('it is not the interpreter of a virtual environment')\n"
+)
+"""Run before a probe: the interpreter of an app must belong to a virtual environment."""
+
+
 @functools.cache
 def _find_python(toolkit: str) -> tuple[str | None, str]:
-    """Return the first interpreter that imports the toolkit, or None with the reason."""
-    candidates: list[str] = []
-    for candidate in (os.environ.get("SOLID_WINDOW_PYTHON"), sys.executable, "/usr/bin/python3"):
-        if candidate and candidate not in candidates and Path(candidate).exists():
-            candidates.append(candidate)
-    failures: list[str] = []
-    for candidate in candidates:
-        probe = subprocess.run(
-            [candidate, "-c", TOOLKIT_PROBES[toolkit]],
-            env=_environment({}),
-            capture_output=True,
-            text=True,
-            timeout=60,
-            check=False,
+    """Return the interpreter of the apps if it imports the toolkit, else None and the reason.
+
+    The only candidate is ``SOLID_WINDOW_PYTHON``, the python of the test virtual environment:
+    never the interpreter running pytest nor a system one.
+    """
+    candidate = os.environ.get("SOLID_WINDOW_PYTHON")
+    if not candidate:
+        return None, (
+            "SOLID_WINDOW_PYTHON is not set: it must name the python of the test virtual "
+            "environment (<build>/test-venv/bin/python, see cmake/SolidTestVenv.cmake)"
         )
-        if probe.returncode == 0:
-            return candidate, ""
-        last_line = (probe.stderr.strip().splitlines() or ["no output"])[-1]
-        failures.append(f"{candidate}: {last_line}")
-    return None, "; ".join(failures) or "no interpreter found"
+    if not Path(candidate).exists():
+        return None, f"{candidate}: no such interpreter"
+    # Where Python looks for pyvenv.cfg. Checked before the interpreter is run, so that a system
+    # one never is.
+    location = Path(candidate).parent
+    if not any((directory / "pyvenv.cfg").is_file() for directory in (location, location.parent)):
+        return None, f"{candidate}: it is not the interpreter of a virtual environment"
+    probe = subprocess.run(
+        [candidate, "-c", VENV_CHECK + TOOLKIT_PROBES[toolkit]],
+        env=_environment({}),
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    if probe.returncode == 0:
+        return candidate, ""
+    last_line = (probe.stderr.strip().splitlines() or ["no output"])[-1]
+    return None, f"{candidate}: {last_line}"
 
 
 def _wayland_unavailable() -> str | None:
