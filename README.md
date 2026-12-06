@@ -91,8 +91,8 @@ build/bin/solid [MODEL...]
 ```
 
 Use a different build directory for each frontend (`-B build-gtk`, `-B build-qt`) if you want
-both at once. Configuration stops with the list of missing packages when the interpreter or the
-QML modules of a frontend are not found.
+both at once. Configuration stops when libf3d, the interpreter of a frontend or its QML modules are
+not found, and says which.
 
 ### Options
 
@@ -141,7 +141,7 @@ sudo pacman -S --needed cmake base-devel f3d libglvnd nanobind python-numpy pyth
 # GTK frontend
 sudo pacman -S --needed python-gobject libadwaita
 # Qt frontend (instead of the GTK packages)
-sudo pacman -S --needed pyside6 kirigami kirigami-addons ki18n kcoreaddons qqc2-desktop-style
+sudo pacman -S --needed qt6-base qt6-declarative pyside6 kirigami kirigami-addons ki18n kcoreaddons qqc2-desktop-style
 ```
 
 > **Warning: the distributions do not ship new enough versions yet.** Solid needs libf3d 4.0+ and
@@ -162,6 +162,7 @@ the table for what is not available there yet):
 | nanobind 3.1+ | `python3-nanobind` | `python3-nanobind` |
 | numpy, pydantic | `python3-numpy python3-pydantic` | `python3-numpy python3-pydantic` |
 | GTK frontend | `python3-gi gir1.2-gtk-4.0 gir1.2-adw-1` | `python3-gobject gtk4 libadwaita` |
+| Qt frontend: Qt development files | `qt6-base-dev qt6-declarative-dev` | `qt6-qtbase-devel qt6-qtdeclarative-devel` |
 | Qt frontend: PySide6 | `python3-pyside6.*` (the exact names were not confirmed) | `python3-pyside6` |
 | Qt frontend: KDE modules | `qml6-module-org-kde-kirigami qml6-module-org-kde-kirigamiaddons-formcard qml6-module-org-kde-kirigamiaddons-components` and the KI18n and KCoreAddons QML modules | `kf6-kirigami kf6-kirigami-addons kf6-ki18n kf6-kcoreaddons` |
 
@@ -205,7 +206,10 @@ cmake -B build-install-qt -DCMAKE_BUILD_TYPE=Release -DSOLID_BUILD_PYTHON=ON -DS
 cmake --build build-install-qt -j
 ```
 
-Configuration stops with the list of missing packages if one is absent. The tests are not built
+Configuration stops at the first missing build dependency (libf3d, the Python headers, nanobind).
+The Python packages that the installed application imports are checked too: a warning at
+configure time names what is missing, and `cmake --install` refuses before copying any file.
+The tests are not built
 (`SOLID_BUILD_TESTS` is `OFF` by default) and are never installed.
 
 **3. Install**, either for your user only (no root, nothing outside `~/.local`) or for every user
@@ -219,7 +223,7 @@ cmake --install build-install-gtk          # or build-install-qt
 sudo cmake --install build-install-gtk     # or build-install-qt
 ```
 
-The install prints each file it copies and the prefix it chose. It never writes to `~/.config`:
+The install prints each file it copies and, except with `DESTDIR`, the prefix it chose. It never writes to `~/.config`:
 your preferences are only created by the application, when you change them.
 
 **4. Refresh the caches and run.** The install does not run these commands. For a local install:
@@ -229,8 +233,10 @@ update-desktop-database ~/.local/share/applications
 gtk-update-icon-cache -f -t ~/.local/share/icons/hicolor
 ```
 
-After a system-wide install, run the same two commands on `/usr/local/share` with `sudo`, then
-`sudo ldconfig`. Then start Solid from your application menu (log out and in if the entry does not
+`gtk-update-icon-cache` and `update-desktop-database` come with the GTK 3 tools and
+`desktop-file-utils` packages; skip a command your system does not have. After a system-wide
+install, run the same two commands on `/usr/local/share` with `sudo`. `ldconfig` is not needed
+to run Solid, only for other programs that link `libsolid`. Then start Solid from your application menu (log out and in if the entry does not
 show up), or from a terminal:
 
 ```sh
@@ -245,6 +251,7 @@ install](#removing-an-install) for the system-wide case and what is kept):
 xargs -d '\n' rm -f < build-install-gtk/install_manifest_local.txt
 rm -rf ~/.local/lib/io.github.msebastien.Solid ~/.local/share/io.github.msebastien.Solid
 update-desktop-database ~/.local/share/applications
+gtk-update-icon-cache -f -t ~/.local/share/icons/hicolor
 ```
 
 **One frontend per prefix.** Both frontends install the same launcher `bin/solid`, desktop entry,
@@ -252,7 +259,9 @@ icons, `default-settings.json`, `solid_common` and libsolid. Installing the seco
 replaces the menu entry and leaves the first one's own files behind. Remove the installed frontend
 before installing the other, and keep one build directory per frontend: a build directory has one
 list of installed files per scope, which a later install of that directory overwrites. To update
-Solid, pull the sources, build again and run the same install command.
+Solid, pull the sources, build again and run the same install command. A reinstall overwrites the
+list of installed files, so files that a newer version no longer installs stay behind: remove
+the old install first (step 5) if you want a clean tree.
 
 ### Build for an install
 
@@ -368,8 +377,9 @@ gtk-update-icon-cache -f -t ~/.local/share/icons/hicolor
 ```
 
 After a **system-wide** install, run the same commands on `/usr/local/share` with `sudo`, then run
-`sudo ldconfig` to refresh the linker cache. Whether `/usr/local/lib` is searched depends on the
-distribution's linker configuration. The install does not run these commands.
+`sudo ldconfig` only if other programs link `libsolid` (Solid itself does not need it). Whether
+`/usr/local/lib` is searched depends on the distribution's linker configuration. The install does
+not run these commands.
 
 ### Using libsolid from another program
 
