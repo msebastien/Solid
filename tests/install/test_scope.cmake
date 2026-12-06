@@ -5,6 +5,7 @@ include("${CMAKE_CURRENT_LIST_DIR}/install_common.cmake")
 
 solid_test_setup(scope)
 set(_path "$ENV{PATH}")
+execute_process(COMMAND id -u OUTPUT_VARIABLE _real_uid OUTPUT_STRIP_TRAILING_WHITESPACE)
 foreach(_uid IN ITEMS 0 1000)
     file(WRITE "${SOLID_SCRATCH}/uid${_uid}/id" "#!/bin/sh\necho ${_uid}\n")
     file(CHMOD "${SOLID_SCRATCH}/uid${_uid}/id"
@@ -14,10 +15,10 @@ set(_home "$ENV{HOME}")
 set(_default_dirs "bin;lib;include;share;share")
 
 # solid_case(<description> UID <uid> [PREFIX <prefix>] [DESTDIR <dir>] [HOME <dir>|NOHOME] [APPLICATION]
-#            [USER_SCOPE <ON|OFF>] [DIRS <dir>...] EXPECT <regex>|FAIL <regex>)
+#            [ALLOW_USER_OWNED] [USER_SCOPE <ON|OFF>] [DIRS <dir>...] EXPECT <regex>|FAIL <regex>)
 # Without PREFIX the prefix is empty, as CMake passes "/".
 function(solid_case description)
-    cmake_parse_arguments(PARSE_ARGV 1 ARG "NOHOME;APPLICATION" "UID;PREFIX;DESTDIR;HOME;USER_SCOPE;EXPECT;FAIL"
+    cmake_parse_arguments(PARSE_ARGV 1 ARG "NOHOME;APPLICATION;ALLOW_USER_OWNED" "UID;PREFIX;DESTDIR;HOME;USER_SCOPE;EXPECT;FAIL"
         "DIRS")
     if(NOT DEFINED ARG_USER_SCOPE)
         set(ARG_USER_SCOPE ON)
@@ -29,6 +30,10 @@ function(solid_case description)
     unset(ENV{DESTDIR})
     if(DEFINED ARG_DESTDIR)
         set(ENV{DESTDIR} "${ARG_DESTDIR}")
+    endif()
+    unset(ENV{SOLID_INSTALL_ALLOW_USER_OWNED_PREFIX})
+    if(ARG_ALLOW_USER_OWNED)
+        set(ENV{SOLID_INSTALL_ALLOW_USER_OWNED_PREFIX} 1)
     endif()
     set(ENV{HOME} "${_home}")
     if(DEFINED ARG_HOME)
@@ -108,3 +113,30 @@ solid_case("a ':' in a prefix with DESTDIR is refused too" UID 1000 PREFIX /opt/
     DESTDIR /some/stage FAIL "holds a ':'")
 solid_case("a ':' in the prefix is fine for the library alone" UID 1000 PREFIX /opt/a:b
     EXPECT "scope=local prefix=/opt/a:b ")
+
+# As root, files must not be created in the directory of a user. The scratch directory belongs to
+# whoever runs the tests, which stands for that user (the cases are skipped when it is root).
+if(_real_uid EQUAL 0)
+    message(STATUS "SOLID: the tests run as root, so the directories of a user cannot be made: "
+        "the cases of a root install into them are not run")
+else()
+    file(MAKE_DIRECTORY "${SOLID_SCRATCH}/userdir/.local")
+    file(CREATE_LINK "${SOLID_SCRATCH}/userdir" "${SOLID_SCRATCH}/userlink" SYMBOLIC)
+    solid_case("root refuses a prefix in the directory of a user" UID 0
+        PREFIX "${SOLID_SCRATCH}/userdir/.local"
+        FAIL "refusing to install as root into '${SOLID_SCRATCH}/userdir/.local'.*Nothing was installed")
+    solid_case("root refuses a prefix that does not exist yet below one" UID 0
+        PREFIX "${SOLID_SCRATCH}/userdir/new/a/b" FAIL "refusing to install as root")
+    solid_case("root refuses a prefix that is a link into one" UID 0
+        PREFIX "${SOLID_SCRATCH}/userlink/.local" FAIL "refusing to install as root")
+    solid_case("root refuses a library directory in one, with a prefix of root" UID 0
+        PREFIX /usr/local DIRS bin "${SOLID_SCRATCH}/userdir/lib" include
+        FAIL "refusing to install as root into '${SOLID_SCRATCH}/userdir/lib'")
+    solid_case("root may be told that it is meant" UID 0 PREFIX "${SOLID_SCRATCH}/userdir/.local"
+        ALLOW_USER_OWNED EXPECT "scope=system prefix=${SOLID_SCRATCH}/userdir/\\.local ")
+    solid_case("root with DESTDIR may write below a user's directory (packaging)" UID 0
+        PREFIX /usr/local DESTDIR "${SOLID_SCRATCH}/userdir" EXPECT "scope=destdir ")
+    solid_case("a user may install in their own directory" UID 1000
+        PREFIX "${SOLID_SCRATCH}/userdir/.local"
+        EXPECT "scope=local prefix=${SOLID_SCRATCH}/userdir/\\.local ")
+endif()

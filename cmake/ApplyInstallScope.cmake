@@ -8,7 +8,7 @@
 # CMAKE_INSTALL_PREFIX that every later rule installs to, absolute and normalized.
 #
 # | DESTDIR set (packaging) | prefix unchanged                              |
-# | root                    | prefix unchanged (default /usr/local)         |
+# | root                    | prefix unchanged (default /usr/local), refused in a directory of a user |
 # | anyone else             | /usr/local becomes ~/.local, others unchanged |
 
 # Included by several directories of one install: decide once.
@@ -51,6 +51,30 @@ function(solid_make_install_directory directory)
             GROUP_READ GROUP_EXECUTE
             WORLD_READ WORLD_EXECUTE)
     endforeach()
+endfunction()
+
+# Sets <out> to the numeric owner of <path>, or, when it does not exist yet, of its closest
+# existing parent (what the install would create files in), and <out>_PATH to that directory.
+# Symbolic links are followed: a prefix that points into a user's directory belongs to the user.
+function(solid_path_owner path out)
+    cmake_path(ABSOLUTE_PATH path BASE_DIRECTORY "/")
+    while(NOT EXISTS "${path}")
+        cmake_path(GET path PARENT_PATH _parent)
+        if(_parent STREQUAL "" OR _parent STREQUAL path)
+            break()
+        endif()
+        set(path "${_parent}")
+    endwhile()
+    execute_process(COMMAND stat -L -c %u "${path}"
+        OUTPUT_VARIABLE _owner OUTPUT_STRIP_TRAILING_WHITESPACE
+        RESULT_VARIABLE _result ERROR_QUIET)
+    if(NOT _result EQUAL 0 OR NOT _owner MATCHES "^[0-9]+$")
+        message(FATAL_ERROR
+            "Solid: `stat` failed on '${path}', so the owner of the install directory cannot be "
+            "checked")
+    endif()
+    set(${out} "${_owner}" PARENT_SCOPE)
+    set(${out}_PATH "${path}" PARENT_SCOPE)
 endfunction()
 
 # The launcher of an installed application holds the prefix in a PYTHONPATH, where a ":" cannot be
@@ -135,6 +159,32 @@ if(NOT _solid_reserved STREQUAL "")
         "(AGENTS.md section 7, \"Installation\"): an application built by hand must not be "
         "installed there. Prefix received: '${CMAKE_INSTALL_PREFIX}'. Use the default prefix "
         "(~/.local, or /usr/local with sudo), or set DESTDIR when packaging.")
+endif()
+
+# As root, nothing may be created in a directory of another user: the files would belong to root
+# there, and the user could neither change nor remove them (`sudo cmake --install --prefix
+# ~/.local`). The directories checked are the ones the install creates files in.
+if(_solid_uid EQUAL 0 AND NOT "$ENV{SOLID_INSTALL_ALLOW_USER_OWNED_PREFIX}" STREQUAL "1")
+    set(_solid_checked "${_solid_prefix}")
+    foreach(_solid_dir IN LISTS SOLID_GUARDED_DIRS)
+        cmake_path(ABSOLUTE_PATH _solid_dir BASE_DIRECTORY "${_solid_prefix}")
+        solid_normalize_install_path("${_solid_dir}" _solid_dir)
+        list(APPEND _solid_checked "${_solid_dir}")
+    endforeach()
+    list(REMOVE_DUPLICATES _solid_checked)
+    foreach(_solid_dir IN LISTS _solid_checked)
+        solid_path_owner("${_solid_dir}" _solid_owner)
+        if(NOT _solid_owner EQUAL 0)
+            message(FATAL_ERROR
+                "Solid: refusing to install as root into '${_solid_dir}': '${_solid_owner_PATH}' "
+                "belongs to the user with id ${_solid_owner}, and the files would be created "
+                "there as root, where that user could not change or remove them. Run the install "
+                "without sudo (it installs under ~/.local by default), or choose a directory "
+                "that belongs to root. Prefix received: '${CMAKE_INSTALL_PREFIX}'. Nothing was "
+                "installed. To install here anyway, set SOLID_INSTALL_ALLOW_USER_OWNED_PREFIX=1 "
+                "in the environment.")
+        endif()
+    endforeach()
 endif()
 
 solid_check_prefix_colon("${_solid_prefix}")
