@@ -9,6 +9,7 @@ nanobind) are built from the same library.
 
 - [Architecture](#architecture)
 - [Building](#building)
+- [Installing](#installing-libsolid)
 - [Running the tests](#running-the-tests)
 - [Python import and GLIBC_TUNABLES](#python-import-and-glibc_tunables)
 - [Integration notes](#integration-notes)
@@ -142,6 +143,7 @@ All presets use clang++ and `SOLID_WARNINGS_AS_ERRORS=ON`. All but `release` set
 | `Python_EXECUTABLE` | `SOLID_INSTALL_PYTHON` | Interpreter that builds the Python binding. For development, set it to `<project>/.venv/bin/python`: the flag is needed even with the environment activated. A tree built with a virtual environment cannot be installed. |
 | `SOLID_INSTALL_PYTHON` | `/usr/bin/python3` | Interpreter that runs an installed Solid, with numpy and pydantic installed system-wide. It is not looked up on `PATH`. |
 | `SOLID_INSTALL_PYTHONDIR` | its platlib | With `SOLID_FRONTEND=none`, directory of the installed `libsolid` Python package, relative to the prefix. |
+| `SOLID_INSTALL_USER_SCOPE` | `ON` | Without root, `/usr/local` (the default prefix, or `--prefix /usr/local`) becomes `~/.local`. `OFF` keeps `/usr/local`. |
 
 At run time, the `SOLID_PLUGIN_PATH` environment variable adds plugin directories (colon-separated).
 
@@ -169,6 +171,54 @@ cmake --preset debug -DSOLID_BUILD_PYTHON=ON -DSOLID_FRONTEND=qt \
       -DPython_EXECUTABLE="$PWD/.venv/bin/python"
 cmake --build build -j
 ```
+
+## Installing libsolid
+
+`cmake --install` installs libsolid in three components, and the Python package in a fourth:
+
+| Component | Contents |
+| --- | --- |
+| `Runtime` | `libsolid.so.0.1.0` and its SONAME link `libsolid.so.0`. |
+| `Development` | The headers in `include/solid/`, the link name `libsolid.so`, the CMake package (`lib/cmake/Solid/`) and `lib/pkgconfig/solid.pc`. |
+| `Python` | The `libsolid` Python package (`_core.abi3.so` and the Python sources). |
+
+Install the library alone with `cmake --install build-install --component Runtime`. The scopes,
+the prefixes and the Python interpreter of an install are described in the root
+[README](../README.md#install). The Python package needs the same `GLIBC_TUNABLES` as the build
+tree (see [Python import and GLIBC_TUNABLES](#python-import-and-glibc_tunables)).
+
+```sh
+cmake -B build-install -DCMAKE_BUILD_TYPE=Release -DSOLID_BUILD_PYTHON=ON
+cmake --build build-install -j
+cmake --install build-install      # ~/.local without root, /usr/local with sudo
+```
+
+### CMake
+
+```cmake
+find_package(Solid 0.1 CONFIG REQUIRED)
+target_link_libraries(my_app PRIVATE Solid::solid)
+```
+
+The package is compatible within its minor version (`SameMinorVersion`). After a local install,
+set `CMAKE_PREFIX_PATH=$HOME/.local`. `Solid::solid` requires C++23.
+
+### pkg-config
+
+```sh
+PKG_CONFIG_PATH="$HOME/.local/lib/pkgconfig" \
+    c++ -std=c++23 main.cpp $(pkg-config --cflags --libs solid) -o my_app
+```
+
+The `.pc` file does not add `-std=c++23`: the consumer passes it. The library needs libf3d 4.0 at
+run time, from the system.
+
+### Run path
+
+The dynamic linker does not search `~/.local/lib`. A CMake program records the library directory
+in its run path, so it finds `libsolid.so.0` where it was installed. A pkg-config program records
+nothing: add `-Wl,-rpath,$HOME/.local/lib` to its link line, or set
+`LD_LIBRARY_PATH=$HOME/.local/lib` when running it.
 
 ## Running the tests
 
@@ -225,7 +275,7 @@ ctest --test-dir build-tsan -R viewer --no-tests=error
 | `window.gtk.wayland` | GTK | `GDK_BACKEND=wayland` | 1 |
 | `window.gtk.x11` | GTK | `GDK_BACKEND=x11` | 1 |
 | `window.gtk.x11-scale2` | GTK | `GDK_BACKEND=x11`, `GDK_SCALE=2` | 2 |
-| `window.gtk_app.wayland`, `.x11`, `.x11-scale2` | The real GTK frontend (`SOLID_FRONTEND=gtk`), same environments | 1, 1, 2 |
+| `window.gtk_app.wayland`, `.x11`, `.x11-scale2` | GTK | The real GTK frontend (`SOLID_FRONTEND=gtk`), same environments | 1, 1, 2 |
 | `window.gtk_app_renderer.*`, `window.gtk_app_user_disable.*`, `window.gtk_app_no_gl.*`, `window.gtk_app_prime.*` | GTK | The real GTK frontend with `GSK_RENDERER`, `GDK_DISABLE` or PRIME offload set (see [tests/README.md](../tests/README.md)) | 1 |
 | `window.gtk_app_switching.*`, `window.qt_app_switching.*` (optional: `SOLID_SWITCHING_TESTS`) | GTK, Qt | Responsiveness of the real frontends while browsing very large OBJ and glTF models (see [tests/README.md](../tests/README.md)) | 1 |
 | `window.qt.wayland` | Qt | `QT_QPA_PLATFORM=wayland` | 1 |
@@ -250,9 +300,10 @@ more static TLS than glibc reserves by default. Without the tunable, the import 
 - Setting `os.environ` from Python is too late: glibc reads the tunable at startup.
 - `LD_PRELOAD` of jemalloc is rejected: it would replace the allocator of the whole process.
 - ctest sets the variable for the Python and window tests. The C++ test environment does not set it.
-- The GTK frontend has a launcher in the build tree (`build/bin/solid`, see
-  [src/gtk/README.md](../src/gtk/README.md)) that sets it. Any other application that imports
-  `libsolid` must set the variable itself.
+- The frontends have a launcher that sets it, in the build tree (`build/bin/solid`) and after an
+  install (`<prefix>/bin/solid`); see [src/gtk/README.md](../src/gtk/README.md) and
+  [src/qt/README.md](../src/qt/README.md). Any other application that imports the installed
+  `libsolid` package must set the variable itself.
 
 ## Integration notes
 
@@ -588,8 +639,9 @@ rendering and release stay off the GUI thread.
 - **Sanitizers and Python:** the Python and window tests are not registered under ASan or TSan.
 - **Plugin install:** `cmake --install` puts the plugin (`libsolid_qt_viewer.so`, `qmldir` and the
   type information) in `<prefix>/lib/<app ID>/qml/Solid/Viewer`, with a run path that finds
-  `libsolid.so`; add `<prefix>/lib/<app ID>/qml` to the QML import path to use it. From the build
-  tree, use `SOLID_QML_IMPORT_PATH`.
+  `libsolid.so` (see [Installing libsolid](#installing-libsolid)). The installed Qt application
+  adds `<prefix>/lib/<app ID>/qml` to its QML import path. From the build tree, use
+  `SOLID_QML_IMPORT_PATH`.
 - **Qt window cells:** they are registered only when the build has what they run. The bare view
   cells (`window.qt.*`) need `TARGET solid_qt_viewer` (`SOLID_FRONTEND=qt`); the cells of the real
   application (`window.qt_app.*`) also need `TARGET solid_qt_package` (the Python binding:

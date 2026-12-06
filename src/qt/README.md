@@ -29,7 +29,7 @@ build/bin/solid [MODEL...]
 | Requirement | Notes |
 | --- | --- |
 | Qt 6.8+ | Core, Gui, Qml, Quick, QuickControls2, OpenGL, Widgets, Network. |
-| PySide6, numpy, pydantic | For the interpreter that runs the app. The project `.venv` has no PySide6 (a system package), so CMake uses the first interpreter that has everything: `-DSOLID_QT_PYTHON`, then `Python_EXECUTABLE`, then `/usr/bin/python3`. |
+| PySide6, numpy, pydantic | For the interpreter that runs the app. The project `.venv` has no PySide6 (a system package), so CMake uses the first interpreter that has everything: `-DSOLID_QT_PYTHON`, then `Python_EXECUTABLE`, then `/usr/bin/python3`. An install always uses `SOLID_INSTALL_PYTHON` (`/usr/bin/python3` by default). |
 | Kirigami, Kirigami Addons (FormCard), KI18n, KCoreAddons | QML modules, checked at configure time (Arch: `kirigami`, `kirigami-addons`, `ki18n`, `kcoreaddons`). |
 | `qqc2-desktop-style` | Recommended. It gives the Breeze look (`org.kde.desktop`). Without it the app runs with the Fusion style, and only the look differs. `QT_QUICK_CONTROLS_STYLE` overrides the choice. |
 | `qmllint` (`qt6-tools`) | Only for the `qt.qmllint` check. |
@@ -38,6 +38,31 @@ The launcher `build/bin/solid` sets `GLIBC_TUNABLES=glibc.rtld.optional_static_t
 interpreter starts (see [libsolid/README.md](../../libsolid/README.md#python-import-and-glibc_tunables)),
 the `PYTHONPATH` of the build tree, and `XDG_DATA_DIRS` so that KI18n finds the compiled
 translations. Do not run `python -m solid_qt` by hand without them.
+
+### Installing
+
+An install uses the system Python only (`SOLID_INSTALL_PYTHON`, `/usr/bin/python3` by default),
+and the packages of the table above must be installed for it. The commands and the prefixes are
+in the root [README](../../README.md#install):
+
+```sh
+cmake -B build-install -DCMAKE_BUILD_TYPE=Release -DSOLID_BUILD_PYTHON=ON -DSOLID_FRONTEND=qt
+cmake --build build-install -j
+sudo cmake --install build-install    # /usr/local/bin/solid, and the files below
+solid
+```
+
+Without root, `cmake --install build-install` installs under `~/.local` (`~/.local/bin/solid`).
+The Qt frontend installs, in component `Application`: the QML plugin `Solid.Viewer` under
+`lib/<app ID>/qml/Solid/Viewer` (with a run path that finds `libsolid.so` for any prefix); the
+packages `solid_common` and `solid_qt` with their `_config.py`, the QML files under
+`share/<app ID>/qml`, `default-settings.json` under `share/<app ID>`, the launcher `bin/solid`, the
+desktop entry, the metainfo, the icons and the translations. The `libsolid` Python package goes to
+`lib/<app ID>/python` (component `Python`). The launcher starts `SOLID_INSTALL_PYTHON` and does not
+use a virtual environment.
+
+The plugin is also built and installed without the Python binding (`SOLID_BUILD_PYTHON=OFF`);
+then there is no application.
 
 ## Features
 
