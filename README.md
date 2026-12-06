@@ -315,7 +315,9 @@ The prefix is decided when `cmake --install` runs, not at configure time:
 - The directories of the distribution's package manager are refused, unless `DESTDIR` is set. A
   prefix of `/` or `/usr`, and any install directory below `/bin`, `/sbin`, `/lib`, `/lib64`,
   `/etc` or `/usr/{bin,sbin,lib,lib64,share,include}`, stops the install with an error. Nothing is
-  copied.
+  copied. A symbolic link is followed (also one that leads nowhere yet, and a `..` after a link),
+  so a prefix that is a link to `/usr` is refused too. A `DESTDIR` that is a link to `/` counts as
+  unset.
 - **Do not use `sudo` for a prefix in your home.** As root, the install refuses to create files in
   a directory that belongs to another user (the prefix, or any install directory, or its closest
   existing parent; a symbolic link is followed). `sudo cmake --install build --prefix ~/.local`

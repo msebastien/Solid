@@ -153,3 +153,31 @@ else()
         PREFIX "${SOLID_SCRATCH}/userdir/.local"
         EXPECT "scope=local prefix=${SOLID_SCRATCH}/userdir/\\.local ")
 endif()
+
+# Symbolic links are followed: a prefix that is a link to a reserved directory is that directory.
+# The links are made in the scratch directory, and point at directories of the system that exist
+# everywhere (nothing is written there: the decision alone is run).
+set(_links "${SOLID_SCRATCH}/links")
+file(MAKE_DIRECTORY "${_links}")
+foreach(_pair IN ITEMS "usr=/usr" "etc=/etc" "usrlib=/usr/lib" "root=/" "dangling=/usr/share/solid-test-none")
+    string(REGEX MATCH "^([^=]+)=(.*)$" _unused "${_pair}")
+    file(CREATE_LINK "${CMAKE_MATCH_2}" "${_links}/${CMAKE_MATCH_1}" SYMBOLIC)
+endforeach()
+solid_case("a prefix that is a link to /usr is reserved" UID 1000 PREFIX "${_links}/usr"
+    FAIL "'${_links}/usr' leads to '/usr', which is reserved")
+solid_case("a prefix that is a link to /etc is reserved" UID 0 PREFIX "${_links}/etc"
+    FAIL "leads to '/etc', which is reserved")
+solid_case("a prefix below a link to /usr/lib is reserved" UID 1000 PREFIX "${_links}/usrlib/solid/x"
+    FAIL "leads to '/usr/lib/solid/x', which is reserved")
+solid_case("a link that does not lead anywhere is followed" UID 1000 PREFIX "${_links}/dangling"
+    FAIL "leads to '/usr/share/solid-test-none', which is reserved")
+solid_case("a link followed by .. is resolved first" UID 1000 PREFIX "${_links}/usrlib/.."
+    FAIL "leads to '/usr', which is reserved")
+solid_case("a directory below a link to /usr/lib is reserved" UID 0 PREFIX /usr/local
+    DIRS bin "${_links}/usrlib" include FAIL "leads to '/usr/lib', which is reserved")
+solid_case("a prefix below a link to /usr, but outside of its reserved directories, is accepted"
+    UID 0 PREFIX "${_links}/usr/local" EXPECT "scope=system prefix=${_links}/usr/local ")
+solid_case("a DESTDIR that is a link to / counts as unset" UID 1000 PREFIX /usr DESTDIR "${_links}/root"
+    FAIL "'/usr' is reserved")
+solid_case("a DESTDIR that is a link to /usr is a staging root, as any directory" UID 1000
+    PREFIX /usr DESTDIR "${_links}/usr" EXPECT "scope=destdir prefix=/usr ")
