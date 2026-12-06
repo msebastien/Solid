@@ -144,6 +144,12 @@ sudo pacman -S --needed python-gobject libadwaita
 sudo pacman -S --needed pyside6 kirigami kirigami-addons ki18n kcoreaddons qqc2-desktop-style
 ```
 
+> **Warning: the distributions do not ship new enough versions yet.** Solid needs libf3d 4.0+ and
+> nanobind 3.1+. Ubuntu (up to 26.10), Debian and Fedora (up to 45) ship libf3d 3.x and nanobind
+> 2.x, so the build stops at configure time on a fresh install of those distributions. See the
+> first note below the table for what to do. Arch Linux is the only distribution known to be new
+> enough (f3d 4.0 may still be in `extra-testing`).
+
 On **Ubuntu or Debian**, and on **Fedora**, the packages are named as follows (see the notes below
 the table for what is not available there yet):
 
@@ -162,14 +168,22 @@ the table for what is not available there yet):
 Notes on that table:
 
 - **Versions are the catch.** Solid needs libf3d 4.0+ and nanobind 3.1+. When this was checked,
-  Ubuntu 26.04 packaged nanobind 2.11 and f3d 3.1 (in 25.10), and Fedora 43 and 44 packaged nanobind
-  2.8 to 2.12 and f3d 3.3 to 3.4. Those are too old. The same goes for Debian. Until your distribution
-  ships newer ones, build and install libf3d 4.0 (see [its installation
-  guide](https://github.com/f3d-app/f3d/blob/master/doc/user/INSTALLATION.md)) and nanobind 3.1 from source into a prefix such as
-  `~/.local`, and point CMake at them with `-DCMAKE_PREFIX_PATH=$HOME/.local` (nanobind: also
-  `-Dnanobind_DIR=<its cmake directory>`). Do not put them under the Solid source or build
-  directory, and not in a virtual environment: the install refuses those. On Arch Linux the
-  packages are new enough.
+  the newest packages were nanobind 2.11 and f3d 3.4 on Ubuntu 26.10 (26.04 has the same nanobind),
+  nanobind 2.12 and f3d 3.5 on Fedora 45, and nanobind 2.12 and f3d 3.4 on Debian unstable. Those
+  are too old, and no distribution but Arch Linux had f3d 4.0 or nanobind 3.1. Check
+  `apt policy` or `dnf info` first: newer versions will arrive, Fedora probably first. Until
+  then, pick one of these:
+  1. **A third-party repository**, if one provides both packages at the required versions: a
+     [PPA](https://documentation.ubuntu.com/launchpad/user/reference/packaging/ppas/ppa/) on
+     Ubuntu (`sudo add-apt-repository ppa:<owner>/<name>`, then `sudo apt update`) or a COPR on
+     Fedora (`sudo dnf copr enable <owner>/<project>`). **None was found when this was written**, so
+     the project cannot recommend a particular one. Add only a repository you trust: its packages
+     replace system packages and are installed as root.
+  2. **Build them from source** into a prefix such as `~/.local`: libf3d 4.0 (see [its installation
+     guide](https://github.com/f3d-app/f3d/blob/master/doc/user/INSTALLATION.md)) and nanobind 3.1.
+     Point CMake at them with `-DCMAKE_PREFIX_PATH=$HOME/.local` (nanobind: also
+     `-Dnanobind_DIR=<its cmake directory>`). Do not put them under the Solid source or build
+     directory, and not in a virtual environment: the install refuses those.
 - GTK and libadwaita are recent enough on Ubuntu 26.04 (GTK 4.22, libadwaita 1.9) and Fedora 43
   (libadwaita 1.8). Older releases, such as Ubuntu 24.04 (GTK 4.14), do not qualify.
 - The package names were found in the distributions' package indexes, but only Arch Linux was
