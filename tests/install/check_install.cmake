@@ -1,5 +1,6 @@
 # Checks of the content of the tree that test_system.cmake installed into <build>/test-destdir.
 include("${CMAKE_CURRENT_LIST_DIR}/install_common.cmake")
+include("${CMAKE_CURRENT_LIST_DIR}/check_frontend.cmake")
 
 solid_test_setup(checks)
 set(_destdir "${SOLID_BINARY_DIR}/test-destdir")
@@ -8,6 +9,13 @@ set(_prefix "${_destdir}/${_relative_prefix}")
 
 solid_expected_files(_files)
 solid_check_files("${_prefix}" "${_files}")
+
+# The files that name paths name the install, and the compiled ones (the resource bundle, the
+# catalogs) hold no path of the source or the build tree either: the loop below reads the text.
+solid_check_frontend("${_prefix}" "${SOLID_CONFIGURED_PREFIX}")
+foreach(_directory IN ITEMS "${SOLID_SOURCE_DIR}" "${SOLID_BINARY_DIR}")
+    solid_check_no_text("${_prefix}" "${_directory}")
+endforeach()
 
 foreach(_file IN LISTS _files)
     set(_path "${_prefix}/${_file}")

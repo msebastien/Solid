@@ -1,6 +1,8 @@
 """Fill the MIME types of the desktop file from the formats that libsolid can load.
 
-Usage: ``make_desktop.py TEMPLATE OUTPUT``. Run at build time, with libsolid importable.
+Usage: ``make_desktop.py TEMPLATE OUTPUT [TEMPLATE OUTPUT]...``. Run at build time, with libsolid
+importable. Each template is filled and written to the output that follows it: libsolid is
+initialized once for all of them.
 """
 
 from __future__ import annotations
@@ -16,15 +18,14 @@ def main(arguments: list[str]) -> int:
     """Write the desktop file.
 
     Args:
-        arguments: ``[TEMPLATE, OUTPUT]``.
+        arguments: ``[TEMPLATE, OUTPUT, ...]``: pairs of a template and the file to write.
 
     Returns:
         The exit status.
     """
-    if len(arguments) != 2:
+    if not arguments or len(arguments) % 2 != 0:
         print(__doc__, file=sys.stderr)
         return 2
-    template, output = Path(arguments[0]), Path(arguments[1])
     libsolid.Runtime.initialize()
 
     def navigable(extension: str) -> bool:
@@ -37,10 +38,12 @@ def main(arguments: list[str]) -> int:
         for mime in build_file_filter(libsolid.Runtime.supported_formats(), navigable).mime_types
         if mime.startswith("model/")
     )
-    text = template.read_text(encoding="utf-8")
-    text = text.replace("@SOLID_MIME_TYPES@", "".join(f"{mime};" for mime in mime_types))
-    output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text(text, encoding="utf-8")
+    mime_list = "".join(f"{mime};" for mime in mime_types)
+    for template, output in zip(arguments[0::2], arguments[1::2], strict=True):
+        text = Path(template).read_text(encoding="utf-8")
+        text = text.replace("@SOLID_MIME_TYPES@", mime_list)
+        Path(output).parent.mkdir(parents=True, exist_ok=True)
+        Path(output).write_text(text, encoding="utf-8")
     return 0
 
 

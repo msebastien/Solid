@@ -1,0 +1,138 @@
+# Checks of the frontend that an installed tree holds, by reading its files: no program runs.
+# Included after install_common.cmake. The run-time checks are in test_frontend.cmake.
+
+# Fails unless <file> holds the line <line> exactly once.
+function(solid_check_line file line)
+    file(STRINGS "${file}" _lines)
+    set(_count 0)
+    foreach(_candidate IN LISTS _lines)
+        if(_candidate STREQUAL "${line}")
+            math(EXPR _count "${_count} + 1")
+        endif()
+    endforeach()
+    if(NOT _count EQUAL 1)
+        message(FATAL_ERROR "${file} must hold the line '${line}' once, but holds it ${_count} times")
+    endif()
+endfunction()
+
+# Fails if one of the files below <root> that is not an ELF file holds <needle>, binary files
+# included (searched as hexadecimal).
+function(solid_check_no_text root needle)
+    string(HEX "${needle}" _hex)
+    file(GLOB_RECURSE _files LIST_DIRECTORIES false "${root}/*")
+    foreach(_file IN LISTS _files)
+        if(IS_SYMLINK "${_file}")
+            continue()
+        endif()
+        file(READ "${_file}" _magic LIMIT 4 HEX)
+        if(_magic STREQUAL "7f454c46")
+            continue()
+        endif()
+        file(READ "${_file}" _content HEX)
+        # Two hexadecimal digits make a byte: a match is only one at an even offset.
+        set(_offset 0)
+        string(FIND "${_content}" "${_hex}" _found)
+        while(NOT _found EQUAL -1)
+            math(EXPR _position "${_offset} + ${_found}")
+            math(EXPR _odd "${_position} % 2")
+            if(_odd EQUAL 0)
+                message(FATAL_ERROR "${_file} holds '${needle}'")
+            endif()
+            math(EXPR _skip "${_found} + 1")
+            math(EXPR _offset "${_offset} + ${_skip}")
+            string(SUBSTRING "${_content}" ${_skip} -1 _content)
+            string(FIND "${_content}" "${_hex}" _found)
+        endwhile()
+    endforeach()
+endfunction()
+
+# solid_check_frontend(<root> <prefix>)
+#
+# Checks the application installed below <root>, where <prefix> is the prefix that the installed
+# files name: <root> itself for a local install, <DESTDIR><prefix> for a packaging one. The files
+# that name paths must name the prefix of the install and exist there, never the source or the
+# build tree, and must be complete (no placeholder left).
+function(solid_check_frontend root prefix)
+    if(NOT SOLID_FRONTEND STREQUAL "gtk" OR NOT SOLID_BUILD_PYTHON)
+        return()
+    endif()
+    set(_pkgdata "${SOLID_PKGDATADIR}")
+    set(_python "${root}/${_pkgdata}/python")
+
+    # _config.py: the three files that the frontend reads, at their installed place.
+    set(_config "${_python}/solid_gtk/_config.py")
+    set(_expected_RESOURCE_FILE "${prefix}/${_pkgdata}/solid.gresource")
+    set(_expected_LOCALE_DIR "${prefix}/${SOLID_DATAROOTDIR}/locale")
+    set(_expected_DEFAULT_SETTINGS_FILE "${prefix}/${_pkgdata}/default-settings.json")
+    foreach(_name IN ITEMS RESOURCE_FILE LOCALE_DIR DEFAULT_SETTINGS_FILE)
+        file(STRINGS "${_config}" _lines REGEX "^${_name}: str \\| None = \"")
+        list(LENGTH _lines _count)
+        if(NOT _count EQUAL 1)
+            message(FATAL_ERROR "${_config} must assign ${_name} once: ${_lines}")
+        endif()
+        string(REGEX REPLACE "^[^\"]*\"(.*)\"$" "\\1" _value "${_lines}")
+        if(NOT _value STREQUAL _expected_${_name})
+            message(FATAL_ERROR
+                "${_config}: ${_name} is '${_value}', expected '${_expected_${_name}}'")
+        endif()
+        # Where the file really is: the root of the tree instead of the prefix.
+        string(REPLACE "${prefix}" "${root}" _on_disk "${_value}")
+        if(NOT EXISTS "${_on_disk}")
+            message(FATAL_ERROR "${_config}: ${_name} names ${_value}, which does not exist")
+        endif()
+    endforeach()
+    message(STATUS "${_config} names files of the install")
+
+    # The launcher names the system interpreter and both Python directories of the install.
+    set(_launcher "${root}/${SOLID_BINDIR}/solid")
+    solid_check_line("${_launcher}" "exec \"${SOLID_INSTALL_PYTHON}\" -P -m solid_gtk \"$@\"")
+    set(_path "${prefix}/${SOLID_PYTHONDIR}:${prefix}/${_pkgdata}/python")
+    solid_check_line("${_launcher}"
+        "PYTHONPATH=\"${_path}\${PYTHONPATH:+:$PYTHONPATH}\"")
+    file(READ "${_launcher}" _text)
+    if(NOT _text MATCHES "^#!/bin/sh\n")
+        message(FATAL_ERROR "${_launcher} does not start with #!/bin/sh")
+    endif()
+
+    # The desktop file starts that launcher by its absolute path.
+    set(_desktop "${root}/${SOLID_DATAROOTDIR}/applications/${SOLID_APP_ID}.desktop")
+    solid_check_line("${_desktop}" "Exec=${prefix}/${SOLID_BINDIR}/solid %F")
+    solid_check_line("${_desktop}" "Icon=${SOLID_APP_ID}")
+    if(NOT EXISTS "${root}/${SOLID_BINDIR}/solid")
+        message(FATAL_ERROR "the Exec= of ${_desktop} does not exist")
+    endif()
+
+    # Nothing generated keeps a placeholder (the shell's "$@" is not one).
+    foreach(_file IN ITEMS "${_config}" "${_launcher}" "${_desktop}"
+            "${root}/${_pkgdata}/python/solid_common/_config.py"
+            "${root}/${SOLID_DATAROOTDIR}/metainfo/${SOLID_APP_ID}.metainfo.xml")
+        file(READ "${_file}" _text)
+        if(_text MATCHES "@[A-Za-z_][A-Za-z0-9_]*@")
+            message(FATAL_ERROR "${_file} keeps a placeholder: ${CMAKE_MATCH_0}")
+        endif()
+    endforeach()
+
+    # No file refers to a virtual environment.
+    solid_check_no_text("${root}" ".venv")
+
+    if(SOLID_DESKTOP_FILE_VALIDATE)
+        execute_process(COMMAND "${SOLID_DESKTOP_FILE_VALIDATE}" "${_desktop}"
+            RESULT_VARIABLE _result OUTPUT_VARIABLE _output ERROR_VARIABLE _output)
+        if(NOT _result EQUAL 0)
+            message(FATAL_ERROR "desktop-file-validate rejects ${_desktop}:\n${_output}")
+        endif()
+        message(STATUS "desktop-file-validate accepts the installed desktop file")
+    else()
+        message(STATUS "desktop-file-validate not found: the desktop file is not validated")
+    endif()
+    if(SOLID_APPSTREAMCLI)
+        execute_process(COMMAND "${SOLID_APPSTREAMCLI}" validate-tree --no-net "${root}"
+            RESULT_VARIABLE _result OUTPUT_VARIABLE _output ERROR_VARIABLE _output)
+        if(NOT _result EQUAL 0)
+            message(FATAL_ERROR "appstreamcli rejects the tree ${root}:\n${_output}")
+        endif()
+        message(STATUS "appstreamcli validate-tree accepts the installed tree")
+    else()
+        message(STATUS "appstreamcli not found: the metainfo is not validated")
+    endif()
+endfunction()

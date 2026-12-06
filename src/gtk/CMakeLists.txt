@@ -2,8 +2,9 @@
 #
 # The application is Python (PyGObject) on top of the libsolid binding, so nothing is compiled
 # here. This file stages the Python packages, compiles the GResource bundle and the
-# translations, generates the launcher and the desktop files in the build tree, and checks that
-# the toolchain is present. It never looks for Qt.
+# translations, generates the launcher and the desktop files in the build tree, installs all of
+# it (component Application, see the end of this file), and checks that the toolchain is present.
+# It never looks for Qt.
 
 if(NOT SOLID_BUILD_PYTHON)
     message(FATAL_ERROR
@@ -79,10 +80,11 @@ add_custom_command(
     COMMENT "Generating default-settings.json"
     VERBATIM)
 
-# -- Launcher and desktop integration (build tree only, no install rules yet) --------------
+# -- Launcher and desktop integration of the build tree ------------------------------------
 # The template takes SOLID_LAUNCHER_ORIGIN (where it starts Solid from), SOLID_LAUNCHER_PYTHON,
 # SOLID_LAUNCHER_PYTHONPATH. All but the first are inside double quotes there: a generator for
-# another tree must escape it for that context. This one passes the build tree.
+# another tree must escape it for that context. This one passes the build tree; the install
+# generates its own from the same template (solid_install_application()).
 set(SOLID_LAUNCHER "${CMAKE_BINARY_DIR}/bin/solid")
 set(SOLID_LAUNCHER_ORIGIN "the build tree")
 set(SOLID_LAUNCHER_PYTHON "${SOLID_GTK_PYTHON}")
@@ -93,18 +95,26 @@ configure_file(data/solid-launcher.in "${SOLID_LAUNCHER}" @ONLY
         WORLD_READ WORLD_EXECUTE)
 
 # The MIME types are only known once libsolid runs, so the placeholder survives configure_file
-# and src/common/tools/make_desktop.py fills it at build time.
+# and src/common/tools/make_desktop.py fills it at build time. It does so for two templates: the
+# configured one, for the desktop file of the build tree (which names its launcher), and the raw
+# one, which the install completes (solid_install_generated(), which fails on a placeholder that
+# nothing gives a value to, as configure_file would silently empty it) with the absolute path
+# of the installed launcher.
 set(SOLID_MIME_TYPES "@SOLID_MIME_TYPES@")
 configure_file(data/app.desktop.in "${CMAKE_CURRENT_BINARY_DIR}/app.desktop.in" @ONLY)
+set(SOLID_DESKTOP_INSTALL_TEMPLATE "${CMAKE_CURRENT_BINARY_DIR}/install.desktop.in")
 set(SOLID_DESKTOP_FILE "${CMAKE_BINARY_DIR}/share/applications/${SOLID_APP_ID}.desktop"
     CACHE INTERNAL "Generated desktop file")
 add_custom_command(
-    OUTPUT "${SOLID_DESKTOP_FILE}"
+    OUTPUT "${SOLID_DESKTOP_FILE}" "${SOLID_DESKTOP_INSTALL_TEMPLATE}"
     COMMAND ${CMAKE_COMMAND} -E env ${SOLID_PYTHON_ENVIRONMENT}
         "PYTHONPATH=${SOLID_PYTHON_STAGING}:${SOLID_COMMON_STAGING}:${SOLID_GTK_STAGING}"
         "${SOLID_GTK_PYTHON}" "${PROJECT_SOURCE_DIR}/src/common/tools/make_desktop.py"
         "${CMAKE_CURRENT_BINARY_DIR}/app.desktop.in" "${SOLID_DESKTOP_FILE}"
-    DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/app.desktop.in" "${PROJECT_SOURCE_DIR}/src/common/tools/make_desktop.py"
+        "${CMAKE_CURRENT_SOURCE_DIR}/data/app.desktop.in" "${SOLID_DESKTOP_INSTALL_TEMPLATE}"
+    DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/app.desktop.in"
+        "${CMAKE_CURRENT_SOURCE_DIR}/data/app.desktop.in"
+        "${PROJECT_SOURCE_DIR}/src/common/tools/make_desktop.py"
         solid_python_package solid_common_package solid_gtk_package
     COMMENT "Generating ${SOLID_APP_ID}.desktop"
     VERBATIM)
@@ -118,8 +128,32 @@ configure_file("${PROJECT_SOURCE_DIR}/src/common/data/app.metainfo.xml.in" "${SO
 solid_add_translations(_mo_files)
 
 add_custom_target(solid_gtk_data ALL
-    DEPENDS "${SOLID_GTK_RESOURCE_FILE}" "${SOLID_DESKTOP_FILE}" "${SOLID_DEFAULT_SETTINGS_FILE}"
-        ${_mo_files})
+    DEPENDS "${SOLID_GTK_RESOURCE_FILE}" "${SOLID_DESKTOP_FILE}" "${SOLID_DESKTOP_INSTALL_TEMPLATE}"
+        "${SOLID_DEFAULT_SETTINGS_FILE}" ${_mo_files})
 add_dependencies(solid_gtk_data solid_gtk_package solid_common_package)
+
+# -- Installation (component Application) --------------------------------------------------
+# libsolid and its Python package are installed by libsolid/ and libsolid/python. The sources come
+# from the file lists above, so no build artifact, __pycache__ or source-tree _config.py is
+# copied: the _config.py of solid_gtk is generated for the prefix of the install, with the
+# absolute paths of the installed files.
+if(NOT SKBUILD)
+    solid_install_scope()  # Must stay the first install rule of this directory.
+    solid_install_prefixed(_resource_file "${SOLID_INSTALL_PKGDATADIR}/solid.gresource")
+    solid_install_prefixed(_locale_dir "${CMAKE_INSTALL_DATAROOTDIR}/locale")
+    solid_install_prefixed(_default_settings "${SOLID_INSTALL_PKGDATADIR}/default-settings.json")
+    solid_install_application(
+        PACKAGE solid_gtk
+        PACKAGE_SOURCES ${_gtk_sources}
+        CONFIG_TEMPLATE "${CMAKE_CURRENT_SOURCE_DIR}/solid_gtk/_config.py.in"
+        CONFIG_VARIABLES
+            "SOLID_GTK_RESOURCE_FILE=${_resource_file}"
+            "SOLID_GTK_LOCALE_DIR=${_locale_dir}"
+            "SOLID_DEFAULT_SETTINGS_FILE=${_default_settings}"
+        LAUNCHER_TEMPLATE "${CMAKE_CURRENT_SOURCE_DIR}/data/solid-launcher.in"
+        DESKTOP_TEMPLATE "${SOLID_DESKTOP_INSTALL_TEMPLATE}"
+        DATA_FILES "${SOLID_GTK_RESOURCE_FILE}"
+        TRANSLATIONS ${_mo_files})
+endif()
 
 message(STATUS "Run the GTK frontend with ${SOLID_LAUNCHER}")
