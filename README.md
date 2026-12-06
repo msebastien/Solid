@@ -144,6 +144,40 @@ sudo pacman -S --needed python-gobject libadwaita
 sudo pacman -S --needed pyside6 kirigami kirigami-addons ki18n kcoreaddons qqc2-desktop-style
 ```
 
+On **Ubuntu or Debian**, and on **Fedora**, the packages are named as follows (see the notes below
+the table for what is not available there yet):
+
+| Needed | Ubuntu / Debian | Fedora |
+| --- | --- | --- |
+| Build tools | `cmake g++` | `cmake gcc-c++` |
+| Python headers | `python3-dev` | `python3-devel` |
+| EGL headers | `libegl-dev` | `mesa-libEGL-devel` |
+| libf3d 4.0+ | `f3d` (development files: see the notes) | `f3d f3d-devel` |
+| nanobind 3.1+ | `python3-nanobind` | `python3-nanobind` |
+| numpy, pydantic | `python3-numpy python3-pydantic` | `python3-numpy python3-pydantic` |
+| GTK frontend | `python3-gi gir1.2-gtk-4.0 gir1.2-adw-1` | `python3-gobject gtk4 libadwaita` |
+| Qt frontend: PySide6 | `python3-pyside6.*` (the exact names were not confirmed) | `python3-pyside6` |
+| Qt frontend: KDE modules | `qml6-module-org-kde-kirigami qml6-module-org-kde-kirigamiaddons-formcard qml6-module-org-kde-kirigamiaddons-components` and the KI18n and KCoreAddons QML modules | `kf6-kirigami kf6-kirigami-addons kf6-ki18n kf6-kcoreaddons` |
+
+Notes on that table:
+
+- **Versions are the catch.** Solid needs libf3d 4.0+ and nanobind 3.1+. When this was checked,
+  Ubuntu 26.04 packaged nanobind 2.11 and f3d 3.1 (in 25.10), and Fedora 43 and 44 packaged nanobind
+  2.8 to 2.12 and f3d 3.3 to 3.4. Those are too old. The same goes for Debian. Until your distribution
+  ships newer ones, build and install libf3d 4.0 (see [its installation
+  guide](https://github.com/f3d-app/f3d/blob/master/doc/user/INSTALLATION.md)) and nanobind 3.1 from source into a prefix such as
+  `~/.local`, and point CMake at them with `-DCMAKE_PREFIX_PATH=$HOME/.local` (nanobind: also
+  `-Dnanobind_DIR=<its cmake directory>`). Do not put them under the Solid source or build
+  directory, and not in a virtual environment: the install refuses those. On Arch Linux the
+  packages are new enough.
+- GTK and libadwaita are recent enough on Ubuntu 26.04 (GTK 4.22, libadwaita 1.9) and Fedora 43
+  (libadwaita 1.8). Older releases, such as Ubuntu 24.04 (GTK 4.14), do not qualify.
+- The package names were found in the distributions' package indexes, but only Arch Linux was
+  tried on a machine. The names of the f3d development files on Ubuntu or Debian, the PySide6
+  packages on Ubuntu, and the KI18n and KCoreAddons QML modules on Ubuntu were not confirmed. Find
+  them with `apt-file search qml6/org/kde/ki18n` or `dnf provides '*/qml/org/kde/ki18n/qmldir'`
+  (and `coreaddons` in place of `ki18n`).
+
 **2. Configure and build**, in a build directory of its own and **without** `-DPython_EXECUTABLE`
 (the build then uses `/usr/bin/python3` and the system nanobind):
 
