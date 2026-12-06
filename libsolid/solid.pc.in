@@ -1,0 +1,11 @@
+# pkg-config file of libsolid. The public headers need C++23: compile with -std=c++23. It is not
+# in Cflags, so that the newer standard of a consumer is never overridden.
+prefix=@SOLID_PC_PREFIX@
+libdir=@SOLID_PC_LIBDIR@
+includedir=@SOLID_PC_INCLUDEDIR@
+
+Name: Solid
+Description: 3D visualization engine of Solid, powered by libf3d (requires -std=c++23)
+Version: @PROJECT_VERSION@
+Libs: -L${libdir} -lsolid @CMAKE_THREAD_LIBS_INIT@
+Cflags: -I${includedir}

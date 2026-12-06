@@ -1,0 +1,37 @@
+# Run by `cmake --install` after every other rule (see SolidInstallScope.cmake).
+#
+# Writes install_manifest_<scope>[_<component>].txt, the list of the installed files (without
+# DESTDIR), so that installs of different scopes do not overwrite each other's list. It goes to
+# $SOLID_INSTALL_MANIFEST_DIR when set, else to the build directory.
+#
+# Input: SOLID_INSTALL_SCOPE, SOLID_MANIFEST_DEFAULT_DIR, CMAKE_INSTALL_COMPONENT,
+# CMAKE_INSTALL_MANIFEST_FILES.
+cmake_policy(VERSION 3.28)
+
+set(_solid_manifest "install_manifest_${SOLID_INSTALL_SCOPE}")
+if(CMAKE_INSTALL_COMPONENT)
+    # The same naming as CMake's own install_manifest_<component>.txt.
+    if(CMAKE_INSTALL_COMPONENT MATCHES "^[a-zA-Z0-9_.+-]+$")
+        string(APPEND _solid_manifest "_${CMAKE_INSTALL_COMPONENT}")
+    else()
+        string(MD5 _solid_component_hash "${CMAKE_INSTALL_COMPONENT}")
+        string(APPEND _solid_manifest "_${_solid_component_hash}")
+    endif()
+endif()
+
+set(_solid_manifest_dir "$ENV{SOLID_INSTALL_MANIFEST_DIR}")
+if(_solid_manifest_dir STREQUAL "")
+    set(_solid_manifest_dir "${SOLID_MANIFEST_DEFAULT_DIR}")
+endif()
+set(_solid_manifest "${_solid_manifest_dir}/${_solid_manifest}.txt")
+
+list(JOIN CMAKE_INSTALL_MANIFEST_FILES "\n" _solid_manifest_content)
+if(NOT _solid_manifest_content STREQUAL "")
+    string(APPEND _solid_manifest_content "\n")
+endif()
+# Through a temporary file and a rename: this replaces a list left by another user (a previous
+# sudo install), which could not be rewritten in place.
+file(WRITE "${_solid_manifest}.tmp" "${_solid_manifest_content}")
+# Readable by the user who removes the files with it, also after a sudo install under umask 077.
+file(CHMOD "${_solid_manifest}.tmp" PERMISSIONS OWNER_READ OWNER_WRITE GROUP_READ WORLD_READ)
+file(RENAME "${_solid_manifest}.tmp" "${_solid_manifest}")

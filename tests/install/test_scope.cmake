@@ -1,0 +1,102 @@
+# The decision of cmake/ApplyInstallScope.cmake for each kind of user, prefix and environment.
+# Nothing is installed. A fake `id` on PATH stands for root and for a normal user, so that the
+# result does not depend on who runs the tests.
+include("${CMAKE_CURRENT_LIST_DIR}/install_common.cmake")
+
+solid_test_setup(scope)
+set(_path "$ENV{PATH}")
+foreach(_uid IN ITEMS 0 1000)
+    file(WRITE "${SOLID_SCRATCH}/uid${_uid}/id" "#!/bin/sh\necho ${_uid}\n")
+    file(CHMOD "${SOLID_SCRATCH}/uid${_uid}/id"
+        PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE)
+endforeach()
+set(_home "$ENV{HOME}")
+set(_default_dirs "bin;lib;include;share;share")
+
+# solid_case(<description> UID <uid> [PREFIX <prefix>] [DESTDIR <dir>] [HOME <dir>|NOHOME]
+#            [USER_SCOPE <ON|OFF>] [DIRS <dir>...] EXPECT <regex>|FAIL <regex>)
+# Without PREFIX the prefix is empty, as CMake passes "/".
+function(solid_case description)
+    cmake_parse_arguments(PARSE_ARGV 1 ARG "NOHOME" "UID;PREFIX;DESTDIR;HOME;USER_SCOPE;EXPECT;FAIL"
+        "DIRS")
+    if(NOT DEFINED ARG_USER_SCOPE)
+        set(ARG_USER_SCOPE ON)
+    endif()
+    if(NOT ARG_DIRS)
+        set(ARG_DIRS "${_default_dirs}")
+    endif()
+    set(ENV{PATH} "${SOLID_SCRATCH}/uid${ARG_UID}:${_path}")
+    unset(ENV{DESTDIR})
+    if(DEFINED ARG_DESTDIR)
+        set(ENV{DESTDIR} "${ARG_DESTDIR}")
+    endif()
+    set(ENV{HOME} "${_home}")
+    if(DEFINED ARG_HOME)
+        set(ENV{HOME} "${ARG_HOME}")
+    elseif(ARG_NOHOME)
+        unset(ENV{HOME})
+    endif()
+    execute_process(
+        COMMAND "${CMAKE_COMMAND}"
+            "-DSOLID_APPLY_SCRIPT=${SOLID_SOURCE_DIR}/cmake/ApplyInstallScope.cmake"
+            "-DSOLID_USER_SCOPE=${ARG_USER_SCOPE}"
+            "-DSOLID_GUARDED_DIRS=${ARG_DIRS}"
+            "-DCMAKE_INSTALL_PREFIX=${ARG_PREFIX}"
+            -P "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/apply_scope.cmake"
+        WORKING_DIRECTORY "${SOLID_SCRATCH}"
+        RESULT_VARIABLE _result OUTPUT_VARIABLE _output ERROR_VARIABLE _output)
+    string(REGEX REPLACE "[ \t\r\n]+" " " _output "${_output}")
+    if(DEFINED ARG_FAIL)
+        if(_result EQUAL 0 OR NOT _output MATCHES "${ARG_FAIL}")
+            message(FATAL_ERROR "${description}: expected a failure matching '${ARG_FAIL}', got "
+                "status ${_result}: ${_output}")
+        endif()
+    elseif(NOT _result EQUAL 0 OR NOT _output MATCHES "${ARG_EXPECT}")
+        message(FATAL_ERROR "${description}: expected '${ARG_EXPECT}', got status ${_result}: "
+            "${_output}")
+    endif()
+    message(STATUS "ok: ${description}")
+endfunction()
+
+solid_case("user, /usr/local becomes ~/.local" UID 1000 PREFIX /usr/local
+    EXPECT "RESULT scope=local prefix=${_home}/\\.local destdir= END")
+solid_case("user, /usr/local/ with extra slashes too" UID 1000 PREFIX //usr/local/
+    EXPECT "scope=local prefix=${_home}/\\.local ")
+solid_case("user, another prefix is kept" UID 1000 PREFIX /opt/solid
+    EXPECT "scope=local prefix=/opt/solid ")
+solid_case("user, a relative prefix is relative to the current directory" UID 1000 PREFIX some/dir
+    EXPECT "scope=local prefix=${SOLID_SCRATCH}/some/dir ")
+solid_case("user without user scope keeps /usr/local" UID 1000 PREFIX /usr/local USER_SCOPE OFF
+    EXPECT "scope=local prefix=/usr/local ")
+solid_case("user without HOME" UID 1000 PREFIX /usr/local NOHOME FAIL "HOME is not set")
+solid_case("user with a relative HOME" UID 1000 PREFIX /usr/local HOME home
+    FAIL "HOME is not set")
+solid_case("user without HOME, with a prefix" UID 1000 PREFIX /opt/solid NOHOME
+    EXPECT "scope=local prefix=/opt/solid ")
+solid_case("root, /usr/local is kept" UID 0 PREFIX /usr/local
+    EXPECT "scope=system prefix=/usr/local ")
+solid_case("root, another prefix is kept" UID 0 PREFIX /opt/solid
+    EXPECT "scope=system prefix=/opt/solid ")
+solid_case("root, /usr is reserved and named" UID 0 PREFIX /usr FAIL "'/usr' is reserved")
+solid_case("user, / is reserved (CMake passes it empty)" UID 1000 FAIL "reserved")
+solid_case("user, /bin/.. is reserved" UID 1000 PREFIX /bin/.. FAIL "reserved")
+solid_case("DESTDIR keeps the prefix" UID 1000 PREFIX /usr/local DESTDIR /some/stage
+    EXPECT "scope=destdir prefix=/usr/local destdir=/some/stage END")
+solid_case("DESTDIR allows /usr, also as root" UID 0 PREFIX /usr DESTDIR /some/stage
+    EXPECT "scope=destdir prefix=/usr ")
+foreach(_destdir IN ITEMS / // /./ /home/..)
+    solid_case("DESTDIR=${_destdir} counts as unset" UID 1000 PREFIX /usr DESTDIR "${_destdir}"
+        FAIL "reserved")
+    solid_case("DESTDIR=${_destdir} is removed" UID 1000 PREFIX /opt/solid DESTDIR "${_destdir}"
+        EXPECT "scope=local prefix=/opt/solid destdir= END")
+endforeach()
+# CMAKE_INSTALL_*DIR may be absolute.
+foreach(_dir IN ITEMS /bin /sbin /lib /lib64 /lib/x /etc /etc/solid /usr/bin /usr/sbin /usr/lib
+        /usr/lib64/x /usr/share /usr/include //usr//lib)
+    solid_case("a directory below ${_dir} is reserved" UID 0 PREFIX /usr/local
+        DIRS bin "${_dir}" include FAIL "reserved")
+endforeach()
+solid_case("a relative directory that leaves the prefix for /etc" UID 0 PREFIX /opt/solid
+    DIRS ../../etc FAIL "reserved")
+solid_case("absolute directories elsewhere are accepted" UID 0 PREFIX /usr/local
+    DIRS /opt/bin /usr/local/lib /libexec /usr/lib32x EXPECT "scope=system prefix=/usr/local ")

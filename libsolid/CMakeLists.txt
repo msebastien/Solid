@@ -1,5 +1,4 @@
 include(GenerateExportHeader)
-include(GNUInstallDirs)
 
 find_package(Threads REQUIRED)
 
@@ -55,14 +54,17 @@ add_library(Solid::solid ALIAS solid)
 # the directory of libf3d when it is not in a system directory (a prefix such as /opt/f3d):
 # without it, libsolid could not be loaded from the build tree nor from an install, short of
 # setting LD_LIBRARY_PATH. A wheel must not embed the build machine's path.
-set(_solid_rpath "$ORIGIN")
+set(_solid_f3d_runpath "")
 get_target_property(_solid_f3d_library f3d::libf3d LOCATION)
 if(_solid_f3d_library AND NOT SKBUILD)
     cmake_path(GET _solid_f3d_library PARENT_PATH _solid_f3d_libdir)
     if(NOT _solid_f3d_libdir IN_LIST CMAKE_CXX_IMPLICIT_LINK_DIRECTORIES)
-        list(APPEND _solid_rpath "${_solid_f3d_libdir}")
+        set(_solid_f3d_runpath "${_solid_f3d_libdir}")
     endif()
 endif()
+set(SOLID_F3D_RUNPATH_DIR "${_solid_f3d_runpath}"
+    CACHE INTERNAL "Run path entry of libf3d, empty when it is in a system directory")
+set(_solid_rpath "$ORIGIN" ${SOLID_F3D_RUNPATH_DIR})
 
 set_target_properties(solid PROPERTIES
     CXX_VISIBILITY_PRESET hidden
@@ -131,13 +133,69 @@ target_link_libraries(solid_internal
 solid_set_warnings(solid_internal)
 
 # Installation. In a wheel (scikit-build-core) the library goes next to the extension module.
+# Elsewhere: the library (component Runtime), and what building against it needs (component
+# Development): headers, CMake package and pkg-config file. Every destination is relative to the
+# prefix, which is only known at install time (see cmake/SolidInstallScope.cmake).
 if(SKBUILD)
     install(TARGETS solid LIBRARY DESTINATION libsolid NAMELINK_SKIP)
 else()
-    install(TARGETS solid LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}")
+    include(CMakePackageConfigHelpers)
+    solid_install_scope()  # Must stay the first install rule of this directory.
+    solid_install_directories(Runtime "${CMAKE_INSTALL_LIBDIR}")
+    solid_install_directories(Development
+        "${CMAKE_INSTALL_LIBDIR}"
+        "${CMAKE_INSTALL_INCLUDEDIR}/solid"
+        "${SOLID_INSTALL_CMAKEDIR}"
+        "${SOLID_INSTALL_PKGCONFIGDIR}")
+
+    install(TARGETS solid EXPORT SolidTargets
+        LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}"
+            COMPONENT Runtime
+            NAMELINK_COMPONENT Development)
     # Only include/ is installed: the private headers (src/internal/) expose f3d types.
     install(DIRECTORY include/solid DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}"
+        COMPONENT Development
         FILES_MATCHING PATTERN "*.hpp")
     install(FILES "${CMAKE_CURRENT_BINARY_DIR}/include/solid/export.hpp"
-        DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/solid")
+        DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/solid"
+        COMPONENT Development)
+
+    # CMake package: find_package(Solid), target Solid::solid.
+    install(EXPORT SolidTargets NAMESPACE Solid::
+        DESTINATION "${SOLID_INSTALL_CMAKEDIR}"
+        COMPONENT Development)
+    configure_package_config_file("${PROJECT_SOURCE_DIR}/cmake/SolidConfig.cmake.in"
+        "${CMAKE_CURRENT_BINARY_DIR}/package/SolidConfig.cmake"
+        INSTALL_DESTINATION "${SOLID_INSTALL_CMAKEDIR}")
+    write_basic_package_version_file(
+        "${CMAKE_CURRENT_BINARY_DIR}/package/SolidConfigVersion.cmake"
+        VERSION ${PROJECT_VERSION}
+        COMPATIBILITY SameMinorVersion)
+    install(FILES
+        "${CMAKE_CURRENT_BINARY_DIR}/package/SolidConfig.cmake"
+        "${CMAKE_CURRENT_BINARY_DIR}/package/SolidConfigVersion.cmake"
+        DESTINATION "${SOLID_INSTALL_CMAKEDIR}"
+        COMPONENT Development)
+
+    # pkg-config: the prefix is found from the location of solid.pc itself, so that it is right
+    # for any prefix chosen at install time. An absolute CMAKE_INSTALL_LIBDIR gives no such
+    # relation: the configured prefix is then written.
+    if(IS_ABSOLUTE "${SOLID_INSTALL_PKGCONFIGDIR}")
+        set(SOLID_PC_PREFIX "${CMAKE_INSTALL_PREFIX}")
+    else()
+        file(RELATIVE_PATH _solid_pc_up "/prefix/${SOLID_INSTALL_PKGCONFIGDIR}" "/prefix")
+        string(REGEX REPLACE "/$" "" _solid_pc_up "${_solid_pc_up}")
+        set(SOLID_PC_PREFIX "\${pcfiledir}/${_solid_pc_up}")
+    endif()
+    foreach(_dir IN ITEMS LIBDIR INCLUDEDIR)
+        if(IS_ABSOLUTE "${CMAKE_INSTALL_${_dir}}")
+            set(SOLID_PC_${_dir} "${CMAKE_INSTALL_${_dir}}")
+        else()
+            set(SOLID_PC_${_dir} "\${prefix}/${CMAKE_INSTALL_${_dir}}")
+        endif()
+    endforeach()
+    configure_file(solid.pc.in "${CMAKE_CURRENT_BINARY_DIR}/package/solid.pc" @ONLY)
+    install(FILES "${CMAKE_CURRENT_BINARY_DIR}/package/solid.pc"
+        DESTINATION "${SOLID_INSTALL_PKGCONFIGDIR}"
+        COMPONENT Development)
 endif()

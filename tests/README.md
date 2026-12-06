@@ -12,6 +12,7 @@ are in [libsolid/README.md](../libsolid/README.md#running-the-tests).
 | `python` | `tests/python/` | none | The Python binding, the toolkit-free frontend code and the shared `solid_common` package. |
 | `gtk` | `tests/gtk/` (4 checks) | none | The GTK data files are valid and complete. |
 | `window` | `tests/window/` (15 cells with the Qt frontend, 23 with GTK) | graphical session | The real toolkits and the real applications work end to end. |
+| `install` | `tests/install/` (7 tests, 6 in a sanitizer build) | none | `cmake --install` puts the expected files, and no others, in the right places. |
 
 Test models are in `tests/data/`: `cube.obj` (6 cells), `asym.obj` (two triangles, one large and
 one tiny, so that a flipped or mirrored picture is detected), and the broken files `broken.obj`,
@@ -277,6 +278,39 @@ imports no toolkit.
   listed.
 - Qt (`qt.*`): the same `desktop_file`, `metainfo` and `potfiles`, and `qmllint` over the QML files
   (syntax and type errors; the check fails on a broken file).
+
+## Install tests (`install`)
+
+`cmake -P` scripts that run `cmake --install` on the build tree (build it first) into directories
+below it. `DESTDIR` is unset, and `HOME`, the XDG directories and the directory of the install
+manifests (`SOLID_INSTALL_MANIFEST_DIR`) are faked there, so nothing is written outside the build
+tree. CMake's own `install_manifest*.txt` in the build tree are overwritten. The tests are not
+registered when a `CMAKE_INSTALL_*DIR` is absolute.
+
+```sh
+ctest --test-dir build -L install --no-tests=error --output-on-failure
+```
+
+- `install.scope`: where each kind of user, prefix, `DESTDIR` and `HOME` leads, and which
+  directories are refused, with a fake `id` and without installing anything.
+- `install.reserved`: `--prefix` `/`, `/usr`, `//usr` and `/usr/local/..` stop before copying.
+- `install.local_default`: without root, `--prefix /usr/local` (that is, no prefix) goes to
+  `~/.local`, also from a build subdirectory.
+- `install.local`: `--prefix` inside the build tree; files, permissions under `umask 077`, manifest.
+- `install.system`: with `DESTDIR`, the configured prefix, `/usr`, and each component alone.
+- `install.checks`: no test file or private header, no f3d type in the headers, `Solid::solid`
+  linking `Threads::Threads` only (CMake still records `f3d::libf3d` as a dependent library of the
+  imported target), no source or build path outside ELF files, relocatable run paths, resolved
+  dependencies. The run path and dependency checks need `readelf` and `ldd`.
+- `install.consumer`: a separate project builds against the installed tree with
+  `find_package(Solid)` and with `pkg-config`, and runs. Not registered with `-fsanitize`.
+
+`reserved`, `local_default`, `local` and `consumer` are skipped as root. `local_default` and
+`reserved` are also skipped when the user can write to the system directories they name, and
+`local_default` with `SOLID_INSTALL_USER_SCOPE=OFF`. A real system install (`sudo`) is not tested.
+
+The expected files are listed per install component in `tests/install/CMakeLists.txt`: a new
+install rule must add its files there.
 
 ## Window tests (`window`)
 
