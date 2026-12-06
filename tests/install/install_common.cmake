@@ -35,6 +35,8 @@ function(solid_test_setup case)
     set(ENV{XDG_RUNTIME_DIR} "${_scratch}/xdg-runtime")
     set(ENV{TMPDIR} "${_scratch}/tmp")
     set(ENV{SOLID_INSTALL_MANIFEST_DIR} "${_scratch}/manifests")
+    # The trees under test are built with the development environment (cmake/CheckInstallPython.cmake).
+    set(ENV{SOLID_INSTALL_ALLOW_VENV_BUILD} 1)
     file(MAKE_DIRECTORY "${_home}" "${_scratch}/xdg-config" "${_scratch}/xdg-data"
         "${_scratch}/xdg-state" "${_scratch}/xdg-cache" "${_scratch}/tmp"
         "${_scratch}/manifests")

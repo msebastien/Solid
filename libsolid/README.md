@@ -139,7 +139,9 @@ All presets use clang++ and `SOLID_WARNINGS_AS_ERRORS=ON`. All but `release` set
 | `SOLID_WARNINGS_AS_ERRORS` | `OFF` | Adds `-Werror` to the project warnings. |
 | `SOLID_SWITCHING_TESTS` | `OFF` | Registers the optional responsiveness tests of model switching (see [tests/README.md](../tests/README.md)). |
 | `SOLID_F3D_PLUGIN_DIR` | from the f3d package | Directory searched for dynamic f3d plugins. |
-| `Python_EXECUTABLE` | auto | Set to `<project>/.venv/bin/python` when building the Python binding (nanobind must be installed for it). |
+| `Python_EXECUTABLE` | `SOLID_INSTALL_PYTHON` | Interpreter that builds the Python binding. For development, set it to `<project>/.venv/bin/python`: the flag is needed even with the environment activated. A tree built with a virtual environment cannot be installed. |
+| `SOLID_INSTALL_PYTHON` | `/usr/bin/python3` | Interpreter that runs an installed Solid, with numpy and pydantic installed system-wide. It is not looked up on `PATH`. |
+| `SOLID_INSTALL_PYTHONDIR` | its platlib | With `SOLID_FRONTEND=none`, directory of the installed `libsolid` Python package, relative to the prefix. |
 
 At run time, the `SOLID_PLUGIN_PATH` environment variable adds plugin directories (colon-separated).
 
@@ -178,7 +180,7 @@ Tests are registered with ctest labels:
 | `viewer` | `solid_viewer_tests` (viewer requests, events, two-thread test) | Headless engines only. This is the suite run under TSan. |
 | `gpu` | `solid_gpu_tests` (offscreen engine; external context; engines on several threads) | EGL. |
 | `qt` | `solid_qt_tests` (conversions, `SolidView` headless) | `SOLID_FRONTEND=qt`, offscreen Qt platform. |
-| `python` | pytest suites in `tests/python/` | `SOLID_BUILD_PYTHON=ON`, numpy and pytest in the interpreter. Not registered under sanitizers. |
+| `python` | pytest suites in `tests/python/` | `SOLID_BUILD_PYTHON=ON`, `Python_EXECUTABLE` in a virtual environment with numpy and pytest. Not registered under sanitizers. |
 | `window` | GTK4 and Qt Quick window tests in `tests/window/` | A graphical session (see below). |
 | `gtk` | Static checks of the GTK frontend's data files (`tests/gtk/`) | `SOLID_FRONTEND=gtk`. |
 

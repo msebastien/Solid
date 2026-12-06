@@ -50,3 +50,24 @@ set(SOLID_INSTALL_PKGLIBDIR "${CMAKE_INSTALL_LIBDIR}/${SOLID_APP_ID}"
     CACHE INTERNAL "Private compiled files of the application")
 set(SOLID_INSTALL_PKGDATADIR "${CMAKE_INSTALL_DATADIR}/${SOLID_APP_ID}"
     CACHE INTERNAL "Private data of the application")
+
+# solid_install_rpath(<target> <directory>)
+#
+# Sets the run path of the installed <target>, which goes to <directory> (prefix-relative): the
+# libdir relative to the target itself, so that any prefix works, then the directory of libf3d
+# when it is not a system one. Call it after libsolid/ is added.
+function(solid_install_rpath target directory)
+    if(IS_ABSOLUTE "${CMAKE_INSTALL_LIBDIR}")
+        set(_libdir "${CMAKE_INSTALL_LIBDIR}")
+    else()
+        file(RELATIVE_PATH _up "/prefix/${directory}" "/prefix/${CMAKE_INSTALL_LIBDIR}")
+        string(REGEX REPLACE "/$" "" _up "${_up}")
+        set(_libdir "$ORIGIN")
+        if(NOT _up STREQUAL "")
+            string(APPEND _libdir "/${_up}")
+        endif()
+    endif()
+    # Expanded unquoted: an empty entry would stand for the current directory.
+    set(_rpath "${_libdir}" ${SOLID_F3D_RUNPATH_DIR})
+    set_property(TARGET ${target} PROPERTY INSTALL_RPATH "${_rpath}")
+endfunction()
