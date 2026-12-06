@@ -102,6 +102,9 @@ _solid_config_value(SOLID_PRIVATE_HEADERS "${_private_header_names}")
 _solid_config_value(SOLID_PYTHONDIR "${SOLID_INSTALL_LIBSOLID_PYTHONDIR}")
 _solid_config_value(SOLID_PYTHON_EXECUTABLE "${Python_EXECUTABLE}")
 _solid_config_value(SOLID_PYTHON_IS_VENV "${_python_venv}")
+# The interpreter of tests that need the system packages (the toolkits) while no test runs the
+# system interpreter: cmake/SolidTestVenv.cmake. Empty when it cannot be created.
+_solid_config_value(SOLID_TEST_VENV_PYTHON "${SOLID_TEST_VENV_PYTHON}")
 _solid_config_value(SOLID_READELF "${SOLID_READELF}")
 _solid_config_value(SOLID_LDD "${SOLID_LDD}")
 _solid_config_value(SOLID_PKG_CONFIG "${SOLID_PKG_CONFIG}")
