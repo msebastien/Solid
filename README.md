@@ -223,6 +223,8 @@ cmake --install build-install-gtk          # or build-install-qt
 sudo cmake --install build-install-gtk     # or build-install-qt
 ```
 
+Use `sudo` only for `/usr/local` (or another directory of root): with a prefix in your home, such as
+`--prefix ~/.local`, the install refuses to run as root, which would leave root-owned files there.
 The install prints each file it copies and, except with `DESTDIR`, the prefix it chose. It never writes to `~/.config`:
 your preferences are only created by the application, when you change them.
 
@@ -312,6 +314,13 @@ The prefix is decided when `cmake --install` runs, not at configure time:
   prefix of `/` or `/usr`, and any install directory below `/bin`, `/sbin`, `/lib`, `/lib64`,
   `/etc` or `/usr/{bin,sbin,lib,lib64,share,include}`, stops the install with an error. Nothing is
   copied.
+- **Do not use `sudo` for a prefix in your home.** As root, the install refuses to create files in
+  a directory that belongs to another user (the prefix, or any install directory, or its closest
+  existing parent; a symbolic link is followed). `sudo cmake --install build --prefix ~/.local`
+  would leave root-owned files in your home, which you could not change or remove without
+  `sudo`. Run it without `sudo`, or use a directory that belongs to root. To install there anyway
+  (a container that runs as root, for example), set `SOLID_INSTALL_ALLOW_USER_OWNED_PREFIX=1` in
+  the environment. `DESTDIR` is not checked: packaging writes into a staging root.
 - `DESTDIR` is for packaging. Configure with the package prefix, install into a staging root:
 
   ```sh
