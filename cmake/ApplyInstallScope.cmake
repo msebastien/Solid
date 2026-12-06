@@ -1,7 +1,8 @@
 # Run by `cmake --install` before anything is copied (see SolidInstallScope.cmake). It decides
 # where to install, and defines solid_make_install_directory() for the rules that follow.
 #
-# Input: CMAKE_INSTALL_PREFIX (configured, or --prefix), SOLID_USER_SCOPE, SOLID_GUARDED_DIRS
+# Input: CMAKE_INSTALL_PREFIX (configured, or --prefix), SOLID_USER_SCOPE, SOLID_APPLICATION (the
+# application is installed), SOLID_GUARDED_DIRS
 # (the CMAKE_INSTALL_*DIR values files are installed to), and the DESTDIR environment variable.
 # Output: SOLID_INSTALL_SCOPE (destdir, system or local) and, without DESTDIR, the
 # CMAKE_INSTALL_PREFIX that every later rule installs to, absolute and normalized.
@@ -52,6 +53,19 @@ function(solid_make_install_directory directory)
     endforeach()
 endfunction()
 
+# The launcher of an installed application holds the prefix in a PYTHONPATH, where a ":" cannot be
+# escaped. Refused here, before any file is copied, rather than half way through the install.
+function(solid_check_prefix_colon prefix)
+    if(SOLID_APPLICATION)
+        string(FIND "${prefix}" ":" _colon)
+        if(NOT _colon EQUAL -1)
+            message(FATAL_ERROR
+                "Solid: the prefix '${prefix}' holds a ':', which the launcher of the application "
+                "cannot hold in its PYTHONPATH: choose another prefix. Nothing was installed.")
+        endif()
+    endif()
+endfunction()
+
 # DESTDIR first: it also wins under fakeroot.
 if(NOT "$ENV{DESTDIR}" STREQUAL "")
     solid_normalize_install_path("$ENV{DESTDIR}" _solid_destdir)
@@ -60,6 +74,7 @@ if(NOT "$ENV{DESTDIR}" STREQUAL "")
         unset(ENV{DESTDIR})
     else()
         set(SOLID_INSTALL_SCOPE destdir)
+        solid_check_prefix_colon("${CMAKE_INSTALL_PREFIX}")
         return()
     endif()
 endif()
@@ -122,5 +137,6 @@ if(NOT _solid_reserved STREQUAL "")
         "(~/.local, or /usr/local with sudo), or set DESTDIR when packaging.")
 endif()
 
+solid_check_prefix_colon("${_solid_prefix}")
 set(CMAKE_INSTALL_PREFIX "${_solid_prefix}")
 message(STATUS "Solid: ${SOLID_INSTALL_SCOPE} install, prefix ${CMAKE_INSTALL_PREFIX}")

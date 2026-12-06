@@ -53,7 +53,7 @@ else()
         message(FATAL_ERROR
             "nanobind 3.1 or later was found neither for ${Python_EXECUTABLE} nor in the system "
             "prefixes (versions seen: '${nanobind_CONSIDERED_VERSIONS}'). Install your "
-            "distribution's nanobind package (python-nanobind or equivalent). For development, "
+            "distribution's nanobind package (for example `nanobind` on Arch Linux). For development, "
             "run `uv sync --no-install-project` and configure with "
             "-DPython_EXECUTABLE=${PROJECT_SOURCE_DIR}/.venv/bin/python")
     endif()

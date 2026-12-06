@@ -129,12 +129,12 @@ frontend to a prefix. The applications run from the build tree without it.
 ### Build for an install
 
 An install uses the **system Python only**, to build and to run. Configure a separate build
-directory, without `-DPython_EXECUTABLE` and without a virtual environment (`build-install/` is
+directory, without `-DPython_EXECUTABLE` and without a virtual environment (`build-install-gtk/` is
 used below, so that the development `build/` tree, which uses `.venv`, stays as it is):
 
 ```sh
-cmake -B build-install -DCMAKE_BUILD_TYPE=Release -DSOLID_BUILD_PYTHON=ON -DSOLID_FRONTEND=gtk
-cmake --build build-install -j
+cmake -B build-install-gtk -DCMAKE_BUILD_TYPE=Release -DSOLID_BUILD_PYTHON=ON -DSOLID_FRONTEND=gtk
+cmake --build build-install-gtk -j
 ```
 
 Use `-DSOLID_FRONTEND=qt` for the Qt frontend. Without `SOLID_FRONTEND`, only libsolid is built
@@ -148,8 +148,8 @@ interpreter has none. With `-DSOLID_BUILD_PYTHON=ON`, the build interpreter is
 `-DSOLID_INSTALL_PYTHON=<interpreter>` at configure time.
 
 Packages that the installed application imports must be installed for that interpreter, with
-its system package manager. The install checks them and stops before copying any file if one is
-missing, and names it:
+its system package manager. They are checked when the tree is configured (configure again after installing a missing
+package), and the install stops before copying any file if one is missing, naming it:
 
 | Installed | Needed for `SOLID_INSTALL_PYTHON` |
 | --- | --- |
@@ -167,21 +167,29 @@ those variables, or use another build directory.
 Install system-wide (under `/usr/local`, with root), or without root (under `~/.local`):
 
 ```sh
-sudo cmake --install build-install
-cmake --install build-install
+sudo cmake --install build-install-gtk
+cmake --install build-install-gtk
 ```
 
 Each frontend installs the same way. The GTK frontend:
 
 ```sh
-cmake -B build-install -DCMAKE_BUILD_TYPE=Release -DSOLID_BUILD_PYTHON=ON -DSOLID_FRONTEND=gtk
-cmake --build build-install -j
-sudo cmake --install build-install
+cmake -B build-install-gtk -DCMAKE_BUILD_TYPE=Release -DSOLID_BUILD_PYTHON=ON -DSOLID_FRONTEND=gtk
+cmake --build build-install-gtk -j
+sudo cmake --install build-install-gtk
 solid
 ```
 
-The Qt frontend differs only in `-DSOLID_FRONTEND=qt`. `solid` is then `/usr/local/bin/solid`.
-Without root, the same commands install under `~/.local` (`~/.local/bin/solid`).
+The Qt frontend differs only in `-DSOLID_FRONTEND=qt`, and in its build directory, `build-install-qt`.
+`solid` is then `/usr/local/bin/solid`. Without root, the same commands install under `~/.local`
+(`~/.local/bin/solid`).
+
+**One frontend per prefix.** Both frontends install the same launcher `bin/solid`, desktop entry,
+icons, `default-settings.json`, `solid_common` and libsolid. Installing the second over the first
+replaces the menu entry and leaves the first one's own files behind. Remove the installed frontend
+(see [Removing an install](#removing-an-install)) before installing the other, and keep one build
+directory per frontend: a build directory has one list of installed files per scope, which a later
+install of that directory overwrites.
 
 ### Scopes and prefixes
 
@@ -213,12 +221,12 @@ The prefix is decided when `cmake --install` runs, not at configure time:
 
   The libraries go to the libdir of CMake's `GNUInstallDirs` for that prefix (`lib` on Arch
   Linux). `--prefix /usr` given at install time does not change it: set the prefix at configure
-  time.
+  time. A tree that was configured before and already holds `lib64` needs `--fresh` to use `lib`.
 
 ### Components
 
 `cmake --install` installs every component. One component alone:
-`cmake --install build-install --component Python`.
+`cmake --install build-install-gtk --component Python`.
 
 | Component | Contents |
 | --- | --- |
@@ -301,10 +309,12 @@ run it.
 There is no `uninstall` target. Each install writes the list of its files into the build
 directory, in `install_manifest_<scope>.txt` (`local`, `system` or `destdir`) and, with
 `--component`, `install_manifest_<scope>_<component>.txt`. Do not use CMake's own
-`install_manifest.txt` for this: any install overwrites it. For a local install:
+`install_manifest.txt` for this: any install overwrites it. Only an install of the whole tree
+(`cmake --install <build directory>`) writes them: installing a build subdirectory does not. For a
+local install:
 
 ```sh
-xargs -d '\n' rm -f < build-install/install_manifest_local.txt
+xargs -d '\n' rm -f < build-install-gtk/install_manifest_local.txt
 rm -rf ~/.local/lib/io.github.msebastien.Solid ~/.local/share/io.github.msebastien.Solid
 ```
 
@@ -317,11 +327,12 @@ with `rmdir`. Then refresh the caches as above.
 For a system-wide install, use the `system` manifest and the directories under `/usr/local`:
 
 ```sh
-sudo xargs -d '\n' rm -f < build-install/install_manifest_system.txt
+sudo xargs -d '\n' rm -f < build-install-gtk/install_manifest_system.txt
 sudo rm -rf /usr/local/lib/io.github.msebastien.Solid /usr/local/share/io.github.msebastien.Solid
 ```
 
-Removal keeps the user's data, which the install never wrote: `~/.config/<app ID>/`,
+The `destdir` manifest of a packaging install lists the paths without `DESTDIR`: never feed it to
+`rm`, it would remove an installed copy. Removal keeps the user's data, which the install never wrote: `~/.config/<app ID>/`,
 `~/.local/state/<app ID>/` (window state) and `~/.cache/<app ID>/` (or `$XDG_CACHE_HOME`).
 
 ### Development

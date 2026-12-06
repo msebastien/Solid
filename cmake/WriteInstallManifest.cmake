@@ -31,6 +31,8 @@ if(NOT _solid_manifest_content STREQUAL "")
 endif()
 # Through a temporary file and a rename: this replaces a list left by another user (a previous
 # sudo install), which could not be rewritten in place.
+# A leftover, possibly a symlink, must not be followed.
+file(REMOVE "${_solid_manifest}.tmp")
 file(WRITE "${_solid_manifest}.tmp" "${_solid_manifest_content}")
 # Readable by the user who removes the files with it, also after a sudo install under umask 077.
 file(CHMOD "${_solid_manifest}.tmp" PERMISSIONS OWNER_READ OWNER_WRITE GROUP_READ WORLD_READ)

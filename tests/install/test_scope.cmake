@@ -13,11 +13,11 @@ endforeach()
 set(_home "$ENV{HOME}")
 set(_default_dirs "bin;lib;include;share;share")
 
-# solid_case(<description> UID <uid> [PREFIX <prefix>] [DESTDIR <dir>] [HOME <dir>|NOHOME]
+# solid_case(<description> UID <uid> [PREFIX <prefix>] [DESTDIR <dir>] [HOME <dir>|NOHOME] [APPLICATION]
 #            [USER_SCOPE <ON|OFF>] [DIRS <dir>...] EXPECT <regex>|FAIL <regex>)
 # Without PREFIX the prefix is empty, as CMake passes "/".
 function(solid_case description)
-    cmake_parse_arguments(PARSE_ARGV 1 ARG "NOHOME" "UID;PREFIX;DESTDIR;HOME;USER_SCOPE;EXPECT;FAIL"
+    cmake_parse_arguments(PARSE_ARGV 1 ARG "NOHOME;APPLICATION" "UID;PREFIX;DESTDIR;HOME;USER_SCOPE;EXPECT;FAIL"
         "DIRS")
     if(NOT DEFINED ARG_USER_SCOPE)
         set(ARG_USER_SCOPE ON)
@@ -40,6 +40,7 @@ function(solid_case description)
         COMMAND "${CMAKE_COMMAND}"
             "-DSOLID_APPLY_SCRIPT=${SOLID_SOURCE_DIR}/cmake/ApplyInstallScope.cmake"
             "-DSOLID_USER_SCOPE=${ARG_USER_SCOPE}"
+            "-DSOLID_APPLICATION=${ARG_APPLICATION}"
             "-DSOLID_GUARDED_DIRS=${ARG_DIRS}"
             "-DCMAKE_INSTALL_PREFIX=${ARG_PREFIX}"
             -P "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/apply_scope.cmake"
@@ -100,3 +101,10 @@ solid_case("a relative directory that leaves the prefix for /etc" UID 0 PREFIX /
     DIRS ../../etc FAIL "reserved")
 solid_case("absolute directories elsewhere are accepted" UID 0 PREFIX /usr/local
     DIRS /opt/bin /usr/local/lib /libexec /usr/lib32x EXPECT "scope=system prefix=/usr/local ")
+# The launcher cannot hold a ":" of the prefix: refused first, only when an application is installed.
+solid_case("a ':' in the prefix is refused for the application" UID 1000 PREFIX /opt/a:b APPLICATION
+    FAIL "holds a ':'.*Nothing was installed")
+solid_case("a ':' in a prefix with DESTDIR is refused too" UID 1000 PREFIX /opt/a:b APPLICATION
+    DESTDIR /some/stage FAIL "holds a ':'")
+solid_case("a ':' in the prefix is fine for the library alone" UID 1000 PREFIX /opt/a:b
+    EXPECT "scope=local prefix=/opt/a:b ")

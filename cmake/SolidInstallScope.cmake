@@ -22,11 +22,16 @@ function(solid_install_scope)
     if(NOT "${SOLID_INSTALL_LIBSOLID_PYTHONDIR}" STREQUAL "")
         set(_python_dir "[==[${SOLID_INSTALL_LIBSOLID_PYTHONDIR}]==]")
     endif()
+    set(_application OFF)
+    if(SOLID_BUILD_PYTHON AND NOT SOLID_FRONTEND STREQUAL "none")
+        set(_application ON)
+    endif()
     # The install script cannot read the cache: the values are written into it. The check is
     # included from a file written at the end of the configuration, when they are all known.
     install(CODE "
 include([==[${CMAKE_BINARY_DIR}/solid_install_check.cmake]==])
 set(SOLID_USER_SCOPE [==[${SOLID_INSTALL_USER_SCOPE}]==])
+set(SOLID_APPLICATION [==[${_application}]==])
 set(SOLID_GUARDED_DIRS
     [==[${CMAKE_INSTALL_BINDIR}]==]
     [==[${CMAKE_INSTALL_LIBDIR}]==]
