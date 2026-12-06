@@ -25,5 +25,8 @@ LOCALE_DIR: str | None = None
 ICON_FILE: str | None = None
 """The application icon (SVG), or ``None`` to rely on the icon theme."""
 
+DEFAULT_SETTINGS_FILE: str | None = None
+"""``default-settings.json`` of the application data, or ``None`` for the defaults of the code."""
+
 GETTEXT_DOMAIN = "solid"
 """Name of the message catalog."""

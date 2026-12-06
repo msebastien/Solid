@@ -1,0 +1,6 @@
+{
+  "background_color": [0.25, 0.15, 0.05],
+  "light_intensity": 2.0,
+  "tone_mapping": false,
+  "antialiasing": "none"
+}

@@ -138,10 +138,20 @@ def test_flags_and_edges() -> None:
     assert preferences.with_edges(preferences.with_edges(settings, True), False).edges is None
 
 
-def test_defaults_keep_the_view_toggles() -> None:
+def test_defaults_keep_the_view_toggles(shipped_defaults: libsolid.ViewerSettings) -> None:
     settings = libsolid.ViewerSettings(
-        grid=True, edges=True, tone_mapping=False, light_intensity=3.0
+        grid=True, edges=True, tone_mapping=True, light_intensity=3.0
     )
-    restored = preferences.defaults_keeping_view(settings)
+    restored = preferences.defaults_keeping_view(settings, shipped_defaults)
     assert restored.grid is True and restored.edges is True
-    assert restored.tone_mapping is True and restored.light_intensity == 1.0
+    # Everything else is the shipped defaults, which differ from the code defaults.
+    assert restored.tone_mapping is False and restored.light_intensity == 2.0
+    assert restored == shipped_defaults.model_copy(update={"grid": True, "edges": True})
+    assert restored is not shipped_defaults
+    assert shipped_defaults.grid is False and shipped_defaults.edges is None  # not modified
+
+
+def test_defaults_without_a_shipped_file_are_the_code_defaults() -> None:
+    settings = libsolid.ViewerSettings(grid=True, edges=None, light_intensity=3.0)
+    restored = preferences.defaults_keeping_view(settings, libsolid.ViewerSettings())
+    assert restored == libsolid.ViewerSettings(grid=True)

@@ -49,8 +49,13 @@ and the `PYTHONPATH` of the build tree. Do not run `python -m solid_gtk` by hand
   edges off).
 - Window size, maximized state and the last folder are kept in
   `$XDG_STATE_HOME/<app ID>/state.json`.
+- The defaults ("Restore Defaults" and the first start) are the file `default-settings.json`
+  of the application data (`<build>/share/<app ID>/` in a build tree), generated at build time from
+  `ViewerSettings()` and read once at startup. It is application data, not a configuration file:
+  a reinstall overwrites any edit. Without it (a source tree, or a missing file) the defaults of
+  the code apply. Restore Defaults keeps the grid and the edges.
 - A damaged or invalid preferences file gives the defaults and a toast. It is replaced at the next
-  change.
+  change. An invalid `default-settings.json` also gives a toast, and the defaults of the code.
 - Keyboard shortcuts dialog (Ctrl+?), About dialog with the libsolid, f3d and VTK versions.
 
 libsolid loads and draws on one thread per view, so a long load freezes no window: the GL area only

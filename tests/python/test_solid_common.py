@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib
 import json
 import os
 import runpy
@@ -10,11 +11,13 @@ from pathlib import Path
 import pytest
 
 import libsolid
+from conftest import SHIPPED_DEFAULTS
 from solid_common import (
     UiState,
     build_file_filter,
     config_dir,
     describe_load_failure,
+    load_default_settings,
     load_settings,
     load_ui_state,
     save_settings,
@@ -25,6 +28,7 @@ from solid_common import (
 from solid_common.paths import APP_DIRECTORY
 
 SOURCE_CONFIG = Path(__file__).resolve().parents[2] / "src/common/solid_common/_config.py"
+TOOLS_DIR = Path(__file__).resolve().parents[2] / "src/common/tools"
 
 APP_ID = os.environ.get("SOLID_APP_ID") or str(runpy.run_path(str(SOURCE_CONFIG))["APP_ID"])
 """The application ID of the build under test: ctest sets SOLID_APP_ID, otherwise the default of
@@ -102,6 +106,111 @@ def test_unknown_settings_key_is_rejected(tmp_path: Path) -> None:
 def test_unreadable_settings_file_is_an_error_not_an_exception(tmp_path: Path) -> None:
     loaded = load_settings(tmp_path)  # a directory
     assert loaded.error is not None
+    assert loaded.value == libsolid.ViewerSettings()
+
+
+def test_missing_settings_file_gives_the_given_defaults_without_error(
+    tmp_path: Path, shipped_defaults: libsolid.ViewerSettings
+) -> None:
+    loaded = load_settings(tmp_path / "absent.json", shipped_defaults)
+    assert loaded.error is None
+    assert loaded.value == shipped_defaults != libsolid.ViewerSettings()
+    assert loaded.value is not shipped_defaults  # a copy: the defaults are never shared
+
+
+@pytest.mark.parametrize("content", ["{ not json", json.dumps({"light_intensity": -1})])
+def test_invalid_settings_file_gives_the_given_defaults_and_an_error(
+    tmp_path: Path, shipped_defaults: libsolid.ViewerSettings, content: str
+) -> None:
+    path = tmp_path / "settings.json"
+    path.write_text(content, encoding="utf-8")
+    loaded = load_settings(path, shipped_defaults)
+    assert loaded.value == shipped_defaults != libsolid.ViewerSettings()
+    assert loaded.error is not None and str(path) in loaded.error
+
+
+def test_a_settings_file_wins_over_the_given_defaults(
+    tmp_path: Path, shipped_defaults: libsolid.ViewerSettings
+) -> None:
+    path = tmp_path / "settings.json"
+    save_settings(libsolid.ViewerSettings(light_intensity=0.5), path)
+    loaded = load_settings(path, shipped_defaults)
+    assert loaded.error is None
+    # The file holds a complete document: nothing of the defaults leaks into it.
+    assert loaded.value == libsolid.ViewerSettings(light_intensity=0.5)
+
+
+def test_default_settings_of_a_source_tree_are_the_code_defaults() -> None:
+    loaded = load_default_settings(None)
+    assert loaded.error is None
+    assert loaded.value == libsolid.ViewerSettings()
+
+
+def test_missing_default_settings_file_gives_the_code_defaults_without_error(
+    tmp_path: Path,
+) -> None:
+    loaded = load_default_settings(tmp_path / "absent.json")
+    assert loaded.error is None
+    assert loaded.value == libsolid.ViewerSettings()
+
+
+def test_default_settings_file_is_read(shipped_defaults: libsolid.ViewerSettings) -> None:
+    loaded = load_default_settings(SHIPPED_DEFAULTS)
+    assert loaded.error is None
+    assert loaded.value == shipped_defaults
+    assert loaded.value.light_intensity == 2.0
+
+
+@pytest.mark.parametrize(
+    "content, field",
+    [
+        ("{ not json", "document"),
+        (json.dumps({"light_intensity": -1}), "light_intensity"),
+        (json.dumps({"colour": 1}), "colour"),
+    ],
+)
+def test_invalid_default_settings_give_the_code_defaults_and_an_error(
+    tmp_path: Path, content: str, field: str
+) -> None:
+    path = tmp_path / "default-settings.json"
+    path.write_text(content, encoding="utf-8")
+    loaded = load_default_settings(path)
+    assert loaded.value == libsolid.ViewerSettings()
+    assert loaded.error is not None and str(path) in loaded.error and field in loaded.error
+
+
+def test_unreadable_default_settings_are_an_error_not_an_exception(tmp_path: Path) -> None:
+    loaded = load_default_settings(tmp_path)  # a directory
+    assert loaded.error is not None
+    assert loaded.value == libsolid.ViewerSettings()
+
+
+def test_the_default_settings_tool_writes_the_code_defaults(tmp_path: Path) -> None:
+    tool = runpy.run_path(str(TOOLS_DIR / "make_default_settings.py"))
+    output = tmp_path / "share" / "app" / "default-settings.json"
+    assert tool["main"]([str(output)]) == 0
+    assert output.read_text(encoding="utf-8").endswith("}\n")
+    loaded = load_default_settings(output)
+    assert loaded.error is None
+    assert loaded.value == libsolid.ViewerSettings()
+    assert json.loads(output.read_text(encoding="utf-8")).keys() == (
+        libsolid.ViewerSettings.model_fields.keys()
+    ), "every field is written, so that a later change of a default is visible in the file"
+    assert [entry.name for entry in output.parent.iterdir()] == [output.name]  # no temporary
+    assert tool["main"]([]) == 2  # usage
+
+
+def test_the_build_ships_the_default_settings_of_the_code() -> None:
+    package = os.environ.get("SOLID_FRONTEND", "none")
+    if package == "none":
+        pytest.skip("no frontend is built: nothing ships the default settings")
+    config = importlib.import_module(f"solid_{package}._config")
+    assert config.DEFAULT_SETTINGS_FILE is not None
+    shipped = Path(config.DEFAULT_SETTINGS_FILE)
+    assert shipped.name == "default-settings.json" and shipped.parent.name == APP_ID
+    assert shipped.is_file(), "the build generates the file (target ALL)"
+    loaded = load_default_settings(shipped)
+    assert loaded.error is None
     assert loaded.value == libsolid.ViewerSettings()
 
 

@@ -83,6 +83,8 @@ set(SOLID_QT_STAGING "${CMAKE_BINARY_DIR}/qt-python" CACHE INTERNAL "Importable 
 set(SOLID_QT_QML_STAGING "${CMAKE_BINARY_DIR}/qt-qml" CACHE INTERNAL "QML files of the Qt frontend")
 set(SOLID_QT_ICON_FILE
     "${CMAKE_BINARY_DIR}/share/icons/hicolor/scalable/apps/${SOLID_APP_ID}.svg")
+set(SOLID_DEFAULT_SETTINGS_FILE "${CMAKE_BINARY_DIR}/share/${SOLID_APP_ID}/default-settings.json"
+    CACHE INTERNAL "Generated default settings (application data)")
 
 file(GLOB _qt_sources CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/solid_qt/*.py")
 list(FILTER _qt_sources EXCLUDE REGEX "/_config\\.py$")
@@ -98,6 +100,23 @@ add_custom_target(solid_qt_package ALL
     COMMAND ${CMAKE_COMMAND} -E copy_if_different ${_qml_files} "${SOLID_QT_QML_STAGING}"
     DEPENDS ${_qt_sources} ${_qml_files}
     COMMENT "Staging the Qt frontend in ${SOLID_QT_STAGING} and ${SOLID_QT_QML_STAGING}"
+    VERBATIM)
+
+# -- Default settings ----------------------------------------------------------------------
+# Application data: the ViewerSettings() of the code, dumped as JSON. The tool imports the
+# *staged* libsolid, so the command waits for solid_python_package (which copies settings.py)
+# and reruns when settings.py, the tool or the extension (the enums) change: target-level
+# dependencies alone would leave a stale file after a field default changes.
+add_custom_command(
+    OUTPUT "${SOLID_DEFAULT_SETTINGS_FILE}"
+    COMMAND ${CMAKE_COMMAND} -E env ${SOLID_PYTHON_ENVIRONMENT}
+        "${SOLID_QT_PYTHON}" "${PROJECT_SOURCE_DIR}/src/common/tools/make_default_settings.py"
+        "${SOLID_DEFAULT_SETTINGS_FILE}"
+    DEPENDS "${PROJECT_SOURCE_DIR}/libsolid/python/libsolid/settings.py"
+        "${PROJECT_SOURCE_DIR}/src/common/tools/make_default_settings.py"
+        $<TARGET_FILE:solid_core>
+        solid_python_package
+    COMMENT "Generating default-settings.json"
     VERBATIM)
 
 # -- Launcher and desktop integration (build tree only, no install rules yet) ------------------
@@ -134,7 +153,8 @@ configure_file("${PROJECT_SOURCE_DIR}/src/common/data/app.metainfo.xml.in"
 # XDG_DATA_DIRS, which the launcher extends with <build>/share.
 solid_add_translations(_mo_files)
 
-add_custom_target(solid_qt_data ALL DEPENDS "${SOLID_DESKTOP_FILE}" ${_mo_files})
+add_custom_target(solid_qt_data ALL
+    DEPENDS "${SOLID_DESKTOP_FILE}" "${SOLID_DEFAULT_SETTINGS_FILE}" ${_mo_files})
 add_dependencies(solid_qt_data solid_qt_package solid_common_package)
 
 message(STATUS "Run the Qt frontend with ${SOLID_LAUNCHER}")

@@ -4,6 +4,10 @@ Both frontends keep the render preferences as ``ViewerSettings`` JSON and the wi
 ``UiState`` JSON. A missing file is normal (first start). A file that cannot be read or does not
 validate gives the defaults and an error text that the frontend shows to the user; the bad file
 is left in place until the next save replaces it atomically.
+
+The defaults of the preferences are the ``default-settings.json`` that the build ships in the
+application data (see :func:`load_default_settings`), or the ones of the code without it. The
+preferences file only holds what the user changed.
 """
 
 from __future__ import annotations
@@ -22,6 +26,7 @@ from .paths import settings_file, state_file
 __all__ = [
     "Loaded",
     "UiState",
+    "load_default_settings",
     "load_settings",
     "load_ui_state",
     "save_settings",
@@ -60,28 +65,34 @@ class Loaded[T]:
     error: str | None = None
 
 
-def _load[M: BaseModel](kind: type[M], path: Path) -> Loaded[M]:
+def _load[M: BaseModel](kind: type[M], path: Path, fallback: M | None = None) -> Loaded[M]:
     """Read and validate one JSON file.
 
     Args:
         kind: The pydantic model to validate against.
         path: The file to read.
+        fallback: The value for a missing or bad file. Defaults to ``kind()``. A copy is returned,
+            so that the result never shares an object with it.
 
     Returns:
-        The model, or ``kind()`` with an error text when the file is unreadable or invalid.
+        The model, or the fallback with an error text when the file is unreadable or invalid.
     """
+
+    def default() -> M:
+        return kind() if fallback is None else fallback.model_copy()
+
     try:
         text = path.read_text(encoding="utf-8")
     except FileNotFoundError:
-        return Loaded(kind())
+        return Loaded(default())
     except (OSError, UnicodeDecodeError) as error:
-        return Loaded(kind(), f"Cannot read {path}: {error}")
+        return Loaded(default(), f"Cannot read {path}: {error}")
     try:
         return Loaded(kind.model_validate_json(text))
     except ValidationError as error:
         first = error.errors()[0]
         where = ".".join(str(part) for part in first["loc"]) or "document"
-        return Loaded(kind(), f"Invalid preferences file {path} ({where}: {first['msg']})")
+        return Loaded(default(), f"Invalid preferences file {path} ({where}: {first['msg']})")
 
 
 def _save(model: BaseModel, path: Path) -> None:
@@ -113,16 +124,40 @@ def _save(model: BaseModel, path: Path) -> None:
         raise
 
 
-def load_settings(path: Path | None = None) -> Loaded[ViewerSettings]:
+def load_default_settings(path: Path | None) -> Loaded[ViewerSettings]:
+    """Load the default preferences that the build ships.
+
+    The file is application data, written at build time from ``ViewerSettings()`` and loaded
+    strictly like any preferences file. Without it (no path, or a missing file) the defaults of
+    the code apply, which is what a source tree runs with.
+
+    Args:
+        path: The shipped file, or ``None`` when there is none (a source tree).
+
+    Returns:
+        The defaults, or ``ViewerSettings()`` with an error text when the file is unreadable or
+        invalid.
+    """
+    if path is None:
+        return Loaded(ViewerSettings())
+    return _load(ViewerSettings, path)
+
+
+def load_settings(
+    path: Path | None = None, defaults: ViewerSettings | None = None
+) -> Loaded[ViewerSettings]:
     """Load the render preferences.
 
     Args:
         path: The file to read. Defaults to :func:`~solid_common.paths.settings_file`.
+        defaults: The preferences of a user who changed nothing, from
+            :func:`load_default_settings`. Defaults to ``ViewerSettings()``.
 
     Returns:
-        The preferences, or the defaults with an error text.
+        The preferences, or (a copy of) ``defaults`` when the file is missing, and with an error
+        text when it is unreadable or invalid.
     """
-    return _load(ViewerSettings, settings_file() if path is None else path)
+    return _load(ViewerSettings, settings_file() if path is None else path, defaults)
 
 
 def save_settings(settings: ViewerSettings, path: Path | None = None) -> None:

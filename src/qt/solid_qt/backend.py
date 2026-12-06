@@ -414,7 +414,9 @@ class Backend(QObject):
     @Slot()  # type: ignore[misc]
     def restoreDefaults(self) -> None:
         """Go back to the default preferences, keeping the grid and the edges of the View menu."""
-        self._apply(preferences.defaults_keeping_view(self._state.settings))
+        self._apply(
+            preferences.defaults_keeping_view(self._state.settings, self._state.default_settings)
+        )
 
     def _apply(self, settings: ViewerSettings) -> None:
         """Adopt ``settings`` unless they are the current ones (nothing to send or save)."""

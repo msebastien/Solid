@@ -52,6 +52,8 @@ set(SOLID_GTK_STAGING "${CMAKE_BINARY_DIR}/gtk-python" CACHE INTERNAL "Importabl
 set(SOLID_GTK_RESOURCE_FILE "${CMAKE_BINARY_DIR}/share/${SOLID_APP_ID}/solid.gresource"
     CACHE INTERNAL "Compiled GResource bundle")
 set(SOLID_GTK_LOCALE_DIR "${SOLID_LOCALE_DIR}")
+set(SOLID_DEFAULT_SETTINGS_FILE "${CMAKE_BINARY_DIR}/share/${SOLID_APP_ID}/default-settings.json"
+    CACHE INTERNAL "Generated default settings (application data)")
 
 file(GLOB _gtk_sources CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/solid_gtk/*.py")
 list(FILTER _gtk_sources EXCLUDE REGEX "/_config\\.py$")
@@ -79,6 +81,23 @@ add_custom_command(
         "${CMAKE_CURRENT_BINARY_DIR}/solid.gresource.xml"
     DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/solid.gresource.xml" ${_data_files}
     COMMENT "Compiling the GResource bundle"
+    VERBATIM)
+
+# -- Default settings ----------------------------------------------------------------------
+# Application data: the ViewerSettings() of the code, dumped as JSON. The tool imports the
+# *staged* libsolid, so the command waits for solid_python_package (which copies settings.py)
+# and reruns when settings.py, the tool or the extension (the enums) change: target-level
+# dependencies alone would leave a stale file after a field default changes.
+add_custom_command(
+    OUTPUT "${SOLID_DEFAULT_SETTINGS_FILE}"
+    COMMAND ${CMAKE_COMMAND} -E env ${SOLID_PYTHON_ENVIRONMENT}
+        "${SOLID_GTK_PYTHON}" "${PROJECT_SOURCE_DIR}/src/common/tools/make_default_settings.py"
+        "${SOLID_DEFAULT_SETTINGS_FILE}"
+    DEPENDS "${PROJECT_SOURCE_DIR}/libsolid/python/libsolid/settings.py"
+        "${PROJECT_SOURCE_DIR}/src/common/tools/make_default_settings.py"
+        $<TARGET_FILE:solid_core>
+        solid_python_package
+    COMMENT "Generating default-settings.json"
     VERBATIM)
 
 # -- Launcher and desktop integration (build tree only, no install rules yet) --------------
@@ -113,7 +132,8 @@ configure_file("${PROJECT_SOURCE_DIR}/src/common/data/app.metainfo.xml.in" "${SO
 solid_add_translations(_mo_files)
 
 add_custom_target(solid_gtk_data ALL
-    DEPENDS "${SOLID_GTK_RESOURCE_FILE}" "${SOLID_DESKTOP_FILE}" ${_mo_files})
+    DEPENDS "${SOLID_GTK_RESOURCE_FILE}" "${SOLID_DESKTOP_FILE}" "${SOLID_DEFAULT_SETTINGS_FILE}"
+        ${_mo_files})
 add_dependencies(solid_gtk_data solid_gtk_package solid_common_package)
 
 message(STATUS "Run the GTK frontend with ${SOLID_LAUNCHER}")

@@ -72,5 +72,5 @@ foreach(_test IN LISTS _python_tests)
         LABELS python
         TIMEOUT 600
         ENVIRONMENT
-            "${SOLID_PYTHON_ENVIRONMENT};PYTHONPATH=${_python_path};XDG_CONFIG_HOME=${_cache_dir}/config;XDG_STATE_HOME=${_cache_dir}/state;SOLID_PYTHON_STAGING=${SOLID_PYTHON_STAGING};SOLID_APP_ID=${SOLID_APP_ID};UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1;XDG_CACHE_HOME=${_cache_dir};TMPDIR=${_tmp_dir};PYTHONPYCACHEPREFIX=${_pycache_dir}")
+            "${SOLID_PYTHON_ENVIRONMENT};PYTHONPATH=${_python_path};XDG_CONFIG_HOME=${_cache_dir}/config;XDG_STATE_HOME=${_cache_dir}/state;SOLID_PYTHON_STAGING=${SOLID_PYTHON_STAGING};SOLID_APP_ID=${SOLID_APP_ID};SOLID_FRONTEND=${SOLID_FRONTEND};UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1;XDG_CACHE_HOME=${_cache_dir};TMPDIR=${_tmp_dir};PYTHONPYCACHEPREFIX=${_pycache_dir}")
 endforeach()

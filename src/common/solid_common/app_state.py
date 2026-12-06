@@ -17,6 +17,7 @@ from libsolid import ViewerSettings
 
 from .settings_store import (
     UiState,
+    load_default_settings,
     load_settings,
     load_ui_state,
     save_settings,
@@ -55,6 +56,8 @@ class AppState:
         report_save_error: Callable[[OSError], None],
         settings_path: Path | None = None,
         state_path: Path | None = None,
+        *,
+        default_settings_path: Path | None = None,
     ) -> None:
         """Create the state with the default values. Nothing is read before :meth:`load`.
 
@@ -64,11 +67,15 @@ class AppState:
                 pending: the next change or :meth:`flush` retries it.
             settings_path: Overrides the preferences file (tests).
             state_path: Overrides the window state file (tests).
+            default_settings_path: The default settings that the build ships, or ``None`` for the
+                defaults of the code (a source tree).
         """
         self._scheduler = scheduler
         self._report_save_error = report_save_error
         self._settings_path = settings_path
         self._state_path = state_path
+        self._default_settings_path = default_settings_path
+        self._default_settings = ViewerSettings()
         self._settings = ViewerSettings()
         self._ui_state = UiState()
         self._startup_error: str | None = None
@@ -82,6 +89,15 @@ class AppState:
         return self._settings
 
     @property
+    def default_settings(self) -> ViewerSettings:
+        """The preferences of a user who changed nothing, as shipped (a copy).
+
+        They are the initial preferences when there is no preferences file, and what "Restore
+        Defaults" goes back to. They are read once, by :meth:`load`.
+        """
+        return self._default_settings.model_copy()
+
+    @property
     def ui_state(self) -> UiState:
         """The window state restored at the next start."""
         return self._ui_state
@@ -92,16 +108,24 @@ class AppState:
         return self._ui_state.last_folder
 
     def load(self) -> None:
-        """Read both files. A missing, unreadable or invalid one gives the defaults.
+        """Read the three files. A missing, unreadable or invalid one gives the defaults.
 
-        The reason is kept for :meth:`take_startup_error`. The bad file stays in place until the
-        next save replaces it.
+        The shipped default settings come first: they are the defaults of the preferences file.
+        If they are bad, the defaults of the code apply. The reasons are kept for
+        :meth:`take_startup_error`. A bad user file stays in place until the next save replaces
+        it.
         """
-        loaded_settings = load_settings(self._settings_path)
+        loaded_defaults = load_default_settings(self._default_settings_path)
+        loaded_settings = load_settings(self._settings_path, loaded_defaults.value)
         loaded_state = load_ui_state(self._state_path)
+        self._default_settings = loaded_defaults.value
         self._settings = loaded_settings.value
         self._ui_state = loaded_state.value
-        errors = [error for error in (loaded_settings.error, loaded_state.error) if error]
+        errors = [
+            error
+            for error in (loaded_defaults.error, loaded_settings.error, loaded_state.error)
+            if error
+        ]
         self._startup_error = "\n".join(errors) or None
 
     def take_startup_error(self) -> str | None:
