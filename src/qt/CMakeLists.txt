@@ -12,8 +12,8 @@ add_subdirectory(plugin)
 if(NOT SOLID_BUILD_PYTHON)
     message(STATUS
         "Qt frontend: only the QML plugin is built and installed. The application needs the "
-        "Python binding: configure with -DSOLID_BUILD_PYTHON=ON "
-        "-DPython_EXECUTABLE=<project>/.venv/bin/python")
+        "Python binding: configure with -DSOLID_BUILD_PYTHON=ON (for development, also "
+        "-DPython_EXECUTABLE=<project>/.venv/bin/python)")
     return()
 endif()
 

@@ -5,8 +5,8 @@ time, and lets you orbit around a model with the mouse or touch. It is designed 
 GNOME (GTK4 and libadwaita) and KDE (Qt6 and Kirigami).
 
 Status: the `libsolid` core engine, its Python binding, and both application frontends are
-implemented. There are no install rules yet: the applications run from the build tree. The next
-steps (animations, thumbnailer) are in [ROADMAP.md](ROADMAP.md).
+implemented, and `cmake --install` installs them (see [Install](#install)). The next steps
+(animations, thumbnailer) are in [ROADMAP.md](ROADMAP.md).
 
 ## Features
 
@@ -43,16 +43,18 @@ Both frontends offer the same features:
 
 | Requirement | Needed for |
 | --- | --- |
-| CMake 3.28+, clang++ | Everything (the code is C++23). |
+| CMake 3.28+, a C++23 compiler | Everything. The presets use clang++. |
 | libf3d 4.0+ | Everything. **Install your distribution's `f3d` package first**: it provides the headers and the CMake config. |
 | EGL development files (`EGL/egl.h`) | Building libsolid. |
-| uv, Python 3.12+ | The Python binding and the frontends (the project develops on Python 3.14). |
+| Python 3.12+ development files, nanobind 3.1+ | The Python binding. Use the distribution's nanobind package (on Arch Linux, `nanobind`), which provides its CMake config. |
+| uv | Development only: it creates the project `.venv` (`uv sync --no-install-project`). |
 | GTK 4.19.4+, libadwaita 1.8+, PyGObject | The GTK frontend (introspection data only, no `-dev` packages). |
 | Qt 6.8+, PySide6, Kirigami, Kirigami Addons, KI18n, KCoreAddons | The Qt frontend. `qqc2-desktop-style` is recommended for the Breeze look. |
 
-The project `.venv` holds the build and test dependencies (`uv sync --no-install-project`). It
-has neither PyGObject nor PySide6: they are system packages, and CMake picks the first
-interpreter that provides them (see each frontend's README).
+The project `.venv` has neither PyGObject nor PySide6: they are system packages. Without
+`Python_EXECUTABLE`, CMake picks the first interpreter that provides what a frontend needs:
+`SOLID_GTK_PYTHON` (or `SOLID_QT_PYTHON`), then `Python_EXECUTABLE`, then `/usr/bin/python3`
+(see each frontend's README).
 
 ## Build
 
@@ -98,10 +100,13 @@ QML modules of a frontend are not found.
 | --- | --- | --- |
 | `SOLID_FRONTEND` | `none` | `gtk`, `qt` or `none`. |
 | `SOLID_BUILD_PYTHON` | `OFF` | Build the `libsolid` Python module. Required to build a frontend application (with `qt` alone, only the QML plugin is built). |
-| `SOLID_BUILD_TESTS` | `OFF` (`ON` in the presets except `release`) | Build the test suites. |
+| `SOLID_BUILD_TESTS` | `OFF` (`ON` in the presets except `release`) | Build the test suites. Tests are never installed. |
 | `SOLID_WARNINGS_AS_ERRORS` | `OFF` (`ON` in the presets) | Adds `-Werror`. |
 | `SOLID_APP_ID` | `io.github.msebastien.Solid` | Reverse-DNS application ID: desktop file, icon, resources, single-instance socket, and the names of the application directories. |
-| `SOLID_GTK_PYTHON`, `SOLID_QT_PYTHON` | auto | Interpreter that provides PyGObject, or PySide6 with the Kirigami modules. |
+| `SOLID_GTK_PYTHON`, `SOLID_QT_PYTHON` | first that passes the probe | Interpreter that provides PyGObject, or PySide6 with the Kirigami modules. The candidates are this variable, then `Python_EXECUTABLE`, then `/usr/bin/python3`. |
+| `SOLID_INSTALL_PYTHON` | `/usr/bin/python3` | Interpreter that runs an installed Solid, and builds it when `Python_EXECUTABLE` is not given. It is not looked up on `PATH`. |
+| `SOLID_INSTALL_PYTHONDIR` | empty | With `SOLID_FRONTEND=none`: directory of the installed `libsolid` package, relative to the prefix. Empty: the platlib of `SOLID_INSTALL_PYTHON`. |
+| `SOLID_INSTALL_USER_SCOPE` | `ON` | Without root, `/usr/local` means no prefix and becomes `~/.local`. `OFF` keeps `/usr/local`. See [Install](#install). |
 | `SOLID_F3D_PLUGIN_DIR` | from the f3d package | Directory searched for dynamic f3d plugins. |
 
 All the options are described in [libsolid/README.md](libsolid/README.md#building).
@@ -111,6 +116,219 @@ All the options are described in [libsolid/README.md](libsolid/README.md#buildin
 `build/bin/solid` is a launcher that sets the environment the application needs, in particular
 `GLIBC_TUNABLES` (see below). Do not start `python -m solid_gtk` or `python -m solid_qt` by hand.
 A second launch of the Qt frontend hands its files to the running instance.
+
+An installed application has the same launcher, `<prefix>/bin/solid` (see [Install](#install)).
+The desktop entry starts it by its absolute path. With a local install, add `~/.local/bin` to
+`PATH` to run `solid` from a shell.
+
+## Install
+
+`cmake --install` copies the library, its headers and CMake package, the Python packages and the
+frontend to a prefix. The applications run from the build tree without it.
+
+### Build for an install
+
+An install uses the **system Python only**, to build and to run. Configure a separate build
+directory, without `-DPython_EXECUTABLE` and without a virtual environment (`build-install/` is
+used below, so that the development `build/` tree, which uses `.venv`, stays as it is):
+
+```sh
+cmake -B build-install -DCMAKE_BUILD_TYPE=Release -DSOLID_BUILD_PYTHON=ON -DSOLID_FRONTEND=gtk
+cmake --build build-install -j
+```
+
+Use `-DSOLID_FRONTEND=qt` for the Qt frontend. Without `SOLID_FRONTEND`, only libsolid is built
+(the C++ library, its headers and CMake package, and, with `SOLID_BUILD_PYTHON=ON`, the Python
+binding). Omit `-DSOLID_BUILD_PYTHON=ON` to build the C++ library alone.
+
+The build needs the system packages of [Requirements](#requirements): libf3d, EGL headers, Python
+development files and nanobind 3.1+. CMake finds nanobind in the system prefixes when the chosen
+interpreter has none. With `-DSOLID_BUILD_PYTHON=ON`, the build interpreter is
+`SOLID_INSTALL_PYTHON` (`/usr/bin/python3` by default); to use another system interpreter, pass
+`-DSOLID_INSTALL_PYTHON=<interpreter>` at configure time.
+
+Packages that the installed application imports must be installed for that interpreter, with
+its system package manager. The install checks them and stops before copying any file if one is
+missing, and names it:
+
+| Installed | Needed for `SOLID_INSTALL_PYTHON` |
+| --- | --- |
+| Python binding (any frontend) | Python 3.12+, numpy, pydantic |
+| GTK frontend | PyGObject with GTK 4.19.4+ and libadwaita 1.8+ (Arch Linux: `python-gobject`, `libadwaita`) |
+| Qt frontend | PySide6 with the Kirigami modules: Kirigami, Kirigami Addons, KI18n, KCoreAddons (Arch Linux: `pyside6`, `kirigami`, `kirigami-addons`); `qqc2-desktop-style` is recommended |
+
+A tree configured with a virtual environment cannot be installed: `cmake --install` refuses it
+before copying anything. This covers `Python_EXECUTABLE`, `SOLID_GTK_PYTHON`, `SOLID_QT_PYTHON`
+and a `nanobind_DIR` inside a virtual environment. Configure the tree again with `--fresh`, without
+those variables, or use another build directory.
+
+### Install commands
+
+Install system-wide (under `/usr/local`, with root), or without root (under `~/.local`):
+
+```sh
+sudo cmake --install build-install
+cmake --install build-install
+```
+
+Each frontend installs the same way. The GTK frontend:
+
+```sh
+cmake -B build-install -DCMAKE_BUILD_TYPE=Release -DSOLID_BUILD_PYTHON=ON -DSOLID_FRONTEND=gtk
+cmake --build build-install -j
+sudo cmake --install build-install
+solid
+```
+
+The Qt frontend differs only in `-DSOLID_FRONTEND=qt`. `solid` is then `/usr/local/bin/solid`.
+Without root, the same commands install under `~/.local` (`~/.local/bin/solid`).
+
+### Scopes and prefixes
+
+The prefix is decided when `cmake --install` runs, not at configure time:
+
+| Who runs it | Prefix |
+| --- | --- |
+| root | `/usr/local` |
+| anyone else | `~/.local` |
+| anyone, with `--prefix P` | `P` |
+| anyone, with `DESTDIR` set | the prefix of the configuration (or `--prefix P`) |
+
+- Without root, `/usr/local` means "no prefix given". So `--prefix /usr/local` without root also
+  installs under `~/.local`, and the install prints it. To keep `/usr/local` for a normal user
+  (for builds that install without `DESTDIR`, such as Flatpak, Nix or conda), configure with
+  `-DSOLID_INSTALL_USER_SCOPE=OFF`.
+- The directories of the distribution's package manager are refused, unless `DESTDIR` is set. A
+  prefix of `/` or `/usr`, and any install directory below `/bin`, `/sbin`, `/lib`, `/lib64`,
+  `/etc` or `/usr/{bin,sbin,lib,lib64,share,include}`, stops the install with an error. Nothing is
+  copied.
+- `DESTDIR` is for packaging. Configure with the package prefix, install into a staging root:
+
+  ```sh
+  cmake -B build-pkg -DCMAKE_INSTALL_PREFIX=/usr -DCMAKE_BUILD_TYPE=Release \
+        -DSOLID_BUILD_PYTHON=ON -DSOLID_FRONTEND=gtk
+  cmake --build build-pkg -j
+  DESTDIR="$PWD/pkgroot" cmake --install build-pkg
+  ```
+
+  The libraries go to the libdir of CMake's `GNUInstallDirs` for that prefix (`lib` on Arch
+  Linux). `--prefix /usr` given at install time does not change it: set the prefix at configure
+  time.
+
+### Components
+
+`cmake --install` installs every component. One component alone:
+`cmake --install build-install --component Python`.
+
+| Component | Contents |
+| --- | --- |
+| `Runtime` | The library `libsolid.so.0.1.0` and its SONAME link `libsolid.so.0`. |
+| `Development` | The headers in `include/solid`, the link name `libsolid.so`, the CMake package and `solid.pc`. |
+| `Python` | The `libsolid` Python package: `_core.abi3.so` and the Python sources. |
+| `Application` | The frontend (absent without `SOLID_FRONTEND`): launcher, desktop file, metainfo, icons, translations, the application packages and their settings. Qt also installs the QML plugin here. |
+
+### Where the files go
+
+`<app ID>` is `SOLID_APP_ID` (`io.github.msebastien.Solid` by default). The prefix is `/usr/local`,
+`~/.local` or the one given. In the table, `lib` is the libdir and `include` the include directory.
+
+| Files | Location, under the prefix |
+| --- | --- |
+| Launcher | `bin/solid` |
+| libsolid, SONAME and link names | `lib/libsolid.so*` |
+| Headers | `include/solid/` |
+| CMake package (`find_package(Solid)`) | `lib/cmake/Solid/` |
+| pkg-config file | `lib/pkgconfig/solid.pc` |
+| Python package `libsolid` | `lib/<app ID>/python/libsolid/`, or with `SOLID_FRONTEND=none`, the platlib of `SOLID_INSTALL_PYTHON` (`lib/python3.X/site-packages/libsolid/` for a system Python) |
+| Application Python packages and `_config.py` | `share/<app ID>/python/` |
+| Default settings | `share/<app ID>/default-settings.json` |
+| GTK resource bundle | `share/<app ID>/solid.gresource` |
+| Qt QML plugin `Solid.Viewer` | `lib/<app ID>/qml/Solid/Viewer/` |
+| Qt QML application files | `share/<app ID>/qml/` |
+| Desktop entry | `share/applications/<app ID>.desktop` |
+| Metainfo | `share/metainfo/<app ID>.metainfo.xml` |
+| Icons | `share/icons/hicolor/scalable/apps/<app ID>.svg`, `share/icons/hicolor/symbolic/apps/<app ID>-symbolic.svg` |
+| Translations (none shipped yet) | `share/locale/<lang>/LC_MESSAGES/solid.mo` |
+
+The launcher, `_config.py` and the desktop entry are generated when `cmake --install` runs, with
+the absolute paths of the prefix chosen then. The desktop entry starts the installed launcher.
+
+The defaults of the preferences (first start and "Restore Defaults") are
+`share/<app ID>/default-settings.json`. It is application data, not a configuration file: a
+reinstall overwrites any edit made to it. The user's preferences stay in
+`~/.config/<app ID>/settings.json`, which the install never writes.
+
+After a **local** install, refresh the desktop and icon caches so that the desktop finds the entry
+and the icon:
+
+```sh
+update-desktop-database ~/.local/share/applications
+gtk-update-icon-cache -f -t ~/.local/share/icons/hicolor
+```
+
+After a **system-wide** install, run the same commands on `/usr/local/share` with `sudo`, then run
+`sudo ldconfig` to refresh the linker cache. Whether `/usr/local/lib` is searched depends on the
+distribution's linker configuration. The install does not run these commands.
+
+### Using libsolid from another program
+
+With CMake, after the install (with `~/.local`, also set `CMAKE_PREFIX_PATH=~/.local`):
+
+```cmake
+find_package(Solid 0.1 CONFIG REQUIRED)
+target_link_libraries(my_app PRIVATE Solid::solid)
+```
+
+`Solid::solid` requires C++23, so the consumer does not set a standard itself.
+
+With pkg-config (`PKG_CONFIG_PATH=~/.local/lib/pkgconfig`), compile with C++23 yourself, because
+the `.pc` file does not add `-std=c++23`:
+
+```sh
+c++ -std=c++23 main.cpp $(pkg-config --cflags --libs solid) -o my_app
+```
+
+The headers need C++23. The library needs libf3d 4.0 at run time, from the system.
+
+The run path decides whether the program finds `libsolid.so.0` at run time. A CMake program
+records the library directory in its run path, so it runs from there. A program built with
+pkg-config records nothing: `~/.local/lib` is not in the dynamic linker's search path. Either add
+`-Wl,-rpath,$HOME/.local/lib` to the link line, or set `LD_LIBRARY_PATH=$HOME/.local/lib` when you
+run it.
+
+### Removing an install
+
+There is no `uninstall` target. Each install writes the list of its files into the build
+directory, in `install_manifest_<scope>.txt` (`local`, `system` or `destdir`) and, with
+`--component`, `install_manifest_<scope>_<component>.txt`. Do not use CMake's own
+`install_manifest.txt` for this: any install overwrites it. For a local install:
+
+```sh
+xargs -d '\n' rm -f < build-install/install_manifest_local.txt
+rm -rf ~/.local/lib/io.github.msebastien.Solid ~/.local/share/io.github.msebastien.Solid
+```
+
+The list holds the files only, and the Python packages leave `__pycache__` directories behind, so
+the private directories are removed recursively. With `SOLID_FRONTEND=none`, also remove the
+`libsolid` directory that the install printed (`~/.local/lib/python3.X/site-packages/libsolid`).
+Directories left empty by the removal (for example `~/.local/include/solid`) stay: remove them
+with `rmdir`. Then refresh the caches as above.
+
+For a system-wide install, use the `system` manifest and the directories under `/usr/local`:
+
+```sh
+sudo xargs -d '\n' rm -f < build-install/install_manifest_system.txt
+sudo rm -rf /usr/local/lib/io.github.msebastien.Solid /usr/local/share/io.github.msebastien.Solid
+```
+
+Removal keeps the user's data, which the install never wrote: `~/.config/<app ID>/`,
+`~/.local/state/<app ID>/` (window state) and `~/.cache/<app ID>/` (or `$XDG_CACHE_HOME`).
+
+### Development
+
+The development workflow is unchanged: `uv sync --no-install-project`, then configure with
+`-DPython_EXECUTABLE="$PWD/.venv/bin/python"` (see [Build](#build)). Such a tree runs from the
+build directory; it is not installed.
 
 ## Tests
 

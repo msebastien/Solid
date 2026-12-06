@@ -25,17 +25,38 @@ build/bin/solid [MODEL]
 | Requirement | Notes |
 | --- | --- |
 | GTK >= 4.19.4, libadwaita >= 1.8 | `AdwShortcutsDialog` needs libadwaita 1.8, which needs GTK 4.19.4. Only the introspection data (`gir`) is needed, not the `-dev` packages. |
-| PyGObject, numpy, pydantic | For the interpreter that runs the app. The project `.venv` has no PyGObject (a system package), so CMake uses the first interpreter that has it: `-DSOLID_GTK_PYTHON`, then `Python_EXECUTABLE`, then `/usr/bin/python3`. |
+| PyGObject, numpy, pydantic | For the interpreter that runs the app. The project `.venv` has no PyGObject (a system package), so CMake uses the first interpreter that has it: `-DSOLID_GTK_PYTHON`, then `Python_EXECUTABLE`, then `/usr/bin/python3`. An install always uses `SOLID_INSTALL_PYTHON` (`/usr/bin/python3` by default). |
 | `SOLID_APP_ID` | Reverse-DNS ID, `io.github.msebastien.Solid` by default. It names the resource prefix, the icon, the desktop file, the D-Bus service and the configuration and state directories. |
 
 The launcher `build/bin/solid` sets `GLIBC_TUNABLES=glibc.rtld.optional_static_tls=4096` before the
 interpreter starts (see [libsolid/README.md](../../libsolid/README.md#python-import-and-glibc_tunables))
 and the `PYTHONPATH` of the build tree. Do not run `python -m solid_gtk` by hand without them.
 
+### Installing
+
+An install uses the system Python only (`SOLID_INSTALL_PYTHON`, `/usr/bin/python3` by default),
+and the packages of the table above must be installed for it. The commands and the prefixes are
+in the root [README](../../README.md#install):
+
+```sh
+cmake -B build-install -DCMAKE_BUILD_TYPE=Release -DSOLID_BUILD_PYTHON=ON -DSOLID_FRONTEND=gtk
+cmake --build build-install -j
+sudo cmake --install build-install    # /usr/local/bin/solid, and the files below
+solid
+```
+
+Without root, `cmake --install build-install` installs under `~/.local` (`~/.local/bin/solid`).
+The GTK frontend installs, in component `Application`: the packages `solid_common` and
+`solid_gtk` with their `_config.py`, `solid.gresource` and `default-settings.json` under
+`share/<app ID>`, the launcher `bin/solid`, the desktop entry, the metainfo, the icons and the
+translations. The `libsolid` Python package goes to `lib/<app ID>/python` (component `Python`). The
+launcher starts `SOLID_INSTALL_PYTHON` with both Python directories; it does not use a virtual
+environment.
+
 ## Features
 
 - Open a model: file dialog (Ctrl+O), command line, drag and drop. "Open With" is handled
-  (`HANDLES_OPEN`) but needs the desktop file to be installed (`cmake --install`). The file filter
+  (`HANDLES_OPEN`) but needs the installed desktop entry (see [Installing](#installing)). The file filter
   lists the navigable formats of libsolid (raster images are left out).
 - Previous and next model of the same folder (arrow buttons over the view, Left/Right, Page
   Up/Down), with the position `3 / 12` in the header bar.
