@@ -2,7 +2,8 @@
 # be used. The decision is in ApplyInstallScope.cmake, the manifests in WriteInstallManifest.cmake.
 #
 # - solid_install_scope() must be the first install rule of every directory that has some, so
-#   that installing a single build subdirectory behaves like a full install.
+#   that installing a single build subdirectory behaves like a full install. It first refuses a
+#   build tree that cannot be installed (solid_write_install_check(), SolidInstallPython.cmake).
 # - solid_install_directories() must come before the install rules that write into them.
 # - solid_install_manifests() must come after every other install rule of the project.
 #
@@ -16,15 +17,23 @@ function(solid_install_scope)
     if(SKBUILD)
         return()
     endif()
-    # The install script cannot read the cache: the values are written into it.
+    # The libsolid Python package can be outside every CMAKE_INSTALL_*DIR: guarded like them.
+    set(_python_dir "")
+    if(NOT "${SOLID_INSTALL_LIBSOLID_PYTHONDIR}" STREQUAL "")
+        set(_python_dir "[==[${SOLID_INSTALL_LIBSOLID_PYTHONDIR}]==]")
+    endif()
+    # The install script cannot read the cache: the values are written into it. The check is
+    # included from a file written at the end of the configuration, when they are all known.
     install(CODE "
+include([==[${CMAKE_BINARY_DIR}/solid_install_check.cmake]==])
 set(SOLID_USER_SCOPE [==[${SOLID_INSTALL_USER_SCOPE}]==])
 set(SOLID_GUARDED_DIRS
     [==[${CMAKE_INSTALL_BINDIR}]==]
     [==[${CMAKE_INSTALL_LIBDIR}]==]
     [==[${CMAKE_INSTALL_INCLUDEDIR}]==]
     [==[${CMAKE_INSTALL_DATAROOTDIR}]==]
-    [==[${CMAKE_INSTALL_DATADIR}]==])
+    [==[${CMAKE_INSTALL_DATADIR}]==]
+    ${_python_dir})
 include([==[${CMAKE_CURRENT_FUNCTION_LIST_DIR}/ApplyInstallScope.cmake]==])"
         ALL_COMPONENTS)
 endfunction()

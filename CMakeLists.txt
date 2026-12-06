@@ -46,7 +46,12 @@ message(STATUS "Found f3d ${f3d_VERSION} (${f3d_DIR})")
 # Install rules (AGENTS.md section 7), before any add_subdirectory(): the rule that decides where
 # `cmake --install` writes must run first.
 include(SolidInstallDirs)
+include(SolidInstallPython)
 include(SolidInstallScope)
+# The interpreter of an install, which also builds by default. The wheel keeps its own.
+if(SOLID_BUILD_PYTHON AND NOT SKBUILD)
+    solid_configure_install_python()
+endif()
 solid_install_scope()
 
 add_subdirectory(libsolid)
@@ -71,6 +76,10 @@ endif()
 if(SOLID_FRONTEND STREQUAL "gtk")
     add_subdirectory(src/gtk)
 endif()
+
+# After every directory that chooses an interpreter or finds nanobind, before the tests that use
+# its result.
+solid_write_install_check()
 
 if(SOLID_BUILD_TESTS)
     enable_testing()

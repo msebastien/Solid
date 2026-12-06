@@ -7,6 +7,17 @@ if(CMAKE_CXX_FLAGS MATCHES "-fsanitize=[a-z,]*(address|thread|memory|leak)")
     return()
 endif()
 
+# No test runs the system interpreter, which is the default one of a build.
+solid_python_is_venv("${Python_EXECUTABLE}" _solid_venv)
+if(NOT _solid_venv)
+    message(WARNING
+        "${Python_EXECUTABLE} is not the interpreter of a virtual environment: run "
+        "`uv sync --no-install-project` and configure with "
+        "-DPython_EXECUTABLE=${PROJECT_SOURCE_DIR}/.venv/bin/python. The Python tests are not "
+        "registered.")
+    return()
+endif()
+
 execute_process(
     COMMAND "${Python_EXECUTABLE}" -c "import pytest, numpy"
     RESULT_VARIABLE _pytest_result

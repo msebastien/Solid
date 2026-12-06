@@ -11,6 +11,15 @@ foreach(_dir IN ITEMS BINDIR LIBDIR INCLUDEDIR DATAROOTDIR DATADIR)
     endif()
 endforeach()
 
+# The same for a directory of the Python package that leaves the prefix through "..".
+cmake_path(SET _python_dir NORMALIZE "${SOLID_INSTALL_LIBSOLID_PYTHONDIR}")
+if(_python_dir MATCHES "^\\.\\.(/|$)")
+    message(WARNING
+        "The libsolid Python package is installed outside the prefix: the install tests would "
+        "write outside the build tree, so they are not registered")
+    return()
+endif()
+
 # Optional: a check whose tool is missing is skipped.
 find_program(SOLID_READELF readelf)
 find_program(SOLID_LDD ldd)
@@ -39,6 +48,16 @@ set(_expected_Development
     "${SOLID_INSTALL_CMAKEDIR}/SolidTargets-${_config_name}.cmake"
     "${SOLID_INSTALL_PKGCONFIGDIR}/solid.pc")
 set(_expected_Python "")
+set(_python_venv FALSE)
+if(SOLID_BUILD_PYTHON)
+    solid_python_is_venv("${Python_EXECUTABLE}" _python_venv)
+    set(_source_package "${PROJECT_SOURCE_DIR}/libsolid/python/libsolid")
+    file(GLOB _python_files CONFIGURE_DEPENDS RELATIVE "${_source_package}"
+        "${_source_package}/*.py" "${_source_package}/*.pyi" "${_source_package}/py.typed")
+    set(_package "${SOLID_INSTALL_LIBSOLID_PYTHONDIR}/libsolid")
+    list(TRANSFORM _python_files PREPEND "${_package}/")
+    set(_expected_Python "${_package}/$<TARGET_FILE_NAME:solid_core>" ${_python_files})
+endif()
 set(_expected_Application "")
 # Installed files that must be executable (mode 755). Shared libraries need not be listed.
 set(_expected_programs "")
@@ -80,6 +99,9 @@ _solid_config_value(SOLID_EXPECTED_Python "${_expected_Python}")
 _solid_config_value(SOLID_EXPECTED_Application "${_expected_Application}")
 _solid_config_value(SOLID_EXPECTED_PROGRAMS "${_expected_programs}")
 _solid_config_value(SOLID_PRIVATE_HEADERS "${_private_header_names}")
+_solid_config_value(SOLID_PYTHONDIR "${SOLID_INSTALL_LIBSOLID_PYTHONDIR}")
+_solid_config_value(SOLID_PYTHON_EXECUTABLE "${Python_EXECUTABLE}")
+_solid_config_value(SOLID_PYTHON_IS_VENV "${_python_venv}")
 _solid_config_value(SOLID_READELF "${SOLID_READELF}")
 _solid_config_value(SOLID_LDD "${SOLID_LDD}")
 _solid_config_value(SOLID_PKG_CONFIG "${SOLID_PKG_CONFIG}")
@@ -100,6 +122,19 @@ function(solid_add_install_test name script)
 endfunction()
 
 solid_add_install_test(scope test_scope.cmake)
+# What makes a tree installable, with fake interpreters; installs nothing.
+solid_add_install_test(python_check test_python_check.cmake)
+# A tree built with a virtual environment is refused without the variable that the other tests set.
+if(NOT SOLID_VENV_BUILD STREQUAL "")
+    solid_add_install_test(venv_refused test_venv_refused.cmake)
+endif()
+# The refusal for the interpreter of the installed application has no way around it.
+if(SOLID_BUILD_PYTHON AND NOT SOLID_INSTALL_PYTHON_PROBLEM STREQUAL "")
+    message(WARNING
+        "SOLID_INSTALL_PYTHON does not qualify, so this tree cannot be installed: the install "
+        "tests that install are not registered")
+    return()
+endif()
 solid_add_install_test(reserved test_reserved.cmake)
 solid_add_install_test(local_default test_local_default.cmake)
 solid_add_install_test(local test_local.cmake)
@@ -108,9 +143,19 @@ solid_add_install_test(checks check_install.cmake)
 set_tests_properties(install.system PROPERTIES FIXTURES_SETUP solid_destdir_tree)
 set_tests_properties(install.checks PROPERTIES FIXTURES_REQUIRED solid_destdir_tree)
 
-# A consumer of a sanitized libsolid would need the same sanitizer flags: not covered.
+# What runs against an installed tree. With a sanitized libsolid, a consumer would need the same
+# sanitizer flags, and an unsanitized interpreter could not load the extension: not covered.
 if(NOT CMAKE_CXX_FLAGS MATCHES "-fsanitize")
-    solid_add_install_test(consumer test_consumer.cmake)
     set_tests_properties(install.local PROPERTIES FIXTURES_SETUP solid_local_tree)
+    solid_add_install_test(consumer test_consumer.cmake)
     set_tests_properties(install.consumer PROPERTIES FIXTURES_REQUIRED solid_local_tree)
+    # No test runs the system interpreter: only with the one of a virtual environment.
+    if(SOLID_BUILD_PYTHON AND _python_venv)
+        solid_add_install_test(import test_import.cmake)
+        set_tests_properties(install.import PROPERTIES FIXTURES_REQUIRED solid_local_tree)
+    elseif(SOLID_BUILD_PYTHON)
+        message(WARNING
+            "${Python_EXECUTABLE} is not the interpreter of a virtual environment: install.import "
+            "is not registered.")
+    endif()
 endif()

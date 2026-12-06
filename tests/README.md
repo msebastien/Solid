@@ -226,6 +226,10 @@ window tests do that).
 Run in the project `.venv`, which has no PyGObject and no PySide6, so they test only code that
 imports no toolkit.
 
+No test runs the system interpreter, which is the one a build uses by default: these tests, and the
+window tests, are registered only when `Python_EXECUTABLE` is the interpreter of a virtual
+environment (`-DPython_EXECUTABLE="$PWD/.venv/bin/python"`). CMake warns otherwise.
+
 - `test_import.py`: the public names, the exception hierarchy, a failed import with the static TLS
   error is explained (it mentions the `GLIBC_TUNABLES` fix), other import errors are left alone,
   `LoadError` survives pickling, and a real import without the tunable gives the helpful message.
@@ -293,6 +297,11 @@ ctest --test-dir build -L install --no-tests=error --output-on-failure
 
 - `install.scope`: where each kind of user, prefix, `DESTDIR` and `HOME` leads, and which
   directories are refused, with a fake `id` and without installing anything.
+- `install.python_check`: which trees and which interpreters of an install are refused, where the
+  Python package goes and which interpreter builds by default, with shell scripts as interpreters
+  and without installing anything.
+- `install.venv_refused`: this tree, built with a virtual environment, is refused before anything
+  is copied. Registered only for such a tree.
 - `install.reserved`: `--prefix` `/`, `/usr`, `//usr` and `/usr/local/..` stop before copying.
 - `install.local_default`: without root, `--prefix /usr/local` (that is, no prefix) goes to
   `~/.local`, also from a build subdirectory.
@@ -304,8 +313,17 @@ ctest --test-dir build -L install --no-tests=error --output-on-failure
   dependencies. The run path and dependency checks need `readelf` and `ldd`.
 - `install.consumer`: a separate project builds against the installed tree with
   `find_package(Solid)` and with `pkg-config`, and runs. Not registered with `-fsanitize`.
+- `install.import`: in an empty environment (but `GLIBC_TUNABLES`, the fake `HOME` and XDG
+  directories), the interpreter of the build's virtual environment imports the installed
+  `libsolid`, calls `Runtime.initialize()` and loads the installed `libsolid.so`. Needs
+  `SOLID_BUILD_PYTHON=ON` with a virtual environment; not registered with `-fsanitize`.
 
-`reserved`, `local_default`, `local` and `consumer` are skipped as root. `local_default` and
+An install refuses a tree built with a virtual environment, as the trees under test are. The tests
+lift that refusal with the environment variable `SOLID_INSTALL_ALLOW_VENV_BUILD=1`, which is meant
+for them only. Nothing lifts the refusal of a `SOLID_INSTALL_PYTHON` that does not qualify: such a
+tree only registers the tests that install nothing, with a warning.
+
+`reserved`, `local_default`, `local`, `consumer` and `import` are skipped as root. `local_default` and
 `reserved` are also skipped when the user can write to the system directories they name, and
 `local_default` with `SOLID_INSTALL_USER_SCOPE=OFF`. A real system install (`sudo`) is not tested.
 
