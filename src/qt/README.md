@@ -46,13 +46,13 @@ and the packages of the table above must be installed for it. The commands and t
 in the root [README](../../README.md#install):
 
 ```sh
-cmake -B build-install -DCMAKE_BUILD_TYPE=Release -DSOLID_BUILD_PYTHON=ON -DSOLID_FRONTEND=qt
-cmake --build build-install -j
-sudo cmake --install build-install    # /usr/local/bin/solid, and the files below
+cmake -B build-install-qt -DCMAKE_BUILD_TYPE=Release -DSOLID_BUILD_PYTHON=ON -DSOLID_FRONTEND=qt
+cmake --build build-install-qt -j
+sudo cmake --install build-install-qt    # /usr/local/bin/solid, and the files below
 solid
 ```
 
-Without root, `cmake --install build-install` installs under `~/.local` (`~/.local/bin/solid`).
+Without root, `cmake --install build-install-qt` installs under `~/.local` (`~/.local/bin/solid`).
 The Qt frontend installs, in component `Application`: the QML plugin `Solid.Viewer` under
 `lib/<app ID>/qml/Solid/Viewer` (with a run path that finds `libsolid.so` for any prefix); the
 packages `solid_common` and `solid_qt` with their `_config.py`, the QML files under

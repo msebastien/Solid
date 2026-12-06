@@ -39,13 +39,13 @@ and the packages of the table above must be installed for it. The commands and t
 in the root [README](../../README.md#install):
 
 ```sh
-cmake -B build-install -DCMAKE_BUILD_TYPE=Release -DSOLID_BUILD_PYTHON=ON -DSOLID_FRONTEND=gtk
-cmake --build build-install -j
-sudo cmake --install build-install    # /usr/local/bin/solid, and the files below
+cmake -B build-install-gtk -DCMAKE_BUILD_TYPE=Release -DSOLID_BUILD_PYTHON=ON -DSOLID_FRONTEND=gtk
+cmake --build build-install-gtk -j
+sudo cmake --install build-install-gtk    # /usr/local/bin/solid, and the files below
 solid
 ```
 
-Without root, `cmake --install build-install` installs under `~/.local` (`~/.local/bin/solid`).
+Without root, `cmake --install build-install-gtk` installs under `~/.local` (`~/.local/bin/solid`).
 The GTK frontend installs, in component `Application`: the packages `solid_common` and
 `solid_gtk` with their `_config.py`, `solid.gresource` and `default-settings.json` under
 `share/<app ID>`, the launcher `bin/solid`, the desktop entry, the metainfo, the icons and the

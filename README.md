@@ -124,22 +124,95 @@ The desktop entry starts it by its absolute path. With a local install, add `~/.
 ## Install
 
 `cmake --install` copies the library, its headers and CMake package, the Python packages and the
-frontend to a prefix. The applications run from the build tree without it.
+frontend to a prefix. Without root it installs under `~/.local`, with `sudo` under `/usr/local`.
+The applications also run from the build tree without it (see [Build](#build)).
+
+### Quick install
+
+Pick **one** frontend, GTK (GNOME) or Qt (KDE). Run the commands from the root of the repository.
+
+**1. Install the dependencies** with your distribution's package manager. They are system
+packages: an install never uses a virtual environment or `uv`. On Arch Linux (other distributions
+name the packages differently; see [Requirements](#requirements)):
+
+```sh
+# Build tools, libf3d, EGL headers, nanobind and the Python packages the binding imports
+sudo pacman -S --needed cmake base-devel f3d libglvnd nanobind python-numpy python-pydantic
+# GTK frontend
+sudo pacman -S --needed python-gobject libadwaita
+# Qt frontend (instead of the GTK packages)
+sudo pacman -S --needed pyside6 kirigami kirigami-addons ki18n kcoreaddons qqc2-desktop-style
+```
+
+**2. Configure and build**, in a build directory of its own and **without** `-DPython_EXECUTABLE`
+(the build then uses `/usr/bin/python3` and the system nanobind):
+
+```sh
+# GTK
+cmake -B build-install-gtk -DCMAKE_BUILD_TYPE=Release -DSOLID_BUILD_PYTHON=ON -DSOLID_FRONTEND=gtk
+cmake --build build-install-gtk -j
+
+# Qt
+cmake -B build-install-qt -DCMAKE_BUILD_TYPE=Release -DSOLID_BUILD_PYTHON=ON -DSOLID_FRONTEND=qt
+cmake --build build-install-qt -j
+```
+
+Configuration stops with the list of missing packages if one is absent. The tests are not built
+(`SOLID_BUILD_TESTS` is `OFF` by default) and are never installed.
+
+**3. Install**, either for your user only (no root, nothing outside `~/.local`) or for every user
+(under `/usr/local`):
+
+```sh
+# For you only: ~/.local/bin/solid, ~/.local/share/..., ~/.local/lib/...
+cmake --install build-install-gtk          # or build-install-qt
+
+# For every user: /usr/local/bin/solid, /usr/local/share/..., /usr/local/lib/...
+sudo cmake --install build-install-gtk     # or build-install-qt
+```
+
+The install prints each file it copies and the prefix it chose. It never writes to `~/.config`:
+your preferences are only created by the application, when you change them.
+
+**4. Refresh the caches and run.** The install does not run these commands. For a local install:
+
+```sh
+update-desktop-database ~/.local/share/applications
+gtk-update-icon-cache -f -t ~/.local/share/icons/hicolor
+```
+
+After a system-wide install, run the same two commands on `/usr/local/share` with `sudo`, then
+`sudo ldconfig`. Then start Solid from your application menu (log out and in if the entry does not
+show up), or from a terminal:
+
+```sh
+solid [MODEL...]        # with a local install, ~/.local/bin must be in PATH
+~/.local/bin/solid      # otherwise
+```
+
+**5. Remove it** with the list of installed files and the private directories (see [Removing an
+install](#removing-an-install) for the system-wide case and what is kept):
+
+```sh
+xargs -d '\n' rm -f < build-install-gtk/install_manifest_local.txt
+rm -rf ~/.local/lib/io.github.msebastien.Solid ~/.local/share/io.github.msebastien.Solid
+update-desktop-database ~/.local/share/applications
+```
+
+**One frontend per prefix.** Both frontends install the same launcher `bin/solid`, desktop entry,
+icons, `default-settings.json`, `solid_common` and libsolid. Installing the second over the first
+replaces the menu entry and leaves the first one's own files behind. Remove the installed frontend
+before installing the other, and keep one build directory per frontend: a build directory has one
+list of installed files per scope, which a later install of that directory overwrites. To update
+Solid, pull the sources, build again and run the same install command.
 
 ### Build for an install
 
-An install uses the **system Python only**, to build and to run. Configure a separate build
-directory, without `-DPython_EXECUTABLE` and without a virtual environment (`build-install-gtk/` is
-used below, so that the development `build/` tree, which uses `.venv`, stays as it is):
-
-```sh
-cmake -B build-install-gtk -DCMAKE_BUILD_TYPE=Release -DSOLID_BUILD_PYTHON=ON -DSOLID_FRONTEND=gtk
-cmake --build build-install-gtk -j
-```
-
-Use `-DSOLID_FRONTEND=qt` for the Qt frontend. Without `SOLID_FRONTEND`, only libsolid is built
-(the C++ library, its headers and CMake package, and, with `SOLID_BUILD_PYTHON=ON`, the Python
-binding). Omit `-DSOLID_BUILD_PYTHON=ON` to build the C++ library alone.
+An install uses the **system Python only**, to build and to run, so the build directory must not
+come from the development workflow: the development `build/` tree uses `.venv` and is refused by
+`cmake --install`. Without `SOLID_FRONTEND`, only libsolid is built (the C++ library, its headers
+and CMake package, and, with `SOLID_BUILD_PYTHON=ON`, the Python binding). Omit
+`-DSOLID_BUILD_PYTHON=ON` to build the C++ library alone.
 
 The build needs the system packages of [Requirements](#requirements): libf3d, EGL headers, Python
 development files and nanobind 3.1+. CMake finds nanobind in the system prefixes when the chosen
@@ -148,8 +221,9 @@ interpreter has none. With `-DSOLID_BUILD_PYTHON=ON`, the build interpreter is
 `-DSOLID_INSTALL_PYTHON=<interpreter>` at configure time.
 
 Packages that the installed application imports must be installed for that interpreter, with
-its system package manager. They are checked when the tree is configured (configure again after installing a missing
-package), and the install stops before copying any file if one is missing, naming it:
+its system package manager. They are checked when the tree is configured (configure again after
+installing a missing package), and the install stops before copying any file if one is missing,
+naming it:
 
 | Installed | Needed for `SOLID_INSTALL_PYTHON` |
 | --- | --- |
@@ -161,35 +235,6 @@ A tree configured with a virtual environment cannot be installed: `cmake --insta
 before copying anything. This covers `Python_EXECUTABLE`, `SOLID_GTK_PYTHON`, `SOLID_QT_PYTHON`
 and a `nanobind_DIR` inside a virtual environment. Configure the tree again with `--fresh`, without
 those variables, or use another build directory.
-
-### Install commands
-
-Install system-wide (under `/usr/local`, with root), or without root (under `~/.local`):
-
-```sh
-sudo cmake --install build-install-gtk
-cmake --install build-install-gtk
-```
-
-Each frontend installs the same way. The GTK frontend:
-
-```sh
-cmake -B build-install-gtk -DCMAKE_BUILD_TYPE=Release -DSOLID_BUILD_PYTHON=ON -DSOLID_FRONTEND=gtk
-cmake --build build-install-gtk -j
-sudo cmake --install build-install-gtk
-solid
-```
-
-The Qt frontend differs only in `-DSOLID_FRONTEND=qt`, and in its build directory, `build-install-qt`.
-`solid` is then `/usr/local/bin/solid`. Without root, the same commands install under `~/.local`
-(`~/.local/bin/solid`).
-
-**One frontend per prefix.** Both frontends install the same launcher `bin/solid`, desktop entry,
-icons, `default-settings.json`, `solid_common` and libsolid. Installing the second over the first
-replaces the menu entry and leaves the first one's own files behind. Remove the installed frontend
-(see [Removing an install](#removing-an-install)) before installing the other, and keep one build
-directory per frontend: a build directory has one list of installed files per scope, which a later
-install of that directory overwrites.
 
 ### Scopes and prefixes
 
