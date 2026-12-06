@@ -13,6 +13,7 @@ from .paths import config_dir, settings_file, state_dir, state_file
 from .settings_store import (
     Loaded,
     UiState,
+    load_default_settings,
     load_settings,
     load_ui_state,
     save_settings,
@@ -30,6 +31,7 @@ __all__ = [
     "describe_kind",
     "describe_load_failure",
     "kind_from_int",
+    "load_default_settings",
     "load_settings",
     "load_ui_state",
     "save_settings",

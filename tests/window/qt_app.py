@@ -104,6 +104,10 @@ from window_common import (
 )
 
 CUBE = DATA_DIR / "cube.obj"
+SHIPPED_DEFAULTS = Path(__file__).resolve().parent / "default-settings.json"
+"""Stands in for the ``default-settings.json`` of the application data: it differs from the
+defaults of the code, which is what the build's own file holds, so that a frontend that ignored
+the file would fail the steps that read it."""
 BROKEN_NAMES = ("broken.glb", "broken.obj")
 """The two files of tests/data that cannot be read: browsing toasts about them and goes on."""
 
@@ -645,6 +649,20 @@ class QtAppTest:
             title=window.title(),
             render_on_gui_thread=bool(view.property("renderOnGuiThread")),
         )
+        # No preferences file yet: the settings are the shipped defaults, not the code's.
+        shipped = libsolid.ViewerSettings.model_validate_json(
+            SHIPPED_DEFAULTS.read_text(encoding="utf-8")
+        )
+        from solid_common import settings_file
+
+        self.report.step(
+            "settings.first_start_uses_the_shipped_defaults",
+            shipped != libsolid.ViewerSettings()
+            and self.state.settings == shipped
+            and self.state.default_settings == shipped
+            and not settings_file().exists(),
+            settings=self.state.settings.model_dump(mode="json"),
+        )
         # Plain render settings, as in the GTK test: the pixels have known colors.
         self.backend.update_settings(plain_settings(BACKGROUND))
 
@@ -1077,17 +1095,20 @@ class QtAppTest:
     def preference_restore(self, host: Any, other: Any, dialog: Any) -> Generator[Wait, None, None]:
         """Restore Defaults brings the preferences back but keeps the grid and the edges."""
         yield from self.activate(dialog)
-        settings = self.state.settings
-        shown = (settings.grid, bool(settings.edges))
+        before = self.state.settings
+        shown = (before.grid, bool(before.edges))
         button = self.control(host, "restoreDefaults")
         yield from self.click(dialog, button)
         yield pause(0.9)
         settings = self.state.settings
-        defaults = libsolid.ViewerSettings()
+        defaults = self.state.default_settings
+        wanted = defaults.model_copy(update={"grid": before.grid, "edges": before.edges})
         self.report.step(
             "settings.restore_defaults_keeps_grid_and_edges",
-            settings.background_color == defaults.background_color
-            and settings.light_intensity == defaults.light_intensity
+            defaults != libsolid.ViewerSettings()
+            and settings == wanted
+            and settings.background_color == defaults.background_color
+            and settings.light_intensity == defaults.light_intensity == 2.0
             and (settings.grid, bool(settings.edges)) == shown
             and shown == (True, True)
             and self.control(host, "skyboxCombo").property("currentIndex")
@@ -1758,6 +1779,7 @@ class ProcessTest:
 
 def run_application(test: QtAppTest) -> int:
     """Run ``solid_qt.__main__.main`` with the test hooked onto ``SolidApplication.run``."""
+    from solid_qt import _config
     from solid_qt.__main__ import main as solid_main
     from solid_qt.application import SolidApplication
 
@@ -1778,6 +1800,7 @@ def run_application(test: QtAppTest) -> int:
 
     arguments = ["solid", str(MODEL)] if test.scenario == "app" else ["solid"]
     with (
+        mock.patch.object(_config, "DEFAULT_SETTINGS_FILE", str(SHIPPED_DEFAULTS)),
         mock.patch.object(libsolid.Runtime, "join_render_threads", test.probe),
         mock.patch.object(SolidApplication, "run", hooked),
         mock.patch.object(QtScheduler, "schedule", held),

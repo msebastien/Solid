@@ -23,6 +23,7 @@ from gi.repository import Adw, Gdk, Gio, GLib, Gtk  # noqa: E402
 import libsolid  # noqa: E402
 from solid_common import AppState, FileFilter, build_file_filter  # noqa: E402
 
+from . import _config  # noqa: E402
 from ._config import APP_ID, RESOURCE_PREFIX, VERSION  # noqa: E402
 from .i18n import _  # noqa: E402
 from .preferences import SolidPreferencesDialog  # noqa: E402
@@ -69,7 +70,13 @@ class SolidApplication(Adw.Application):  # type: ignore[misc]
             flags=Gio.ApplicationFlags.HANDLES_OPEN,
             resource_base_path=RESOURCE_PREFIX,
         )
-        self._state = AppState(_GlibScheduler(), self._report_save_failure)
+        # Read now, not at import: the window tests point the module at their own file.
+        shipped = _config.DEFAULT_SETTINGS_FILE
+        self._state = AppState(
+            _GlibScheduler(),
+            self._report_save_failure,
+            default_settings_path=None if shipped is None else Path(shipped),
+        )
         self._file_filter = FileFilter((), ())
 
     # -- WindowHost / PreferencesHost -------------------------------------------------------
@@ -78,6 +85,11 @@ class SolidApplication(Adw.Application):  # type: ignore[misc]
     def settings(self) -> libsolid.ViewerSettings:
         """The render preferences shared by every window."""
         return self._state.settings
+
+    @property
+    def default_settings(self) -> libsolid.ViewerSettings:
+        """The default preferences: what "Restore Defaults" goes back to."""
+        return self._state.default_settings
 
     @property
     def file_filter(self) -> FileFilter:

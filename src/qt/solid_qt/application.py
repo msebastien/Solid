@@ -86,7 +86,13 @@ class SolidApplication(QObject):
         self._app = app
         self._options = options
         self._scheduler = QtScheduler(self)
-        self._state = AppState(self._scheduler, self._report_save_failure)
+        # Read now, not at import: the window tests point the module at their own file.
+        shipped = _config.DEFAULT_SETTINGS_FILE
+        self._state = AppState(
+            self._scheduler,
+            self._report_save_failure,
+            default_settings_path=None if shipped is None else Path(shipped),
+        )
         self._file_filter = FileFilter((), ())
         self._backend: Backend | None = None
         self._engine: QQmlApplicationEngine | None = None

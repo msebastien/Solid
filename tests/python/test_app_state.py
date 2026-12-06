@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 import libsolid
+from conftest import SHIPPED_DEFAULTS
 from solid_common import (
     AppState,
     UiState,
@@ -55,8 +56,13 @@ class Fixture:
         self.errors: list[OSError] = []
         self.settings_path = directory / "config" / "settings.json"
         self.state_path = directory / "state" / "state.json"
+        self.default_settings_path = directory / "share" / "default-settings.json"
         self.state = AppState(
-            self.scheduler, self.errors.append, self.settings_path, self.state_path
+            self.scheduler,
+            self.errors.append,
+            self.settings_path,
+            self.state_path,
+            default_settings_path=self.default_settings_path,
         )
 
 
@@ -80,6 +86,99 @@ def test_invalid_file_gives_defaults_and_the_error_once(fixture: Fixture) -> Non
     error = fixture.state.take_startup_error()
     assert error is not None and "settings.json" in error
     assert fixture.state.take_startup_error() is None  # only the first window shows it
+
+
+def ship_defaults(fixture: Fixture) -> libsolid.ViewerSettings:
+    """Put the shipped default settings in place and return what they hold (not the code ones)."""
+    fixture.default_settings_path.parent.mkdir(parents=True)
+    fixture.default_settings_path.write_bytes(SHIPPED_DEFAULTS.read_bytes())
+    shipped = libsolid.ViewerSettings.model_validate_json(SHIPPED_DEFAULTS.read_text("utf-8"))
+    assert shipped != libsolid.ViewerSettings(), "the fixture must differ from the code defaults"
+    return shipped
+
+
+def test_default_settings_are_the_code_defaults_without_a_shipped_file(
+    fixture: Fixture,
+) -> None:
+    assert fixture.state.default_settings == libsolid.ViewerSettings()  # before load()
+    fixture.state.load()  # the file does not exist
+    assert fixture.state.default_settings == libsolid.ViewerSettings()
+    assert fixture.state.take_startup_error() is None
+    source_tree = AppState(FakeScheduler(), fixture.errors.append, fixture.settings_path)
+    source_tree.load()
+    assert source_tree.default_settings == libsolid.ViewerSettings()
+
+
+def test_shipped_defaults_are_the_settings_of_a_first_start(fixture: Fixture) -> None:
+    shipped = ship_defaults(fixture)
+    assert fixture.state.default_settings == libsolid.ViewerSettings()  # read by load() only
+    fixture.state.load()
+    assert fixture.state.default_settings == shipped
+    assert fixture.state.settings == shipped  # there is no preferences file
+    assert fixture.state.take_startup_error() is None
+    assert not fixture.settings_path.exists()  # nothing is written until the user changes one
+
+
+def test_default_settings_are_a_copy(fixture: Fixture) -> None:
+    shipped = ship_defaults(fixture)
+    fixture.state.load()
+    fixture.state.default_settings.light_intensity = 0.1  # on the copy it returned
+    assert fixture.state.default_settings == shipped
+    assert fixture.state.default_settings is not fixture.state.settings
+
+
+def test_invalid_user_file_gives_the_shipped_defaults_and_the_error(fixture: Fixture) -> None:
+    shipped = ship_defaults(fixture)
+    fixture.settings_path.parent.mkdir(parents=True)
+    fixture.settings_path.write_text("{not json", encoding="utf-8")
+    fixture.state.load()
+    assert fixture.state.settings == shipped
+    error = fixture.state.take_startup_error()
+    assert error is not None and "settings.json" in error and "default-settings" not in error
+
+
+def test_the_user_file_wins_over_the_shipped_defaults(fixture: Fixture) -> None:
+    shipped = ship_defaults(fixture)
+    fixture.settings_path.parent.mkdir(parents=True)
+    fixture.settings_path.write_text('{"light_intensity": 0.5}', encoding="utf-8")
+    fixture.state.load()
+    assert fixture.state.settings == libsolid.ViewerSettings(light_intensity=0.5)
+    assert fixture.state.default_settings == shipped  # what Restore Defaults will use
+    assert fixture.state.take_startup_error() is None
+
+
+def test_invalid_shipped_file_gives_the_code_defaults_and_the_error(fixture: Fixture) -> None:
+    fixture.default_settings_path.parent.mkdir(parents=True)
+    fixture.default_settings_path.write_text('{"light_intensity": -1}', encoding="utf-8")
+    fixture.state.load()
+    assert fixture.state.default_settings == libsolid.ViewerSettings()
+    assert fixture.state.settings == libsolid.ViewerSettings()
+    error = fixture.state.take_startup_error()
+    assert error is not None and "default-settings.json" in error and "light_intensity" in error
+
+
+def test_every_bad_file_is_in_the_startup_error(fixture: Fixture) -> None:
+    fixture.default_settings_path.parent.mkdir(parents=True)
+    fixture.default_settings_path.write_text("{not json", encoding="utf-8")
+    for path in (fixture.settings_path, fixture.state_path):
+        path.parent.mkdir(parents=True)
+        path.write_text("{not json", encoding="utf-8")
+    fixture.state.load()
+    error = fixture.state.take_startup_error()
+    assert error is not None
+    lines = error.splitlines()
+    assert len(lines) == 3
+    # In the order of loading: the shipped defaults, the preferences, the window state.
+    assert "default-settings.json" in lines[0]
+    assert "settings.json" in lines[1] and "default" not in lines[1]
+    assert "state.json" in lines[2]
+
+
+def test_shipped_defaults_are_read_once(fixture: Fixture) -> None:
+    shipped = ship_defaults(fixture)
+    fixture.state.load()
+    fixture.default_settings_path.write_text("{}", encoding="utf-8")  # changed under its feet
+    assert fixture.state.default_settings == shipped
 
 
 def test_update_settings_returns_only_the_changed_options(fixture: Fixture) -> None:

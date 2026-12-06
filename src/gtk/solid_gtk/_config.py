@@ -22,5 +22,8 @@ RESOURCE_FILE: str | None = None
 LOCALE_DIR: str | None = None
 """Directory holding ``<language>/LC_MESSAGES/solid.mo``, or ``None`` for the system default."""
 
+DEFAULT_SETTINGS_FILE: str | None = None
+"""``default-settings.json`` of the application data, or ``None`` for the defaults of the code."""
+
 GETTEXT_DOMAIN = "solid"
 """Name of the message catalog."""

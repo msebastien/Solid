@@ -97,6 +97,10 @@ from window_common import (  # noqa: E402
 HERE = Path(__file__).resolve().parent
 CSS_FILE = HERE / "gtk_window.css"
 CUBE = DATA_DIR / "cube.obj"
+SHIPPED_DEFAULTS = HERE / "default-settings.json"
+"""Stands in for the ``default-settings.json`` of the application data: it differs from the
+defaults of the code, which is what the build's own file holds, so that a frontend that ignored
+the file would fail the steps that read it."""
 
 
 class SmokeTest:
@@ -108,8 +112,11 @@ class SmokeTest:
         from solid_gtk import bootstrap
 
         bootstrap.prepare()
+        from solid_gtk import _config
         from solid_gtk import view  # noqa: F401  (registers the SolidGLArea type)
         from solid_gtk.application import SolidApplication
+
+        _config.DEFAULT_SETTINGS_FILE = str(SHIPPED_DEFAULTS)
 
         self.report = Report("gtk-app")
         self.timeout = timeout
@@ -267,6 +274,19 @@ class SmokeTest:
         window.view_overlay.add_overlay(marker)
         self.marker = marker
 
+        # 0. No preferences file yet: the settings are the shipped defaults, not the code's.
+        shipped = libsolid.ViewerSettings.model_validate_json(
+            SHIPPED_DEFAULTS.read_text(encoding="utf-8")
+        )
+        report.step(
+            "settings.first_start_uses_the_shipped_defaults",
+            shipped != libsolid.ViewerSettings()
+            and app.settings == shipped
+            and app.default_settings == shipped
+            and not self.app_settings_file().exists(),
+            settings=app.settings.model_dump(mode="json"),
+        )
+
         # 1-2. Plain settings through the application, then open the model.
         app.update_settings(plain_settings(BACKGROUND))
         report.step("open.empty_page_first", window.stack.get_visible_child_name() == "empty")
@@ -287,6 +307,13 @@ class SmokeTest:
             points=window.info_points.get_subtitle(),
         )
         return self.check_frame("open.frame")
+
+    @staticmethod
+    def app_settings_file() -> Path:
+        """The preferences file of the application (in the XDG directory of the test)."""
+        from solid_common import settings_file
+
+        return settings_file()
 
     def _leave(self) -> None:
         """End the application as ``--exit`` says.
@@ -449,6 +476,7 @@ class SmokeTest:
         )
         report.step("pictures_differ_between_models", not np.array_equal(first, image))
         del dialog
+        self.restore_defaults_steps(app, window)
 
         builder = Gtk.Builder.new_from_resource(
             "/" + app.get_application_id().replace(".", "/") + "/ui/shortcuts-dialog.ui"
@@ -462,6 +490,51 @@ class SmokeTest:
 
         # 6. End.
         self._leave()
+
+    @staticmethod
+    def find_button(widget: Gtk.Widget, label: str) -> Gtk.Button | None:
+        """Return the button labelled ``label`` below ``widget``, or ``None``."""
+        child = widget.get_first_child()
+        while child is not None:
+            if isinstance(child, Gtk.Button) and child.get_label() == label:
+                return child
+            found = SmokeTest.find_button(child, label)
+            if found is not None:
+                return found
+            child = child.get_next_sibling()
+        return None
+
+    def restore_defaults_steps(self, app: Any, window: Any) -> None:
+        """Restore Defaults goes back to the shipped defaults and keeps the grid and the edges."""
+        from solid_gtk.preferences import SolidPreferencesDialog
+
+        shipped = app.default_settings
+        app.update_settings(
+            app.settings.model_copy(update={"grid": True, "edges": True, "light_intensity": 3.0})
+        )
+        dialog = SolidPreferencesDialog(app)
+        content = dialog.get_child()  # an AdwDialog has no children of its own as a widget
+        button = None if content is None else self.find_button(content, "Restore Defaults")
+        if button is not None:
+            button.emit("clicked")  # what the user does: the handler named in preferences.ui
+        wanted = shipped.model_copy(update={"grid": True, "edges": True})
+        collected = dialog._collect()
+        self.report.step(
+            "settings.restore_defaults_keeps_grid_and_edges",
+            button is not None
+            and shipped != libsolid.ViewerSettings()
+            and app.settings == wanted
+            and app.settings.light_intensity == 2.0
+            and collected == wanted  # the dialog shows them too
+            and dialog.light_intensity.get_value() == 2.0
+            and window.lookup_action("grid").get_state().get_boolean() is True
+            and window.lookup_action("edges").get_state().get_boolean() is True
+            and app.default_settings == shipped,  # restoring never changes the defaults
+            found_button=button is not None,
+            settings=app.settings.model_dump(mode="json"),
+            wanted=wanted.model_dump(mode="json"),
+        )
+        del dialog, button
 
     def failed_graphics_steps(self, app: Any) -> Generator[Wait, None, None]:
         """A window whose viewer reports ``GraphicsFailed`` shows the error page.

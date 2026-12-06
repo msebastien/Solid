@@ -342,10 +342,12 @@ GTK_APP_STEPS = frozenset(
         "navigate.frame",
         "view.actions_change_the_picture",
         "view.no_operation_failed",
+        "settings.first_start_uses_the_shipped_defaults",
         "settings.applied",
         "settings.dialog_round_trip",
         "settings.grid_toggle_is_shared",
         "settings.saved",
+        "settings.restore_defaults_keeps_grid_and_edges",
         "input.orbit_changes_the_picture",
         "input.scroll_changes_the_picture",
         "input.pinch_changes_the_picture",
@@ -788,6 +790,7 @@ def _gtk_app(
 QT_APP_STEPS = frozenset(
     {
         "app.window_created",
+        "settings.first_start_uses_the_shipped_defaults",
         "open.model_loaded",
         "open.remembered_folder",
         "open.context",

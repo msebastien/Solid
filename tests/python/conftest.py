@@ -12,6 +12,11 @@ import libsolid
 
 DATA_DIR = Path(__file__).resolve().parents[1] / "data"
 
+SHIPPED_DEFAULTS = Path(__file__).resolve().parents[1] / "window" / "default-settings.json"
+"""A stand-in for the ``default-settings.json`` of the application data. It differs from
+``ViewerSettings()`` in a few fields, so that a test passes only if the file is really read (the
+build's own file equals the defaults of the code). The window tests use it too."""
+
 SETTLE_TIMEOUT_S = 60.0
 """Longest wait for the render thread: generous, a slow machine must not fail the tests."""
 
@@ -19,6 +24,16 @@ SETTLE_TIMEOUT_S = 60.0
 def data_file(name: str) -> Path:
     """Return the path of a model of tests/data."""
     return DATA_DIR / name
+
+
+@pytest.fixture
+def shipped_defaults() -> libsolid.ViewerSettings:
+    """The settings of ``SHIPPED_DEFAULTS``, checked to differ from the defaults of the code."""
+    settings = libsolid.ViewerSettings.model_validate_json(
+        SHIPPED_DEFAULTS.read_text(encoding="utf-8")
+    )
+    assert settings != libsolid.ViewerSettings(), "the fixture must differ from the code defaults"
+    return settings
 
 
 @pytest.fixture

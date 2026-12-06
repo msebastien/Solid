@@ -53,6 +53,10 @@ class PreferencesHost(Protocol):
     def settings(self) -> libsolid.ViewerSettings:
         """The current preferences."""
 
+    @property
+    def default_settings(self) -> libsolid.ViewerSettings:
+        """The preferences that "Restore Defaults" goes back to."""
+
     def update_settings(self, settings: libsolid.ViewerSettings) -> None:
         """Adopt new preferences."""
 
@@ -232,6 +236,8 @@ class SolidPreferencesDialog(Adw.PreferencesDialog):  # type: ignore[misc]
     def on_restore_defaults(self, *_args: Any) -> None:
         """Go back to the default preferences, keeping the view toggles of the menu."""
         current = self._host.settings
-        defaults = libsolid.ViewerSettings(grid=current.grid, edges=current.edges)
+        defaults = self._host.default_settings.model_copy(
+            update={"grid": current.grid, "edges": current.edges}
+        )
         self._load(defaults)
         self._host.update_settings(defaults)

@@ -152,9 +152,17 @@ def with_edges(settings: ViewerSettings, shown: bool) -> ViewerSettings:
     return _replace(settings, edges=True if shown else None)
 
 
-def defaults_keeping_view(settings: ViewerSettings) -> ViewerSettings:
-    """Return the default preferences, keeping the grid and the edges of the View menu."""
-    return ViewerSettings(grid=settings.grid, edges=settings.edges)
+def defaults_keeping_view(settings: ViewerSettings, defaults: ViewerSettings) -> ViewerSettings:
+    """Return the default preferences, keeping the grid and the edges of the View menu.
+
+    Args:
+        settings: The current preferences.
+        defaults: The default preferences (``AppState.default_settings``).
+
+    Returns:
+        A new ``ViewerSettings``: ``defaults``, with the grid and the edges of ``settings``.
+    """
+    return defaults.model_copy(update={"grid": settings.grid, "edges": settings.edges})
 
 
 @dataclass(frozen=True)
