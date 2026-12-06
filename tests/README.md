@@ -353,8 +353,8 @@ not a pass**. The cells for a frontend are registered only when that frontend is
   `responsiveness` label too, take about half a minute each and write up to 310 MB:
 
   ```sh
-  cmake -B build -DSOLID_SWITCHING_TESTS=ON && cmake --build build -j
-  ctest --test-dir build -L responsiveness --output-on-failure
+  cmake -B build -DSOLID_BUILD_TESTS=ON -DSOLID_SWITCHING_TESTS=ON && cmake --build build -j
+  ctest --test-dir build -L responsiveness --no-tests=error --output-on-failure
   ```
 
   They check that the application stays responsive while browsing a folder of five very large
@@ -408,7 +408,7 @@ cmake --preset debug -B build-check-$F -DSOLID_BUILD_PYTHON=ON -DSOLID_FRONTEND=
       -DPython_EXECUTABLE="$PWD/.venv/bin/python"
 cmake --build build-check-$F -j
 ctest --test-dir build-check-$F -N -L window         # lists 23 tests with GTK, 15 with Qt
-ctest --test-dir build-check-$F -L window --output-on-failure
+ctest --test-dir build-check-$F -L window --no-tests=error --output-on-failure
 ```
 
 A run counts only if all those tests are listed (a test that is not registered is not reported as
@@ -420,11 +420,11 @@ test gives. Note the GPU, the driver, the GTK or Qt version and the compositor w
 - [ ] **NVIDIA as the only or the primary GPU** (the compositor runs on it too). Run the commands
   above with both frontends.
 - [ ] **NVIDIA through PRIME offload** (hybrid laptop):
-  `prime-run ctest --test-dir build-check-$F -L window --output-on-failure`. The compositor stays on
-  the other GPU, so this does not replace the previous item. With a GTK build, the
-  `window.gtk_app_prime.*` cells check that NVIDIA draws, also without `prime-run`. On such a laptop
-  they must pass: a skip means the offload was not verified (`ctest -V` gives the reason). The other
-  cells do not report which GPU drew.
+  `prime-run ctest --test-dir build-check-$F -L window --no-tests=error --output-on-failure`. The
+  compositor stays on the other GPU, so this does not replace the previous item. With a GTK build,
+  the `window.gtk_app_prime.*` cells check that NVIDIA draws, also without `prime-run`. On such a
+  laptop they must pass: a skip means the offload was not verified (`ctest -V` gives the reason). The
+  other cells do not report which GPU drew.
 - [ ] **Intel graphics.** Run the commands above with both frontends.
 - [ ] **GTK 4.19.4**, the oldest supported version. Run the commands above with the GTK frontend.
 - [ ] **GTK releases newer than 4.24.** The same. GTK does not guarantee its environment variables:

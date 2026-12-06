@@ -35,9 +35,9 @@ The graphical interface/frontend is selected at build time. This makes it possib
 
 ### C / C++ (`CMake` / `Make`)
 
-- **Configure & Build:** `cmake -B build -DCMAKE_BUILD_TYPE=Debug && cmake --build build -j`
-- **Sanitizer Build (ASan + UBSan):** `cmake --preset asan-ubsan && cmake --build build-san -j` (a ThreadSanitizer build is `cmake --preset tsan` in `build-tsan/`, tested with `ctest --test-dir build-tsan -R viewer`)
-- **Test Suite:** `ctest --test-dir build --output-on-failure`
+- **Configure & Build:** `cmake -B build -DCMAKE_BUILD_TYPE=Debug -DSOLID_BUILD_TESTS=ON && cmake --build build -j`
+- **Sanitizer Build (ASan + UBSan):** `cmake --preset asan-ubsan && cmake --build build-san -j` (a ThreadSanitizer build is `cmake --preset tsan` in `build-tsan/`, tested with `ctest --test-dir build-tsan -R viewer --no-tests=error`)
+- **Test Suite:** `ctest --test-dir build --no-tests=error --output-on-failure`
 - **Format & Static Analysis:** `clang-format --dry-run --Werror libsolid/include/solid/*.hpp libsolid/src/internal/*.hpp libsolid/src/*.cpp libsolid/src/internal/*.cpp libsolid/python/*.cpp src/qt/plugin/*.cpp src/qt/plugin/*.hpp tests/cpp/*.cpp tests/cpp/*.hpp tests/qt/*.cpp` and `clang-tidy -p build libsolid/src/*.cpp libsolid/src/internal/*.cpp` (the Qt plugin sources need `--header-filter='.*/src/qt/.*'` and a build configured with `-DSOLID_FRONTEND=qt`)
 
 ### Python (`uv` / `pytest`)
