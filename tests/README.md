@@ -299,7 +299,11 @@ ctest --test-dir build -L install --no-tests=error --output-on-failure
   directories are refused, with a fake `id` and without installing anything.
 - `install.python_check`: which trees and which interpreters of an install are refused, where the
   Python package goes and which interpreter builds by default, with shell scripts as interpreters
-  and without installing anything.
+  and without installing anything. Also the toolkit probes (`cmake/SolidPythonProbe.cmake`): the
+  reason given for a missing GTK or Qt module, the order of the candidates of the build tree, and
+  that `SOLID_INSTALL_PYTHON` is probed in isolation (`-I -B`, no `QML_IMPORT_PATH` or
+  `GI_TYPELIB_PATH`) and is refused, naming the toolkit, by the script that `cmake --install` runs
+  first.
 - `install.venv_refused`: this tree, built with a virtual environment, is refused before anything
   is copied. Registered only for such a tree.
 - `install.reserved`: `--prefix` `/`, `/usr`, `//usr` and `/usr/local/..` stop before copying.

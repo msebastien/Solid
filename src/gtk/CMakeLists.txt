@@ -13,37 +13,16 @@ endif()
 
 # -- Toolchain -----------------------------------------------------------------------------
 find_program(SOLID_GLIB_COMPILE_RESOURCES glib-compile-resources REQUIRED)
+include(SolidPythonProbe)
 include(SolidTranslations)
 
 # The interpreter that runs the application must provide PyGObject. The project .venv does not
 # (PyGObject is a system package), so the first of these that does is used: the cache variable,
-# the interpreter of the binding, then the system one. libsolid's extension is a stable-ABI
-# module and loads in any Python >= 3.12.
+# the interpreter of the binding, then the system one (cmake/SolidPythonProbe.cmake).
+# libsolid's extension is a stable-ABI module and loads in any Python >= 3.12.
 set(SOLID_GTK_PYTHON "" CACHE FILEPATH
     "Python interpreter with PyGObject (GTK 4, libadwaita), numpy and pydantic")
-# GTK >= 4.19 and libadwaita >= 1.8 (AdwShortcutsDialog, which needs GTK 4.19.4) are checked through
-# the introspection data the application really uses, so no -dev package is needed.
-set(_gtk_probe
-    "import gi; gi.require_version('Gtk','4.0'); gi.require_version('Adw','1'); from gi.repository import Gtk, Adw; import numpy, pydantic; assert Gtk.get_minor_version() >= 19 and (Adw.get_major_version(), Adw.get_minor_version()) >= (1, 8)")
-set(_gtk_python "")
-foreach(_candidate IN ITEMS "${SOLID_GTK_PYTHON}" "${Python_EXECUTABLE}" "/usr/bin/python3")
-    if(_candidate AND EXISTS "${_candidate}")
-        execute_process(
-            COMMAND "${_candidate}" -c "${_gtk_probe}"
-            RESULT_VARIABLE _probe_result OUTPUT_QUIET ERROR_QUIET)
-        if(_probe_result EQUAL 0)
-            set(_gtk_python "${_candidate}")
-            break()
-        endif()
-    endif()
-endforeach()
-if(NOT _gtk_python)
-    message(FATAL_ERROR
-        "No Python interpreter provides PyGObject with GTK 4 and libadwaita, numpy and pydantic. "
-        "Install python-gobject (and numpy, pydantic) or pass -DSOLID_GTK_PYTHON=<interpreter>.")
-endif()
-set(SOLID_GTK_PYTHON "${_gtk_python}" CACHE FILEPATH "Python interpreter of the GTK frontend" FORCE)
-message(STATUS "GTK frontend interpreter: ${SOLID_GTK_PYTHON}")
+solid_select_frontend_python(gtk)
 
 # -- Python packages -----------------------------------------------------------------------
 # solid_gtk is staged with a generated _config.py replacing the source-tree defaults.
@@ -101,7 +80,14 @@ add_custom_command(
     VERBATIM)
 
 # -- Launcher and desktop integration (build tree only, no install rules yet) --------------
+# The template takes SOLID_LAUNCHER_ORIGIN (where it starts Solid from), SOLID_LAUNCHER_PYTHON,
+# SOLID_LAUNCHER_PYTHONPATH. All but the first are inside double quotes there: a generator for
+# another tree must escape it for that context. This one passes the build tree.
 set(SOLID_LAUNCHER "${CMAKE_BINARY_DIR}/bin/solid")
+set(SOLID_LAUNCHER_ORIGIN "the build tree")
+set(SOLID_LAUNCHER_PYTHON "${SOLID_GTK_PYTHON}")
+set(SOLID_LAUNCHER_PYTHONPATH
+    "${SOLID_PYTHON_STAGING}:${SOLID_COMMON_STAGING}:${SOLID_GTK_STAGING}")
 configure_file(data/solid-launcher.in "${SOLID_LAUNCHER}" @ONLY
     FILE_PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE GROUP_READ GROUP_EXECUTE
         WORLD_READ WORLD_EXECUTE)

@@ -15,66 +15,18 @@ if(NOT SOLID_BUILD_PYTHON)
     return()
 endif()
 
+include(SolidPythonProbe)
 include(SolidTranslations)
 
 # -- Toolchain -----------------------------------------------------------------------------
 # The interpreter that runs the application must provide PySide6, numpy and pydantic, and the
 # QML modules of Kirigami must be installed. The project .venv has no PySide6 (a system
 # package), so the first of these that does is used: the cache variable, the interpreter of the
-# binding, then the system one. libsolid's extension is a stable-ABI module and loads in any
-# Python >= 3.12.
+# binding, then the system one (cmake/SolidPythonProbe.cmake). libsolid's extension is a
+# stable-ABI module and loads in any Python >= 3.12.
 set(SOLID_QT_PYTHON "" CACHE FILEPATH
     "Python interpreter with PySide6 (Qt Quick, Widgets, Network), numpy and pydantic")
-set(_qt_qml_modules
-    org/kde/kirigami
-    org/kde/kirigamiaddons/formcard
-    org/kde/kirigamiaddons/components
-    org/kde/coreaddons
-    org/kde/ki18n)
-set(_qt_probe [=[
-import os, sys
-from pathlib import Path
-import numpy, pydantic
-from PySide6 import QtCore, QtGui, QtNetwork, QtOpenGL, QtQml, QtQuick, QtQuickControls2, QtWidgets
-from PySide6.QtCore import QLibraryInfo
-bases = [Path(QLibraryInfo.path(QLibraryInfo.LibraryPath.QmlImportsPath))]
-bases += [Path(p) for p in os.environ.get("QML_IMPORT_PATH", "").split(os.pathsep) if p]
-missing = [m for m in sys.argv[1:] if not any((b / m / "qmldir").is_file() for b in bases)]
-if missing:
-    print(" ".join(missing))
-    sys.exit(2)
-]=])
-set(_qt_python "")
-set(_qt_problems "")
-foreach(_candidate IN ITEMS "${SOLID_QT_PYTHON}" "${Python_EXECUTABLE}" "/usr/bin/python3")
-    if(_candidate AND EXISTS "${_candidate}")
-        execute_process(
-            COMMAND "${_candidate}" -c "${_qt_probe}" ${_qt_qml_modules}
-            RESULT_VARIABLE _probe_result
-            OUTPUT_VARIABLE _probe_output ERROR_VARIABLE _probe_error
-            OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_STRIP_TRAILING_WHITESPACE)
-        if(_probe_result EQUAL 0)
-            set(_qt_python "${_candidate}")
-            break()
-        elseif(_probe_result EQUAL 2)
-            list(APPEND _qt_problems "${_candidate}: missing QML modules: ${_probe_output}")
-        else()
-            string(REGEX REPLACE ".*\n" "" _last_line "${_probe_error}")
-            list(APPEND _qt_problems "${_candidate}: ${_last_line}")
-        endif()
-    endif()
-endforeach()
-if(NOT _qt_python)
-    string(REPLACE ";" "\n  " _qt_problems_text "${_qt_problems}")
-    message(FATAL_ERROR
-        "No Python interpreter provides what the Qt frontend needs: PySide6 (Core, Gui, Network, "
-        "Qml, Quick, QuickControls2, Widgets, OpenGL), numpy, pydantic, and the QML modules "
-        "${_qt_qml_modules} (Kirigami, Kirigami Addons, KI18n, KCoreAddons).\n"
-        "Tried:\n  ${_qt_problems_text}\n"
-        "Install the missing packages or pass -DSOLID_QT_PYTHON=<interpreter>.")
-endif()
-set(SOLID_QT_PYTHON "${_qt_python}" CACHE FILEPATH "Python interpreter of the Qt frontend" FORCE)
-message(STATUS "Qt frontend interpreter: ${SOLID_QT_PYTHON}")
+solid_select_frontend_python(qt)
 
 # -- Python package and QML files ------------------------------------------------------------
 # solid_qt is staged with a generated _config.py replacing the source-tree defaults.
@@ -120,7 +72,16 @@ add_custom_command(
     VERBATIM)
 
 # -- Launcher and desktop integration (build tree only, no install rules yet) ------------------
+# The template takes SOLID_LAUNCHER_ORIGIN (where it starts Solid from), SOLID_LAUNCHER_PYTHON,
+# SOLID_LAUNCHER_PYTHONPATH and SOLID_LAUNCHER_DATADIR (the directory put in XDG_DATA_DIRS). All
+# but the first are inside double quotes there: a generator for another tree must escape them for
+# that context. This one passes the build tree.
 set(SOLID_LAUNCHER "${CMAKE_BINARY_DIR}/bin/solid")
+set(SOLID_LAUNCHER_ORIGIN "the build tree")
+set(SOLID_LAUNCHER_PYTHON "${SOLID_QT_PYTHON}")
+set(SOLID_LAUNCHER_PYTHONPATH
+    "${SOLID_PYTHON_STAGING}:${SOLID_COMMON_STAGING}:${SOLID_QT_STAGING}")
+set(SOLID_LAUNCHER_DATADIR "${CMAKE_BINARY_DIR}/share")
 configure_file(data/solid-launcher.in "${SOLID_LAUNCHER}" @ONLY
     FILE_PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE GROUP_READ GROUP_EXECUTE
         WORLD_READ WORLD_EXECUTE)
