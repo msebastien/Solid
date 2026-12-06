@@ -119,7 +119,8 @@ engines.
 
 ### Presets
 
-All presets use clang++, `SOLID_BUILD_TESTS=ON` and `SOLID_WARNINGS_AS_ERRORS=ON`.
+All presets use clang++ and `SOLID_WARNINGS_AS_ERRORS=ON`. All but `release` set
+`SOLID_BUILD_TESTS=ON`; `release` sets it `OFF`.
 
 | Preset | Build dir | Build type | Sanitizers |
 | --- | --- | --- | --- |
@@ -133,7 +134,7 @@ All presets use clang++, `SOLID_BUILD_TESTS=ON` and `SOLID_WARNINGS_AS_ERRORS=ON
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `SOLID_BUILD_PYTHON` | `OFF` | Build the `libsolid._core` nanobind module and stage the package in `<build>/python/`. |
-| `SOLID_BUILD_TESTS` | `ON` | Build the test suites. |
+| `SOLID_BUILD_TESTS` | `OFF` | Build the test suites. |
 | `SOLID_FRONTEND` | `none` | `gtk`, `qt` or `none`. `qt` builds the QML plugin in `src/qt/plugin/`. |
 | `SOLID_WARNINGS_AS_ERRORS` | `OFF` | Adds `-Werror` to the project warnings. |
 | `SOLID_SWITCHING_TESTS` | `OFF` | Registers the optional responsiveness tests of model switching (see [tests/README.md](../tests/README.md)). |
@@ -182,22 +183,22 @@ Tests are registered with ctest labels:
 | `gtk` | Static checks of the GTK frontend's data files (`tests/gtk/`) | `SOLID_FRONTEND=gtk`. |
 
 ```sh
-ctest --test-dir build --output-on-failure            # everything registered
-ctest --test-dir build -L unit --output-on-failure
-ctest --test-dir build -L viewer --output-on-failure
-ctest --test-dir build -L gpu --output-on-failure
-ctest --test-dir build -L qt --output-on-failure
-ctest --test-dir build -L window --output-on-failure
+ctest --test-dir build --no-tests=error --output-on-failure            # everything registered
+ctest --test-dir build -L unit --no-tests=error --output-on-failure
+ctest --test-dir build -L viewer --no-tests=error --output-on-failure
+ctest --test-dir build -L gpu --no-tests=error --output-on-failure
+ctest --test-dir build -L qt --no-tests=error --output-on-failure
+ctest --test-dir build -L window --no-tests=error --output-on-failure
 ```
 
 Sanitizers:
 
 ```sh
 cmake --preset asan-ubsan && cmake --build build-san -j
-ctest --test-dir build-san --output-on-failure
+ctest --test-dir build-san --no-tests=error --output-on-failure
 
 cmake --preset tsan && cmake --build build-tsan -j
-ctest --test-dir build-tsan -R viewer
+ctest --test-dir build-tsan -R viewer --no-tests=error
 ```
 
 ### Window tests

@@ -65,7 +65,7 @@ frontend does not depend on Qt, and the Qt frontend does not depend on GTK.
 ```sh
 cmake --preset debug
 cmake --build build -j
-ctest --test-dir build --output-on-failure
+ctest --test-dir build --no-tests=error --output-on-failure
 ```
 
 ### GTK4 + libadwaita frontend
@@ -98,7 +98,7 @@ QML modules of a frontend are not found.
 | --- | --- | --- |
 | `SOLID_FRONTEND` | `none` | `gtk`, `qt` or `none`. |
 | `SOLID_BUILD_PYTHON` | `OFF` | Build the `libsolid` Python module. Required to build a frontend application (with `qt` alone, only the QML plugin is built). |
-| `SOLID_BUILD_TESTS` | `ON` | Build the test suites. |
+| `SOLID_BUILD_TESTS` | `OFF` (`ON` in the presets except `release`) | Build the test suites. |
 | `SOLID_WARNINGS_AS_ERRORS` | `OFF` (`ON` in the presets) | Adds `-Werror`. |
 | `SOLID_APP_ID` | `io.github.msebastien.Solid` | Reverse-DNS application ID: desktop file, icon, resources, single-instance socket. |
 | `SOLID_GTK_PYTHON`, `SOLID_QT_PYTHON` | auto | Interpreter that provides PyGObject, or PySide6 with the Kirigami modules. |
@@ -115,8 +115,8 @@ A second launch of the Qt frontend hands its files to the running instance.
 ## Tests
 
 ```sh
-ctest --test-dir build --output-on-failure             # everything registered
-ctest --test-dir build -L window --output-on-failure   # real windows (needs a graphical session)
+ctest --test-dir build --no-tests=error --output-on-failure             # everything registered
+ctest --test-dir build -L window --no-tests=error --output-on-failure   # real windows (needs a graphical session)
 ```
 
 The labels are `unit`, `viewer`, `gpu`, `qt`, `gtk`, `python` and `window`, and the sanitizer

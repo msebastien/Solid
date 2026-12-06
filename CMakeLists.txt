@@ -11,7 +11,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 
 option(SOLID_BUILD_PYTHON "Build the nanobind Python module" OFF)
-option(SOLID_BUILD_TESTS "Build the test suites" ON)
+option(SOLID_BUILD_TESTS "Build the test suites" OFF)
 option(SOLID_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
 option(SOLID_SWITCHING_TESTS "Register the optional responsiveness tests of model switching" OFF)
 

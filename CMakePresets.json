@@ -22,7 +22,7 @@
       "name": "release",
       "inherits": "base",
       "binaryDir": "${sourceDir}/build-release",
-      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" }
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release", "SOLID_BUILD_TESTS": "OFF" }
     },
     {
       "name": "asan-ubsan",
