@@ -199,6 +199,8 @@ function(solid_add_install_test name script)
 endfunction()
 
 solid_add_install_test(scope test_scope.cmake)
+# The list of the installed files and its owner, with a fake root; installs nothing.
+solid_add_install_test(manifest test_manifest.cmake)
 # What makes a tree installable, with fake interpreters; installs nothing.
 solid_add_install_test(python_check test_python_check.cmake)
 # A tree built with a virtual environment is refused without the variable that the other tests set.

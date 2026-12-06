@@ -454,6 +454,10 @@ sudo xargs -d '\n' rm -f < build-install-gtk/install_manifest_system.txt
 sudo rm -rf /usr/local/lib/io.github.msebastien.Solid /usr/local/share/io.github.msebastien.Solid
 ```
 
+The lists are written into the build directory. After `sudo`, the install gives each one back to
+the owner of that directory, so that they stay yours to read and delete; if `chown` fails it
+warns, and a list owned by root only needs `sudo` to remove.
+
 The `destdir` manifest of a packaging install lists the paths without `DESTDIR`: never feed it to
 `rm`, it would remove an installed copy. Removal keeps the user's data, which the install never wrote: `~/.config/<app ID>/`,
 `~/.local/state/<app ID>/` (window state) and `~/.cache/<app ID>/` (or `$XDG_CACHE_HOME`).
