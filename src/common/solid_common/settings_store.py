@@ -6,8 +6,9 @@ validate gives the defaults and an error text that the frontend shows to the use
 is left in place until the next save replaces it atomically.
 
 The defaults of the preferences are the ``default-settings.json`` that the build ships in the
-application data (see :func:`load_default_settings`), or the ones of the code without it. The
-preferences file only holds what the user changed.
+application data (see :func:`load_default_settings`), or the ones of the code without it. They
+apply while the user has no preferences file. A saved file holds every preference, and a key it
+lacks takes the default of the code, not the one of ``default-settings.json``.
 """
 
 from __future__ import annotations
