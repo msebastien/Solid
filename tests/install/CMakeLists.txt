@@ -65,20 +65,40 @@ endif()
 set(_expected_Application "")
 # Installed files that must be executable (mode 755). Shared libraries need not be listed.
 set(_expected_programs "")
+# The plugin of the Qt frontend: installed whether the application is built or not. Its file name
+# is the one of the library target (it is also the plugin), the others come from the module.
+set(_qt_plugin_dir "")
+set(_qt_plugin_library "")
+if(SOLID_FRONTEND STREQUAL "qt")
+    set(_qt_plugin_dir "${SOLID_QT_PLUGIN_INSTALL_DIR}")
+    set(_qt_plugin_library "$<TARGET_FILE_NAME:solid_qt_viewer>")
+    list(APPEND _expected_Application
+        "${_qt_plugin_dir}/qmldir"
+        "${_qt_plugin_dir}/${SOLID_QT_PLUGIN_TYPEINFO}"
+        "${_qt_plugin_dir}/${_qt_plugin_library}")
+endif()
 # The application of the frontend that is built (component Application). The Python files are
 # the ones of the source packages, whose _config.py is replaced by the one of the install.
-if(SOLID_BUILD_PYTHON AND SOLID_FRONTEND STREQUAL "gtk")
+if(SOLID_BUILD_PYTHON AND SOLID_FRONTEND MATCHES "^(gtk|qt)$")
     set(_pkgdata "${SOLID_INSTALL_PKGDATADIR}")
     set(_share "${CMAKE_INSTALL_DATAROOTDIR}")
-    foreach(_package IN ITEMS common/solid_common gtk/solid_gtk)
+    foreach(_package IN ITEMS common/solid_common ${SOLID_FRONTEND}/solid_${SOLID_FRONTEND})
         file(GLOB _package_files CONFIGURE_DEPENDS RELATIVE "${PROJECT_SOURCE_DIR}/src/${_package}"
             "${PROJECT_SOURCE_DIR}/src/${_package}/*.py")
         cmake_path(GET _package FILENAME _package_name)
         list(TRANSFORM _package_files PREPEND "${_pkgdata}/python/${_package_name}/")
         list(APPEND _expected_Application ${_package_files})
     endforeach()
+    if(SOLID_FRONTEND STREQUAL "gtk")
+        list(APPEND _expected_Application "${_pkgdata}/solid.gresource")
+    else()
+        # The QML files of the application and their qmldir (a singleton).
+        file(GLOB _qml_files CONFIGURE_DEPENDS RELATIVE "${PROJECT_SOURCE_DIR}/src/qt/qml"
+            "${PROJECT_SOURCE_DIR}/src/qt/qml/*.qml" "${PROJECT_SOURCE_DIR}/src/qt/qml/qmldir")
+        list(TRANSFORM _qml_files PREPEND "${_pkgdata}/qml/")
+        list(APPEND _expected_Application ${_qml_files})
+    endif()
     list(APPEND _expected_Application
-        "${_pkgdata}/solid.gresource"
         "${_pkgdata}/default-settings.json"
         "${CMAKE_INSTALL_BINDIR}/solid"
         "${_share}/applications/${SOLID_APP_ID}.desktop"
@@ -124,6 +144,8 @@ _solid_config_value(SOLID_BINDIR "${CMAKE_INSTALL_BINDIR}")
 _solid_config_value(SOLID_DATAROOTDIR "${CMAKE_INSTALL_DATAROOTDIR}")
 _solid_config_value(SOLID_PKGDATADIR "${SOLID_INSTALL_PKGDATADIR}")
 _solid_config_value(SOLID_PKGLIBDIR "${SOLID_INSTALL_PKGLIBDIR}")
+_solid_config_value(SOLID_QT_PLUGIN_DIR "${_qt_plugin_dir}")
+_solid_config_value(SOLID_QT_PLUGIN_LIBRARY "${_qt_plugin_library}")
 _solid_config_value(SOLID_DESKTOP_FILE_VALIDATE "${SOLID_DESKTOP_FILE_VALIDATE}")
 _solid_config_value(SOLID_APPSTREAMCLI "${SOLID_APPSTREAMCLI}")
 _solid_config_value(SOLID_MSGFMT "${SOLID_MSGFMT}")
@@ -190,7 +212,7 @@ solid_add_install_test(system test_system.cmake)
 solid_add_install_test(checks check_install.cmake)
 # The escaping and the replacement of the files generated at install time; installs into DESTDIR
 # with prefixes that hold special characters.
-if(SOLID_BUILD_PYTHON AND SOLID_FRONTEND STREQUAL "gtk")
+if(SOLID_BUILD_PYTHON AND SOLID_FRONTEND MATCHES "^(gtk|qt)$")
     if(NOT SOLID_TEST_VENV_PYTHON STREQUAL "")
         solid_add_install_test(generated test_generated.cmake)
     else()
@@ -219,10 +241,10 @@ if(NOT CMAKE_CXX_FLAGS MATCHES "-fsanitize")
         solid_add_install_test(import test_import.cmake)
         set_tests_properties(install.import PROPERTIES FIXTURES_REQUIRED solid_local_tree)
         # The frontend runs in the test virtual environment, which sees the toolkits.
-        if(SOLID_FRONTEND STREQUAL "gtk" AND NOT SOLID_TEST_VENV_PYTHON STREQUAL "")
+        if(SOLID_FRONTEND MATCHES "^(gtk|qt)$" AND NOT SOLID_TEST_VENV_PYTHON STREQUAL "")
             solid_add_install_test(frontend test_frontend.cmake)
             set_tests_properties(install.frontend PROPERTIES FIXTURES_REQUIRED solid_local_tree)
-        elseif(SOLID_FRONTEND STREQUAL "gtk")
+        elseif(SOLID_FRONTEND MATCHES "^(gtk|qt)$")
             message(WARNING
                 "There is no test virtual environment (${SOLID_TEST_VENV_PROBLEM}): "
                 "install.frontend is not registered.")

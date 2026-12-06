@@ -5,7 +5,7 @@ from __future__ import annotations
 APP_ID = "@SOLID_APP_ID@"
 VERSION = "@PROJECT_VERSION@"
 QML_DIR: str | None = "@SOLID_QT_QML_STAGING@"
-QML_IMPORT_PATHS: tuple[str, ...] = ("@SOLID_QML_IMPORT_PATH@",)
+QML_IMPORT_PATHS: tuple[str, ...] = tuple("@SOLID_QML_IMPORT_PATH@".split(":"))
 LOCALE_DIR: str | None = "@SOLID_LOCALE_DIR@"
 ICON_FILE: str | None = "@SOLID_QT_ICON_FILE@"
 DEFAULT_SETTINGS_FILE: str | None = "@SOLID_DEFAULT_SETTINGS_FILE@"

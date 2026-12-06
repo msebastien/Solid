@@ -324,22 +324,29 @@ ctest --test-dir build -L install --no-tests=error --output-on-failure
   linking `Threads::Threads` only (CMake still records `f3d::libf3d` as a dependent library of the
   imported target), no source or build path outside ELF files (the compiled resource bundle
   and catalogs included), relocatable run paths, resolved dependencies. The run path and dependency
-  checks need `readelf` and `ldd`. With a frontend (GTK today) it also reads the installed
+  checks need `readelf` and `ldd`. With the Qt frontend the plugin must have a run path relative to
+  itself and `ldd` must resolve its `libsolid.so` below the install (with no `LD_LIBRARY_PATH`).
+  With a frontend it also reads the installed
   application (`check_frontend.cmake`, also run on the trees of `local` and `local_default`): the
-  `_config.py` of the frontend names the three files of the install, which exist (a source-tree or
-  build-tree default fails), the launcher starts `SOLID_INSTALL_PYTHON` with the two Python
-  directories of the install, the desktop file's `Exec=` is the absolute installed launcher, no
+  `_config.py` of the frontend names the files of the install (GTK: the resource bundle, the
+  catalogs, the default settings; Qt: the QML directory, the catalogs, the icon, the default
+  settings and the QML import path made of the plugin directory and the QML directory), which exist
+  (a source-tree or build-tree default fails), the launcher starts `SOLID_INSTALL_PYTHON` with the
+  two Python directories of the install (Qt: and its data directory is the one of the install),
+  the desktop file's `Exec=` is the absolute installed launcher, no
   generated file keeps a `@PLACEHOLDER@`, no file mentions `.venv`, and `desktop-file-validate` and
   `appstreamcli validate-tree` accept the tree (each is skipped when the tool is missing).
   `install.local_default` runs the same checks on `~/.local`, which tells the prefix chosen when
   installing from the configured `/usr/local`.
-- `install.generated` (GTK frontend): the files generated when installing
+- `install.generated` (GTK or Qt frontend): the files generated when installing
   (`cmake/GenerateInstallFile.cmake`). The helper alone: the escaping for Python, the shell and the
   `Exec=` key, the prefix replacing `@PREFIX@`, a value that is not expanded twice, and the refusals
   (a `@NAME@` without a value, a line break, a `:` in a path list). Then an install into `DESTDIR`
   with a prefix holding a space, quotes, a dollar, a backquote, `@SOLID_APP_ID@`, `%f` and `&`: a
-  Python parser reads the literals of `_config.py` and the `Exec=` of the desktop file back, a fake
-  interpreter receives the right `PYTHONPATH` and arguments from the launcher, a symlink at the
+  Python interpreter reads the values of `_config.py` and the `Exec=` of the desktop file back, a fake
+  interpreter receives the right `PYTHONPATH` and arguments from the launcher (Qt: and the right
+  `XDG_DATA_DIRS`, decided when the launcher runs: the data directory of the install is put first
+  unless it is listed or is the user data directory), a symlink at the
   launcher's place is replaced and not followed, and a second install reports the files up to date.
 - `install.translations`: a project of its own (`tests/install/translations`, with a catalog for a
   made-up language) uses `cmake/SolidTranslations.cmake` for real, because no language is shipped
@@ -351,11 +358,16 @@ ctest --test-dir build -L install --no-tests=error --output-on-failure
   directories), the interpreter of the build's virtual environment imports the installed
   `libsolid`, calls `Runtime.initialize()` and loads the installed `libsolid.so`. Needs
   `SOLID_BUILD_PYTHON=ON` with a virtual environment; not registered with `-fsanitize`.
-- `install.frontend` (GTK frontend): in the test virtual environment (`<build>/test-venv`), the
-  installed `solid_common` and `solid_gtk` load from the install, `_config.py` names existing files
-  of the install, `solid_common.paths` has the ID of `SOLID_APP_ID`, `default-settings.json` loads
-  without a complaint, and `bootstrap.prepare()` registers the installed resource bundle (its
-  window template can be read). The installed launcher is then **copied** with its interpreter
+- `install.frontend` (GTK or Qt frontend): in the test virtual environment (`<build>/test-venv`),
+  with GTK the installed `solid_common` and `solid_gtk` load from the install, `_config.py` names
+  existing files of the install, `solid_common.paths` has the ID of `SOLID_APP_ID`,
+  `default-settings.json` loads without a complaint, and `bootstrap.prepare()` registers the
+  installed resource bundle (its window template can be read). With Qt, the installed `_config.py`
+  names existing files, and `import Solid.Viewer` works offscreen (`QT_QPA_PLATFORM=offscreen`, no
+  `QML_IMPORT_PATH`: only the import path of `_config.py`): a `SolidView` is created, `SolidGraphics`
+  is registered, and the plugin and `libsolid.so` that got loaded are the ones of the install (the
+  probe does not import `libsolid` first, so that the run path of the plugin does the work). The
+  installed launcher is then **copied** with its interpreter
   replaced by the one of the test environment, and the copy answers `--help` with an empty
   environment; the preferences directories and the installed tree stay empty of new files. Not
   registered with `-fsanitize` or without the test environment.
@@ -366,6 +378,8 @@ for them only. Nothing lifts the refusal of a `SOLID_INSTALL_PYTHON` that does n
 tree only registers the tests that install nothing, with a warning.
 
 `reserved`, `local_default`, `local`, `consumer`, `import` and `frontend` are skipped as root.
+With `SOLID_FRONTEND=qt` and no Python binding (the plugin alone), the same tests check the plugin
+files, their modes, run path and `ldd` resolution; the frontend tests are not registered.
 `local_default` and `reserved` are also skipped when the user can write to the system directories
 they name, and `local_default` with `SOLID_INSTALL_USER_SCOPE=OFF`. A real system install (`sudo`) is not tested.
 

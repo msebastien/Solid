@@ -7,7 +7,16 @@ binding. Every layout is QML, never Python source. The only C++ is the QML plugi
 ## Building and running
 
 Building the app stages the Python package and the QML files in the build tree and generates the
-launcher and the desktop file. The QML plugin is compiled. There are no install rules yet.
+launcher and the desktop file. The QML plugin is compiled. `cmake --install` installs it too
+(component `Application`): the plugin (`libsolid_qt_viewer.so`, `qmldir` and the type information of
+`Solid.Viewer`) in `<prefix>/lib/<app ID>/qml/Solid/Viewer`, with a run path that finds `libsolid.so`
+for any prefix, and, with `SOLID_BUILD_PYTHON=ON`, the packages and their `_config.py` in
+`<prefix>/share/<app ID>/python`, the QML files in `<prefix>/share/<app ID>/qml`,
+`default-settings.json` in `<prefix>/share/<app ID>`, the launcher in `<prefix>/bin`, the desktop
+file, the metainfo, the icons and one `solid.mo` per language. The launcher, `_config.py` (which
+names the QML directory, the QML import path made of the plugin and QML directories, the icon and
+the catalogs) and the desktop file are generated when installing, with the absolute paths of the
+prefix chosen then. Without the Python binding only the plugin is built and installed.
 
 ```sh
 uv sync --no-install-project
@@ -127,7 +136,8 @@ Lifecycle rules (learned the hard way):
 
 ## Known limitations
 
-- No install rules: the desktop file points at the launcher of the build tree.
+- The desktop file of the build tree points at the launcher of the build tree; only the installed
+  one names the installed launcher.
 - The touch gestures and the sign of the twist are not verified on real touch hardware.
 - A second launch passes `XDG_ACTIVATION_TOKEN`, but Qt has no public API to use it on an already
   shown window, so the compositor may not raise the window.

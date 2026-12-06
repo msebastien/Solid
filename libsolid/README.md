@@ -586,7 +586,10 @@ rendering and release stay off the GUI thread.
   60 MB kept the same load time.
 - **TSan on Qt:** the `tsan` preset runs only the `viewer` suite. The Qt plugin is not run under TSan.
 - **Sanitizers and Python:** the Python and window tests are not registered under ASan or TSan.
-- **Plugin install:** `src/qt/plugin` has no install rules. Use the build tree (`SOLID_QML_IMPORT_PATH`).
+- **Plugin install:** `cmake --install` puts the plugin (`libsolid_qt_viewer.so`, `qmldir` and the
+  type information) in `<prefix>/lib/<app ID>/qml/Solid/Viewer`, with a run path that finds
+  `libsolid.so`; add `<prefix>/lib/<app ID>/qml` to the QML import path to use it. From the build
+  tree, use `SOLID_QML_IMPORT_PATH`.
 - **Qt window cells:** they are registered only when the build has what they run. The bare view
   cells (`window.qt.*`) need `TARGET solid_qt_viewer` (`SOLID_FRONTEND=qt`); the cells of the real
   application (`window.qt_app.*`) also need `TARGET solid_qt_package` (the Python binding:

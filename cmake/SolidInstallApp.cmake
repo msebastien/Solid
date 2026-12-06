@@ -101,6 +101,7 @@ endfunction()
 #     CONFIG_TEMPLATE <file>              # its _config.py.in
 #     CONFIG_VARIABLES <NAME=value>...    # what the template needs, besides SOLID_APP_ID and
 #                                         # PROJECT_VERSION (see solid_install_generated())
+#     [CONFIG_PATH_LISTS <variable>...]   # those that hold several paths joined with ":"
 #     LAUNCHER_TEMPLATE <file>
 #     [LAUNCHER_VARIABLES <NAME=value>...]  # more than SOLID_LAUNCHER_{ORIGIN,PYTHON,PYTHONPATH}
 #     DESKTOP_TEMPLATE <file>             # MIME types filled, @SOLID_APP_ID@ and
@@ -118,9 +119,10 @@ function(solid_install_application)
     if(SKBUILD)
         return()
     endif()
+    set(_lists PACKAGE_SOURCES CONFIG_VARIABLES CONFIG_PATH_LISTS LAUNCHER_VARIABLES DATA_FILES
+        TRANSLATIONS)
     cmake_parse_arguments(PARSE_ARGV 0 _arg ""
-        "PACKAGE;CONFIG_TEMPLATE;LAUNCHER_TEMPLATE;DESKTOP_TEMPLATE"
-        "PACKAGE_SOURCES;CONFIG_VARIABLES;LAUNCHER_VARIABLES;DATA_FILES;TRANSLATIONS")
+        "PACKAGE;CONFIG_TEMPLATE;LAUNCHER_TEMPLATE;DESKTOP_TEMPLATE" "${_lists}")
     foreach(_required IN ITEMS PACKAGE PACKAGE_SOURCES CONFIG_TEMPLATE LAUNCHER_TEMPLATE
             DESKTOP_TEMPLATE)
         if(NOT _arg_${_required})
@@ -160,6 +162,7 @@ function(solid_install_application)
         DESTINATION "${_python}/${_arg_PACKAGE}"
         COMPONENT Application
         ESCAPE python
+        PATH_LISTS ${_arg_CONFIG_PATH_LISTS}
         VARIABLES
             "SOLID_APP_ID=${SOLID_APP_ID}"
             "PROJECT_VERSION=${PROJECT_VERSION}"

@@ -1,17 +1,19 @@
 # Qt6 + Kirigami frontend of Solid (SOLID_FRONTEND=qt).
 #
-# Two parts. The C++ QML plugin (plugin/, module Solid.Viewer) is always built. The application
-# is Python (PySide6) and QML on top of it and of the libsolid binding, so nothing else is
-# compiled here: this file stages the Python package and the QML files, generates the launcher
-# and the desktop file in the build tree, and checks that the toolchain is present. It never
-# looks for GTK.
+# Two parts. The C++ QML plugin (plugin/, module Solid.Viewer) is always built and installed. The
+# application is Python (PySide6) and QML on top of it and of the libsolid binding, so nothing
+# else is compiled here: this file stages the Python package and the QML files, generates the
+# launcher and the desktop file in the build tree, installs all of it (component Application, see
+# the end of this file), and checks that the toolchain is present. It never looks for GTK.
 
 add_subdirectory(plugin)
 
+# Without the binding there is no application: the plugin (built and installed by plugin/) is all.
 if(NOT SOLID_BUILD_PYTHON)
     message(STATUS
-        "Qt frontend: only the QML plugin is built. The application needs the Python binding: "
-        "configure with -DSOLID_BUILD_PYTHON=ON -DPython_EXECUTABLE=<project>/.venv/bin/python")
+        "Qt frontend: only the QML plugin is built and installed. The application needs the "
+        "Python binding: configure with -DSOLID_BUILD_PYTHON=ON "
+        "-DPython_EXECUTABLE=<project>/.venv/bin/python")
     return()
 endif()
 
@@ -71,11 +73,12 @@ add_custom_command(
     COMMENT "Generating default-settings.json"
     VERBATIM)
 
-# -- Launcher and desktop integration (build tree only, no install rules yet) ------------------
+# -- Launcher and desktop integration of the build tree ------------------------------------
 # The template takes SOLID_LAUNCHER_ORIGIN (where it starts Solid from), SOLID_LAUNCHER_PYTHON,
 # SOLID_LAUNCHER_PYTHONPATH and SOLID_LAUNCHER_DATADIR (the directory put in XDG_DATA_DIRS). All
 # but the first are inside double quotes there: a generator for another tree must escape them for
-# that context. This one passes the build tree.
+# that context. This one passes the build tree; the install generates its own from the same
+# template (solid_install_application()).
 set(SOLID_LAUNCHER "${CMAKE_BINARY_DIR}/bin/solid")
 set(SOLID_LAUNCHER_ORIGIN "the build tree")
 set(SOLID_LAUNCHER_PYTHON "${SOLID_QT_PYTHON}")
@@ -87,18 +90,25 @@ configure_file(data/solid-launcher.in "${SOLID_LAUNCHER}" @ONLY
         WORLD_READ WORLD_EXECUTE)
 
 # The MIME types are only known once libsolid runs, so the placeholder survives configure_file
-# and src/common/tools/make_desktop.py fills it at build time.
+# and src/common/tools/make_desktop.py fills it at build time. It does so for two templates: the
+# configured one, for the desktop file of the build tree (which names its launcher), and the raw
+# one, which the install completes (solid_install_generated(), which fails on a placeholder that
+# nothing gives a value to, as configure_file would silently empty it) with the absolute path
+# of the installed launcher.
 set(SOLID_MIME_TYPES "@SOLID_MIME_TYPES@")
 configure_file(data/app.desktop.in "${CMAKE_CURRENT_BINARY_DIR}/app.desktop.in" @ONLY)
+set(SOLID_DESKTOP_INSTALL_TEMPLATE "${CMAKE_CURRENT_BINARY_DIR}/install.desktop.in")
 set(SOLID_DESKTOP_FILE "${CMAKE_BINARY_DIR}/share/applications/${SOLID_APP_ID}.desktop"
     CACHE INTERNAL "Generated desktop file")
 add_custom_command(
-    OUTPUT "${SOLID_DESKTOP_FILE}"
+    OUTPUT "${SOLID_DESKTOP_FILE}" "${SOLID_DESKTOP_INSTALL_TEMPLATE}"
     COMMAND ${CMAKE_COMMAND} -E env ${SOLID_PYTHON_ENVIRONMENT}
         "PYTHONPATH=${SOLID_PYTHON_STAGING}:${SOLID_COMMON_STAGING}:${SOLID_QT_STAGING}"
         "${SOLID_QT_PYTHON}" "${PROJECT_SOURCE_DIR}/src/common/tools/make_desktop.py"
         "${CMAKE_CURRENT_BINARY_DIR}/app.desktop.in" "${SOLID_DESKTOP_FILE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/data/app.desktop.in" "${SOLID_DESKTOP_INSTALL_TEMPLATE}"
     DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/app.desktop.in"
+        "${CMAKE_CURRENT_SOURCE_DIR}/data/app.desktop.in"
         "${PROJECT_SOURCE_DIR}/src/common/tools/make_desktop.py"
         solid_python_package solid_common_package solid_qt_package
     COMMENT "Generating ${SOLID_APP_ID}.desktop"
@@ -115,7 +125,46 @@ configure_file("${PROJECT_SOURCE_DIR}/src/common/data/app.metainfo.xml.in"
 solid_add_translations(_mo_files)
 
 add_custom_target(solid_qt_data ALL
-    DEPENDS "${SOLID_DESKTOP_FILE}" "${SOLID_DEFAULT_SETTINGS_FILE}" ${_mo_files})
+    DEPENDS "${SOLID_DESKTOP_FILE}" "${SOLID_DESKTOP_INSTALL_TEMPLATE}"
+        "${SOLID_DEFAULT_SETTINGS_FILE}" ${_mo_files})
 add_dependencies(solid_qt_data solid_qt_package solid_common_package)
+
+# -- Installation (component Application) --------------------------------------------------
+# The plugin is installed by plugin/; libsolid and its Python package by libsolid/ and
+# libsolid/python. The sources come from the file lists above, so no build artifact, __pycache__
+# or source-tree _config.py is copied: the _config.py of solid_qt is generated for the prefix of
+# the install, with the absolute paths of the installed files. The QML import path holds the
+# directory of the plugin and the one of the application's QML files; the launcher puts the
+# data directory (the translations, the icon) in XDG_DATA_DIRS when it runs.
+if(NOT SKBUILD)
+    solid_install_scope()  # Must stay the first install rule of this directory.
+    set(_qml_dir "${SOLID_INSTALL_PKGDATADIR}/qml")
+    solid_install_directories(Application "${_qml_dir}")
+    install(FILES ${_qml_files}
+        DESTINATION "${_qml_dir}"
+        COMPONENT Application)
+    solid_install_prefixed(_qml_dir_installed "${_qml_dir}")
+    solid_install_prefixed(_plugin_root "${SOLID_INSTALL_PKGLIBDIR}/qml")
+    solid_install_prefixed(_locale_dir "${CMAKE_INSTALL_DATAROOTDIR}/locale")
+    solid_install_prefixed(_data_dir "${CMAKE_INSTALL_DATAROOTDIR}")
+    solid_install_prefixed(_icon_file
+        "${CMAKE_INSTALL_DATAROOTDIR}/icons/hicolor/scalable/apps/${SOLID_APP_ID}.svg")
+    solid_install_prefixed(_default_settings "${SOLID_INSTALL_PKGDATADIR}/default-settings.json")
+    solid_install_application(
+        PACKAGE solid_qt
+        PACKAGE_SOURCES ${_qt_sources}
+        CONFIG_TEMPLATE "${CMAKE_CURRENT_SOURCE_DIR}/solid_qt/_config.py.in"
+        CONFIG_VARIABLES
+            "SOLID_QT_QML_STAGING=${_qml_dir_installed}"
+            "SOLID_QML_IMPORT_PATH=${_plugin_root}:${_qml_dir_installed}"
+            "SOLID_LOCALE_DIR=${_locale_dir}"
+            "SOLID_QT_ICON_FILE=${_icon_file}"
+            "SOLID_DEFAULT_SETTINGS_FILE=${_default_settings}"
+        CONFIG_PATH_LISTS SOLID_QML_IMPORT_PATH
+        LAUNCHER_TEMPLATE "${CMAKE_CURRENT_SOURCE_DIR}/data/solid-launcher.in"
+        LAUNCHER_VARIABLES "SOLID_LAUNCHER_DATADIR=${_data_dir}"
+        DESKTOP_TEMPLATE "${SOLID_DESKTOP_INSTALL_TEMPLATE}"
+        TRANSLATIONS ${_mo_files})
+endif()
 
 message(STATUS "Run the Qt frontend with ${SOLID_LAUNCHER}")

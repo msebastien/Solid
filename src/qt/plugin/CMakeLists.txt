@@ -38,3 +38,39 @@ target_link_libraries(solid_qt_viewer
 target_compile_definitions(solid_qt_viewer PUBLIC QT_NO_KEYWORDS)
 target_include_directories(solid_qt_viewer PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 solid_set_warnings(solid_qt_viewer)
+
+# -- Installation (component Application) --------------------------------------------------
+# The module goes to <prefix>/lib/<app ID>/qml/Solid/Viewer, a QML import path of the installed
+# application (_config.py names it). It is installed whenever the plugin is built, with or
+# without the Python application: the plugin alone is usable by any Qt program. A run path
+# relative to the plugin finds libsolid.so (and libf3d) for any prefix. What the module is made
+# of comes from the module itself (qt_query_qml_module), not from a list that could drift: the
+# library (which is also the plugin), the qmldir and the type information. The `*_dir_map.qrc`
+# of the build tree is not part of it.
+if(NOT SKBUILD)
+    qt_query_qml_module(solid_qt_viewer
+        TARGET_PATH _module_path QMLDIR _qmldir TYPEINFO _typeinfo)
+    set(_module_dir "${SOLID_INSTALL_PKGLIBDIR}/qml/${_module_path}")
+    cmake_path(GET _typeinfo FILENAME _typeinfo_name)
+    set(SOLID_QT_PLUGIN_INSTALL_DIR "${_module_dir}" CACHE INTERNAL
+        "Prefix-relative directory of the installed Solid.Viewer module")
+    set(SOLID_QT_PLUGIN_TYPEINFO "${_typeinfo_name}" CACHE INTERNAL
+        "File name of the type information of the installed Solid.Viewer module")
+
+    solid_install_scope()  # Must stay the first install rule of this directory.
+    solid_install_directories(Application "${_module_dir}")
+    solid_install_rpath(solid_qt_viewer "${_module_dir}")
+    install(TARGETS solid_qt_viewer
+        LIBRARY DESTINATION "${_module_dir}"
+            COMPONENT Application)
+    # The type information is a byproduct of the library's build (CMake 4.5 asks to say so, for
+    # the install preparation targets; older versions do not know the option).
+    set(_build_depends "")
+    if(CMAKE_VERSION VERSION_GREATER_EQUAL 4.5)
+        set(_build_depends BUILD_DEPENDS solid_qt_viewer)
+    endif()
+    install(FILES "${_qmldir}" "${_typeinfo}"
+        DESTINATION "${_module_dir}"
+        COMPONENT Application
+        ${_build_depends})
+endif()

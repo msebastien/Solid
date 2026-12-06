@@ -53,18 +53,28 @@ endfunction()
 # that name paths must name the prefix of the install and exist there, never the source or the
 # build tree, and must be complete (no placeholder left).
 function(solid_check_frontend root prefix)
-    if(NOT SOLID_FRONTEND STREQUAL "gtk" OR NOT SOLID_BUILD_PYTHON)
+    if(NOT SOLID_FRONTEND MATCHES "^(gtk|qt)$" OR NOT SOLID_BUILD_PYTHON)
         return()
     endif()
     set(_pkgdata "${SOLID_PKGDATADIR}")
     set(_python "${root}/${_pkgdata}/python")
+    set(_package "solid_${SOLID_FRONTEND}")
 
-    # _config.py: the three files that the frontend reads, at their installed place.
-    set(_config "${_python}/solid_gtk/_config.py")
-    set(_expected_RESOURCE_FILE "${prefix}/${_pkgdata}/solid.gresource")
+    # _config.py: the files that the frontend reads, at their installed place. A path of the
+    # tree to check is a path of the prefix with <root> in its place.
+    set(_config "${_python}/${_package}/_config.py")
     set(_expected_LOCALE_DIR "${prefix}/${SOLID_DATAROOTDIR}/locale")
     set(_expected_DEFAULT_SETTINGS_FILE "${prefix}/${_pkgdata}/default-settings.json")
-    foreach(_name IN ITEMS RESOURCE_FILE LOCALE_DIR DEFAULT_SETTINGS_FILE)
+    if(SOLID_FRONTEND STREQUAL "gtk")
+        set(_expected_RESOURCE_FILE "${prefix}/${_pkgdata}/solid.gresource")
+        set(_names RESOURCE_FILE LOCALE_DIR DEFAULT_SETTINGS_FILE)
+    else()
+        set(_expected_QML_DIR "${prefix}/${_pkgdata}/qml")
+        set(_expected_ICON_FILE
+            "${prefix}/${SOLID_DATAROOTDIR}/icons/hicolor/scalable/apps/${SOLID_APP_ID}.svg")
+        set(_names QML_DIR LOCALE_DIR ICON_FILE DEFAULT_SETTINGS_FILE)
+    endif()
+    foreach(_name IN LISTS _names)
         file(STRINGS "${_config}" _lines REGEX "^${_name}: str \\| None = \"")
         list(LENGTH _lines _count)
         if(NOT _count EQUAL 1)
@@ -81,14 +91,42 @@ function(solid_check_frontend root prefix)
             message(FATAL_ERROR "${_config}: ${_name} names ${_value}, which does not exist")
         endif()
     endforeach()
+    if(SOLID_FRONTEND STREQUAL "qt")
+        # The QML import path: the directory that holds the module Solid.Viewer (the plugin) and
+        # the one of the application's QML files, joined with ":" in a literal of the file.
+        set(_plugin_root "${prefix}/${SOLID_PKGLIBDIR}/qml")
+        set(_qml_dir "${prefix}/${_pkgdata}/qml")
+        solid_check_line("${_config}"
+            "QML_IMPORT_PATHS: tuple[str, ...] = tuple(\"${_plugin_root}:${_qml_dir}\".split(\":\"))")
+        foreach(_entry IN ITEMS "${_plugin_root}/Solid/Viewer/qmldir"
+                "${_plugin_root}/Solid/Viewer/${SOLID_QT_PLUGIN_LIBRARY}"
+                "${_qml_dir}/Main.qml" "${_qml_dir}/qmldir")
+            string(REPLACE "${prefix}" "${root}" _on_disk "${_entry}")
+            if(NOT EXISTS "${_on_disk}")
+                message(FATAL_ERROR "${_config}: the QML import path leads to no ${_entry}")
+            endif()
+        endforeach()
+        # The plugin is where the module of the import path names it.
+        if(NOT "${SOLID_QT_PLUGIN_DIR}" STREQUAL "${SOLID_PKGLIBDIR}/qml/Solid/Viewer")
+            message(FATAL_ERROR "the plugin is installed in ${SOLID_QT_PLUGIN_DIR}")
+        endif()
+    endif()
     message(STATUS "${_config} names files of the install")
 
     # The launcher names the system interpreter and both Python directories of the install.
     set(_launcher "${root}/${SOLID_BINDIR}/solid")
-    solid_check_line("${_launcher}" "exec \"${SOLID_INSTALL_PYTHON}\" -P -m solid_gtk \"$@\"")
+    solid_check_line("${_launcher}" "exec \"${SOLID_INSTALL_PYTHON}\" -P -m ${_package} \"$@\"")
     set(_path "${prefix}/${SOLID_PYTHONDIR}:${prefix}/${_pkgdata}/python")
     solid_check_line("${_launcher}"
         "PYTHONPATH=\"${_path}\${PYTHONPATH:+:$PYTHONPATH}\"")
+    if(SOLID_FRONTEND STREQUAL "qt")
+        # The data directory that the launcher puts in XDG_DATA_DIRS (decided when it runs) is
+        # the one of the install, which holds the catalogs and the icon.
+        solid_check_line("${_launcher}" "solid_datadir=\"${prefix}/${SOLID_DATAROOTDIR}\"")
+        if(NOT IS_DIRECTORY "${root}/${SOLID_DATAROOTDIR}/locale")
+            message(FATAL_ERROR "the launcher's data directory holds no locale directory")
+        endif()
+    endif()
     file(READ "${_launcher}" _text)
     if(NOT _text MATCHES "^#!/bin/sh\n")
         message(FATAL_ERROR "${_launcher} does not start with #!/bin/sh")
