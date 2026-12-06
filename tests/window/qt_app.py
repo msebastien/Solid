@@ -1170,7 +1170,9 @@ class QtAppTest:
         from solid_common import settings_file
 
         saved = json.loads(settings_file().read_text(encoding="utf-8"))
-        return None if saved["edges"] is None else bool(saved["edges"])
+        # Only what differs from the defaults is written: a missing key is the default.
+        edges = saved["edges"] if "edges" in saved else self.state.default_settings.edges
+        return None if edges is None else bool(edges)
 
     def step_quit(self, window: Any) -> Generator[Wait, None, None]:
         """``quit.*``: Ctrl+Q after a change that the delayed save is not allowed to write.

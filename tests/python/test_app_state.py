@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable
 from pathlib import Path
 
@@ -142,7 +143,8 @@ def test_the_user_file_wins_over_the_shipped_defaults(fixture: Fixture) -> None:
     fixture.settings_path.parent.mkdir(parents=True)
     fixture.settings_path.write_text('{"light_intensity": 0.5}', encoding="utf-8")
     fixture.state.load()
-    assert fixture.state.settings == libsolid.ViewerSettings(light_intensity=0.5)
+    # The file only holds what the user changed: everything else is still the shipped default.
+    assert fixture.state.settings == shipped.model_copy(update={"light_intensity": 0.5})
     assert fixture.state.default_settings == shipped  # what Restore Defaults will use
     assert fixture.state.take_startup_error() is None
 
@@ -197,6 +199,28 @@ def test_changes_are_written_once_after_the_delay(fixture: Fixture) -> None:
     assert len(fixture.scheduler.pending) == 1  # each change replaced the pending timer
     fixture.scheduler.fire()
     assert load_settings(fixture.settings_path).value.light_intensity == 2.5
+
+
+def test_a_new_default_reaches_the_user_who_did_not_change_that_preference(
+    fixture: Fixture,
+) -> None:
+    shipped = ship_defaults(fixture)
+    fixture.state.load()
+    fixture.state.update_settings(fixture.state.settings.model_copy(update={"grid": True}))
+    fixture.scheduler.fire()
+    assert json.loads(fixture.settings_path.read_text(encoding="utf-8")) == {"grid": True}
+    # A new version ships another default for a preference that the user left alone.
+    upgraded = shipped.model_copy(update={"light_intensity": shipped.light_intensity + 1.0})
+    fixture.default_settings_path.write_text(upgraded.model_dump_json(), encoding="utf-8")
+    later = AppState(
+        FakeScheduler(),
+        fixture.errors.append,
+        fixture.settings_path,
+        fixture.state_path,
+        default_settings_path=fixture.default_settings_path,
+    )
+    later.load()
+    assert later.settings == upgraded.model_copy(update={"grid": True})
 
 
 def test_flush_writes_what_is_pending_and_cancels_the_timer(fixture: Fixture) -> None:

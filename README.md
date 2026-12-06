@@ -386,7 +386,10 @@ the absolute paths of the prefix chosen then. The desktop entry starts the insta
 The defaults of the preferences (first start and "Restore Defaults") are
 `share/<app ID>/default-settings.json`. It is application data, not a configuration file: a
 reinstall overwrites any edit made to it. The user's preferences stay in
-`~/.config/<app ID>/settings.json`, which the install never writes.
+`~/.config/<app ID>/settings.json`, which the install never writes. That file only holds the
+preferences that the user changed: any other one follows the default, so a default that a newer
+version changes reaches every user who left that preference alone. A file saved by an earlier
+version holds every preference and keeps them until the next change rewrites it.
 
 After a **local** install, refresh the desktop and icon caches so that the desktop finds the entry
 and the icon:

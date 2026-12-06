@@ -207,7 +207,7 @@ class AppState:
         errors: list[OSError] = []
         if self._dirty_settings:
             try:
-                save_settings(self._settings, self._settings_path)
+                save_settings(self._settings, self._settings_path, self._default_settings)
                 self._dirty_settings = False
             except OSError as error:
                 errors.append(error)
