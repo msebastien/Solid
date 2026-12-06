@@ -92,6 +92,7 @@ target_include_directories(solid
         "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_compile_definitions(solid PRIVATE
     SOLID_VERSION="${PROJECT_VERSION}"
+    SOLID_APP_ID="${SOLID_APP_ID}"
     SOLID_F3D_PLUGIN_DIR="${SOLID_F3D_PLUGIN_DIR}")
 # libf3d stays a shared system dependency; no f3d type appears in the public headers.
 target_link_libraries(solid

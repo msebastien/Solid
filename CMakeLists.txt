@@ -25,8 +25,9 @@ list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 include(SolidWarnings)
 
 # -- Application identity ------------------------------------------------------------------
-# One identifier drives the application name, the resource prefix, the icon and the names of the
-# desktop and metainfo files of whichever frontend is built. Change it here only.
+# One identifier drives the application name, the resource prefix, the icon, the names of the
+# desktop and metainfo files of whichever frontend is built, and the application directories
+# (configuration, state, cache and share). Change it here only.
 set(SOLID_APP_ID "io.github.msebastien.Solid" CACHE STRING "Reverse-DNS application ID")
 if(NOT SOLID_APP_ID MATCHES "^[A-Za-z_][A-Za-z0-9_-]*(\\.[A-Za-z_][A-Za-z0-9_-]*)+$")
     message(FATAL_ERROR "SOLID_APP_ID '${SOLID_APP_ID}' is not a reverse-DNS identifier")

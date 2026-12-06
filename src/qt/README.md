@@ -45,9 +45,12 @@ The same as the GTK frontend:
 - A spinner over the view while a model loads; the previous model stays on screen.
 - Model information dialog.
 - Preferences page (Kirigami Addons FormCard), applied at once to every window and kept in
-  `$XDG_CONFIG_HOME/solid/settings.json`; window size, maximized state and last folder in
-  `$XDG_STATE_HOME/solid/state.json`. Both files are the ones of the GTK frontend, so the two
-  frontends share the user's settings.
+  `$XDG_CONFIG_HOME/<app ID>/settings.json`; window size, maximized state and last folder in
+  `$XDG_STATE_HOME/<app ID>/state.json` (the app ID is `SOLID_APP_ID`,
+  `io.github.msebastien.Solid` by default). Both files are the ones of the GTK frontend, so the two
+  frontends share the user's settings. The Qt application name is the app ID too, so what Qt and
+  KDE keep for the application (for instance the QML cache) is named after it. Screen readers get
+  that name too, so they announce the ID rather than "Solid".
 - Keyboard shortcuts page and About page (with the libsolid, f3d, VTK and plugin versions).
 - Several windows. A second launch hands its files to the running instance (a local socket in
   `$XDG_RUNTIME_DIR`) and exits; `--no-single-instance` disables this (tests). The running

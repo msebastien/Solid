@@ -21,7 +21,7 @@ build/bin/solid [MODEL]
 | --- | --- |
 | GTK >= 4.19.4, libadwaita >= 1.8 | `AdwShortcutsDialog` needs libadwaita 1.8, which needs GTK 4.19.4. Only the introspection data (`gir`) is needed, not the `-dev` packages. |
 | PyGObject, numpy, pydantic | For the interpreter that runs the app. The project `.venv` has no PyGObject (a system package), so CMake uses the first interpreter that has it: `-DSOLID_GTK_PYTHON`, then `Python_EXECUTABLE`, then `/usr/bin/python3`. |
-| `SOLID_APP_ID` | Reverse-DNS ID, `io.github.msebastien.Solid` by default. It names the resource prefix, the icon, the desktop file and the D-Bus service. |
+| `SOLID_APP_ID` | Reverse-DNS ID, `io.github.msebastien.Solid` by default. It names the resource prefix, the icon, the desktop file, the D-Bus service and the configuration and state directories. |
 
 The launcher `build/bin/solid` sets `GLIBC_TUNABLES=glibc.rtld.optional_static_tls=4096` before the
 interpreter starts (see [libsolid/README.md](../../libsolid/README.md#python-import-and-glibc_tunables))
@@ -40,13 +40,15 @@ and the `PYTHONPATH` of the build tree. Do not run `python -m solid_gtk` by hand
 - View menu: standard views, orthographic projection, reset view, grid, edges, fullscreen.
 - A spinner over the view while a model loads; the previous model stays on screen.
 - Model information popover (path, points, cells, objects, files).
-- Preferences, applied at once and kept in `$XDG_CONFIG_HOME/solid/settings.json` as
+- Preferences, applied at once and kept in `$XDG_CONFIG_HOME/<app ID>/settings.json` (the app
+  ID is `SOLID_APP_ID`, `io.github.msebastien.Solid` by default) as
   `libsolid.ViewerSettings`: background color, HDRI file, HDRI background (hidden, visible,
   blurred), HDRI lighting, light intensity, tone mapping, anti-aliasing, ambient occlusion, up axis.
   **Grid and edges are preferences too**: they live in `ViewerSettings`, so the View menu changes
   them for every window, and they are saved. "Edges off" lets the model decide (it does not force
   edges off).
-- Window size, maximized state and the last folder are kept in `$XDG_STATE_HOME/solid/state.json`.
+- Window size, maximized state and the last folder are kept in
+  `$XDG_STATE_HOME/<app ID>/state.json`.
 - A damaged or invalid preferences file gives the defaults and a toast. It is replaced at the next
   change.
 - Keyboard shortcuts dialog (Ctrl+?), About dialog with the libsolid, f3d and VTK versions.

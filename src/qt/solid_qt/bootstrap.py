@@ -85,7 +85,10 @@ def create_application(argv: list[str]) -> QApplication:
     select_style()
     app = QApplication(argv[:1])
     load_localization_library()
-    app.setApplicationName("Solid")
+    # Qt names its per-application directories (QStandardPaths) after the application name: the
+    # ID, as everywhere in the project. The name that titles show is the display name. Screen
+    # readers get the application name, so they announce the ID: an accepted trade-off.
+    app.setApplicationName(_config.APP_ID)
     app.setApplicationDisplayName("Solid")
     app.setApplicationVersion(_config.VERSION)
     app.setDesktopFileName(_config.APP_ID)

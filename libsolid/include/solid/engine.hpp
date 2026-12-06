@@ -35,8 +35,9 @@ struct EngineCore;
 ///   options.
 ///
 /// Every engine starts with libsolid's presets, which differ from the f3d defaults: tone
-/// mapping on and FXAA anti-aliasing. The f3d caches (HDRI) live in `$XDG_CACHE_HOME/solid/f3d`,
-/// or `~/.cache/solid/f3d`.
+/// mapping on and FXAA anti-aliasing. The f3d caches (HDRI) live in
+/// `$XDG_CACHE_HOME/<app ID>/f3d`, or `~/.cache/<app ID>/f3d`, where the app ID is the CMake
+/// variable `SOLID_APP_ID` libsolid was built with (`io.github.msebastien.Solid` by default).
 ///
 /// @note Thread safety: an Engine is not thread-safe. It is confined to the thread that owns
 ///       its OpenGL context. For an external engine, that context must be current for every

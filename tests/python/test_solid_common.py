@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import os
+import runpy
 from pathlib import Path
 
 import pytest
@@ -20,6 +22,13 @@ from solid_common import (
     settings_file,
     state_file,
 )
+from solid_common.paths import APP_DIRECTORY
+
+SOURCE_CONFIG = Path(__file__).resolve().parents[2] / "src/common/solid_common/_config.py"
+
+APP_ID = os.environ.get("SOLID_APP_ID") or str(runpy.run_path(str(SOURCE_CONFIG))["APP_ID"])
+"""The application ID of the build under test: ctest sets SOLID_APP_ID, otherwise the default of
+the source tree applies."""
 
 
 class Format:
@@ -30,19 +39,23 @@ class Format:
         self.mime_types = mime_types
 
 
+def test_the_application_directory_is_named_after_the_application_id() -> None:
+    assert APP_DIRECTORY == APP_ID
+
+
 def test_xdg_directories_follow_the_environment(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
-    assert config_dir() == tmp_path / "config" / "solid"
-    assert settings_file() == tmp_path / "config" / "solid" / "settings.json"
-    assert state_file() == tmp_path / "state" / "solid" / "state.json"
+    assert config_dir() == tmp_path / "config" / APP_ID
+    assert settings_file() == tmp_path / "config" / APP_ID / "settings.json"
+    assert state_file() == tmp_path / "state" / APP_ID / "state.json"
 
 
 def test_relative_xdg_values_are_ignored(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("XDG_CONFIG_HOME", "relative/dir")
-    assert config_dir() == Path.home() / ".config" / "solid"
+    assert config_dir() == Path.home() / ".config" / APP_ID
 
 
 def test_missing_settings_file_gives_defaults_without_error(tmp_path: Path) -> None:

@@ -100,7 +100,7 @@ QML modules of a frontend are not found.
 | `SOLID_BUILD_PYTHON` | `OFF` | Build the `libsolid` Python module. Required to build a frontend application (with `qt` alone, only the QML plugin is built). |
 | `SOLID_BUILD_TESTS` | `OFF` (`ON` in the presets except `release`) | Build the test suites. |
 | `SOLID_WARNINGS_AS_ERRORS` | `OFF` (`ON` in the presets) | Adds `-Werror`. |
-| `SOLID_APP_ID` | `io.github.msebastien.Solid` | Reverse-DNS application ID: desktop file, icon, resources, single-instance socket. |
+| `SOLID_APP_ID` | `io.github.msebastien.Solid` | Reverse-DNS application ID: desktop file, icon, resources, single-instance socket, and the names of the application directories. |
 | `SOLID_GTK_PYTHON`, `SOLID_QT_PYTHON` | auto | Interpreter that provides PyGObject, or PySide6 with the Kirigami modules. |
 | `SOLID_F3D_PLUGIN_DIR` | from the f3d package | Directory searched for dynamic f3d plugins. |
 
