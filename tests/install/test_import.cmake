@@ -1,7 +1,7 @@
 # The Python package installed into <build>/test-install (made by test_local.cmake) imports and
 # initializes in a clean environment: no variable but the ones listed, and in particular no
-# PYTHONPATH nor LD_LIBRARY_PATH. Run by the interpreter of the virtual environment of the build,
-# which has numpy and pydantic.
+# PYTHONPATH nor LD_LIBRARY_PATH. Run by SOLID_IMPORT_PYTHON: the interpreter of the virtual
+# environment of a development tree, else the test environment (the system packages).
 include("${CMAKE_CURRENT_LIST_DIR}/install_common.cmake")
 
 solid_unsafe_without_destdir(_unsafe)
@@ -52,7 +52,7 @@ execute_process(
         "XDG_CACHE_HOME=$ENV{XDG_CACHE_HOME}"
         "XDG_RUNTIME_DIR=$ENV{XDG_RUNTIME_DIR}"
         "TMPDIR=$ENV{TMPDIR}"
-        "${SOLID_PYTHON_EXECUTABLE}" -I -B -c "${_script}" "${_packages}" "${_prefix}"
+        "${SOLID_IMPORT_PYTHON}" -I -B -c "${_script}" "${_packages}" "${_prefix}"
     WORKING_DIRECTORY "${SOLID_SCRATCH}"
     COMMAND_ECHO NONE
     RESULT_VARIABLE _result
