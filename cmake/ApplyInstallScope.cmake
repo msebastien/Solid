@@ -102,16 +102,65 @@ function(solid_path_owner path out)
         endif()
         set(path "${_parent}")
     endwhile()
-    execute_process(COMMAND stat -L -c %u "${path}"
-        OUTPUT_VARIABLE _owner OUTPUT_STRIP_TRAILING_WHITESPACE
+    execute_process(COMMAND stat -L -c "%u %a" "${path}"
+        OUTPUT_VARIABLE _stat OUTPUT_STRIP_TRAILING_WHITESPACE
         RESULT_VARIABLE _result ERROR_QUIET)
-    if(NOT _result EQUAL 0 OR NOT _owner MATCHES "^[0-9]+$")
+    if(NOT _result EQUAL 0 OR NOT _stat MATCHES "^([0-9]+) ([0-7]+)$")
         message(FATAL_ERROR
             "Solid: `stat` failed on '${path}', so the owner of the install directory cannot be "
             "checked")
     endif()
-    set(${out} "${_owner}" PARENT_SCOPE)
+    set(${out} "${CMAKE_MATCH_1}" PARENT_SCOPE)
+    set(${out}_MODE "${CMAKE_MATCH_2}" PARENT_SCOPE)
     set(${out}_PATH "${path}" PARENT_SCOPE)
+endfunction()
+
+# Sets <out> to why <path> cannot be trusted to hold libraries that every user of a system-wide
+# install loads, else to "". Every directory from it up to / must belong to root: the owner of
+# one of them can rename the directory below it and put a library of their own in its place. A
+# directory that anyone can write to is not trusted either, unless it is sticky (/tmp), where
+# nobody can rename what another user owns. Group permissions are not judged: a group of
+# administrators owns /usr/local on some distributions. Links are resolved first.
+function(solid_untrusted_directory path out)
+    solid_real_install_path("${path}" _real)
+    set(_dir "${_real}")
+    set(_problem "")
+    while(_problem STREQUAL "")
+        if(EXISTS "${_dir}")
+            solid_path_owner("${_dir}" _owner)
+            string(REGEX MATCH "([0-7])([0-7])([0-7])$" _unused "${_owner_MODE}")
+            set(_other "${CMAKE_MATCH_3}")
+            set(_sticky FALSE)
+            if(_owner_MODE MATCHES "^[1357][0-7][0-7][0-7]$")
+                set(_sticky TRUE)
+            endif()
+            if(NOT _owner EQUAL 0)
+                set(_problem "'${_dir}' belongs to the user with id ${_owner}")
+            elseif(_other MATCHES "^[2367]$" AND NOT _sticky)
+                set(_problem "'${_dir}' can be written by anyone")
+            endif()
+        endif()
+        if(_dir STREQUAL "/" OR _dir STREQUAL "")
+            break()
+        endif()
+        cmake_path(GET _dir PARENT_PATH _parent)
+        if(_parent STREQUAL _dir)
+            break()
+        endif()
+        set(_dir "${_parent}")
+    endwhile()
+    set(${out} "${_problem}" PARENT_SCOPE)
+endfunction()
+
+# A ";" ends an element of a CMake list: it would split the paths that are checked below, and
+# the symbolic-link check could be passed by a prefix that leads to a reserved directory.
+function(solid_check_prefix_semicolon prefix)
+    string(FIND "${prefix}" ";" _semicolon)
+    if(NOT _semicolon EQUAL -1)
+        message(FATAL_ERROR
+            "Solid: the prefix '${prefix}' holds a ';', which CMake cannot handle in the "
+            "list of the directories it checks: choose another prefix. Nothing was installed.")
+    endif()
 endfunction()
 
 # The launcher of an installed application holds the prefix in a PYTHONPATH, where a ":" cannot be
@@ -136,11 +185,13 @@ if(NOT "$ENV{DESTDIR}" STREQUAL "")
         unset(ENV{DESTDIR})
     else()
         set(SOLID_INSTALL_SCOPE destdir)
+        solid_check_prefix_semicolon("${CMAKE_INSTALL_PREFIX}")
         solid_check_prefix_colon("${CMAKE_INSTALL_PREFIX}")
         return()
     endif()
 endif()
 
+solid_check_prefix_semicolon("${CMAKE_INSTALL_PREFIX}")
 execute_process(COMMAND id -u
     OUTPUT_VARIABLE _solid_uid
     OUTPUT_STRIP_TRAILING_WHITESPACE
@@ -243,25 +294,26 @@ if(_solid_uid EQUAL 0 AND NOT "$ENV{SOLID_INSTALL_ALLOW_USER_OWNED_PREFIX}" STRE
                 "there as root, where that user could not change or remove them. Run the install "
                 "without sudo (it installs under ~/.local by default), or choose a directory "
                 "that belongs to root. Prefix received: '${CMAKE_INSTALL_PREFIX}'. Nothing was "
-                "installed. To install here anyway, set SOLID_INSTALL_ALLOW_USER_OWNED_PREFIX=1 "
-                "in the environment.")
+                "installed. To install here anyway, run it as `sudo "
+                "SOLID_INSTALL_ALLOW_USER_OWNED_PREFIX=1 cmake --install ...` (sudo does not pass "
+                "the variables of its caller).")
         endif()
     endforeach()
     # The installed libraries would load libf3d from a directory that a user can write to: that
     # user could plant a library there, which runs as whoever starts Solid, and the other users
     # may not be able to read it at all. A system-wide install needs libf3d in a directory of root.
     foreach(_solid_dir IN LISTS SOLID_RUNPATH_DIRS)
-        solid_path_owner("${_solid_dir}" _solid_owner)
-        if(NOT _solid_owner EQUAL 0)
+        solid_untrusted_directory("${_solid_dir}" _solid_problem)
+        if(NOT _solid_problem STREQUAL "")
             message(FATAL_ERROR
-                "Solid: refusing to install as root: the installed libraries load libf3d from "
-                "'${_solid_dir}', and '${_solid_owner_PATH}' belongs to the user with id "
-                "${_solid_owner}. That user could replace the libraries there, which would then "
-                "run as every user of Solid, and the other users may not be able to read them. "
-                "Install libf3d in a directory of root (for example under /usr/local) and "
-                "configure this tree again, or install Solid without sudo. Nothing was installed. "
-                "To install anyway, set SOLID_INSTALL_ALLOW_USER_OWNED_PREFIX=1 in the "
-                "environment.")
+                "Solid: refusing to install as root: the installed libraries load libf3d, or its "
+                "plugins, from '${_solid_dir}', and ${_solid_problem}. Whoever owns or can write "
+                "that directory could replace the libraries there, which would then run as every "
+                "user of Solid, and the other users may not be able to read them. Install libf3d "
+                "in a directory of root (for example under /usr/local, with every directory above "
+                "it owned by root) and configure this tree again, or install Solid without sudo. "
+                "Nothing was installed. To install anyway, run it as `sudo "
+                "SOLID_INSTALL_ALLOW_USER_OWNED_PREFIX=1 cmake --install ...`.")
         endif()
     endforeach()
 endif()

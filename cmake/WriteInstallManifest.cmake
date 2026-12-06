@@ -45,7 +45,9 @@ file(RENAME "${_solid_manifest}.tmp" "${_solid_manifest}")
 execute_process(COMMAND id -u OUTPUT_VARIABLE _solid_manifest_uid
     OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
 if(_solid_manifest_uid STREQUAL "0")
-    execute_process(COMMAND chown "--reference=${_solid_manifest_dir}" "${_solid_manifest}"
+    # --no-dereference: a link put in place of the list is given away, never what it points to.
+    execute_process(COMMAND chown --no-dereference "--reference=${_solid_manifest_dir}"
+            "${_solid_manifest}"
         RESULT_VARIABLE _solid_chown_result ERROR_VARIABLE _solid_chown_error
         ERROR_STRIP_TRAILING_WHITESPACE)
     if(NOT _solid_chown_result EQUAL 0)
