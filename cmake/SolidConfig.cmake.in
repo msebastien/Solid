@@ -1,0 +1,11 @@
+# CMake package of libsolid: find_package(Solid) defines the imported target Solid::solid.
+#
+# libf3d is a private dependency of libsolid, a shared library: its types are not in the public
+# headers, and consumers need neither its headers nor its CMake package.
+@PACKAGE_INIT@
+
+include(CMakeFindDependencyMacro)
+find_dependency(Threads)
+
+include("${CMAKE_CURRENT_LIST_DIR}/SolidTargets.cmake")
+check_required_components(Solid)

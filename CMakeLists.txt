@@ -43,6 +43,12 @@ if(NOT f3d_FOUND)
 endif()
 message(STATUS "Found f3d ${f3d_VERSION} (${f3d_DIR})")
 
+# Install rules (AGENTS.md section 7), before any add_subdirectory(): the rule that decides where
+# `cmake --install` writes must run first.
+include(SolidInstallDirs)
+include(SolidInstallScope)
+solid_install_scope()
+
 add_subdirectory(libsolid)
 
 if(SOLID_BUILD_PYTHON AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/libsolid/python/CMakeLists.txt")
@@ -81,9 +87,16 @@ if(SOLID_BUILD_TESTS)
     if(SOLID_BUILD_PYTHON AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/window/CMakeLists.txt")
         add_subdirectory(tests/window)
     endif()
+    # The wheel has its own install rules, which these tests do not cover.
+    if(NOT SKBUILD)
+        add_subdirectory(tests/install)
+    endif()
 endif()
 if(SOLID_SWITCHING_TESTS AND NOT (SOLID_BUILD_TESTS AND SOLID_BUILD_PYTHON
                                   AND NOT SOLID_FRONTEND STREQUAL "none"))
     message(WARNING "SOLID_SWITCHING_TESTS registers no test: it needs SOLID_BUILD_TESTS=ON, "
                     "SOLID_BUILD_PYTHON=ON and SOLID_FRONTEND=gtk or qt.")
 endif()
+
+# Last: it lists what all the rules above installed.
+solid_install_manifests()
