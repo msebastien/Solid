@@ -50,7 +50,7 @@ The graphical interface/frontend is selected at build time. This makes it possib
 
 ### Continuous Integration (GitHub Actions)
 
-- `ci.yml` runs on pull requests and on `main`: lint, then build and test of the GTK and Qt frontends. `nightly.yml` runs ASan + UBSan, an install built with the system Python, and Doxygen.
+- `ci.yml` runs on pull requests and on `main`: lint and, in parallel, build and test of the GTK and Qt frontends. `nightly.yml` runs ASan + UBSan, an install built with the system Python, and Doxygen.
 - Jobs run in the Arch Linux image of `.github/ci/Dockerfile`, pinned to a dated package snapshot (`ARCH_SNAPSHOT`). Its `clang-format` and package versions are the reference.
 - A skipped test fails the build unless `.github/ci/test-policy.toml` allows it with a reason. A new test that must always be registered goes in that file too.
 - CI does **not** run the `window` tests (real GTK and Qt windows): run them in a graphical session before merging a change to rendering or to a frontend.
