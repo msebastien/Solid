@@ -38,13 +38,13 @@ sdist.include = ["libsolid", "cmake", "CMakeLists.txt", "tests/data"]
 [tool.black]
 line-length = 100
 target-version = ["py312"]
-extend-exclude = "_core\\.pyi|^/?(\\.agents|\\.venv|build[^/]*|docs)/"
+extend-exclude = "_core\\.pyi|^/?(\\.agents|\\.ci|\\.venv|build[^/]*|docs)/"
 
 [tool.mypy]
 strict = true
 python_version = "3.12"
-mypy_path = ["libsolid/python", "src/common", "src/gtk", "src/qt", "tests/python", "tests/window"]
-files = ["libsolid/python", "src/common", "src/gtk", "src/qt", "tests/python", "tests/window"]
+mypy_path = ["libsolid/python", "src/common", "src/gtk", "src/qt", "tests/python", "tests/window", ".github/ci"]
+files = ["libsolid/python", "src/common", "src/gtk", "src/qt", "tests/python", "tests/window", ".github/ci"]
 explicit_package_bases = true
 
 [[tool.mypy.overrides]]
