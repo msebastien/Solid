@@ -1,5 +1,5 @@
-# Lint, then build and test both frontends. The `window` tests need a graphical session and are not
-# run here: they are still run by hand before a merge.
+# Lint and, in parallel, build and test both frontends. The `window` tests need a graphical session
+# and are not run here: they are still run by hand before a merge.
 #
 # The container jobs start as root and switch to the `ci` user, because several tests skip as root.
 name: CI

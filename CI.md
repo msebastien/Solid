@@ -11,7 +11,7 @@ How Solid is checked, built and released with GitHub Actions. For the applicatio
 - [Container image](#container-image)
 - [Test gate](#test-gate)
 - [Dependabot](#dependabot)
-- [What all jobs have in common](#what-all-jobs-have-in-common)
+- [How the jobs run](#how-the-jobs-run)
 - [Running the checks on your machine](#running-the-checks-on-your-machine)
 - [Troubleshooting](#troubleshooting)
 - [Repository settings](#repository-settings)
@@ -21,7 +21,7 @@ How Solid is checked, built and released with GitHub Actions. For the applicatio
 
 | Workflow | Runs when | What it does |
 | --- | --- | --- |
-| [`ci.yml`](.github/workflows/ci.yml) | Pull request, push to `main`, manually | Lints, then builds and tests the GTK and Qt frontends |
+| [`ci.yml`](.github/workflows/ci.yml) | Pull request, push to `main`, manually | Lints and, in parallel, builds and tests the GTK and Qt frontends |
 | [`nightly.yml`](.github/workflows/nightly.yml) | Every day at 03:00 UTC, manually | ASan + UBSan, install with the system Python, Doxygen |
 | [`release.yml`](.github/workflows/release.yml) | A `v*` tag is pushed | Checks the version, runs CI and Nightly, drafts a GitHub release |
 | [`arch-snapshot.yml`](.github/workflows/arch-snapshot.yml) | Mondays at 04:00 UTC, manually | Opens a pull request that moves the toolchain forward |
@@ -314,16 +314,17 @@ optional = true                    # only for skips that do not happen on every 
 
 System packages are not Dependabot's job: they move with the [Arch snapshot](#weekly-arch-snapshot).
 
-## What all jobs have in common
+## How the jobs run
 
-- **Not root.** Jobs check out the sources as root, then run as `ci`, because several tests skip
-  themselves as root.
+- **Not root.** The jobs that run in the container image check out the sources as root, then run
+  as `ci`, because several tests skip themselves as root.
 - **Software rendering.** There is no GPU: Mesa's llvmpipe renders everything, through EGL and,
   under Xvfb, GLX. Xvfb runs with `-noreset`; without it, tests that reconnect to the X server
   fail at random.
-- **`GLIBC_TUNABLES=glibc.rtld.optional_static_tls=4096`** is set, as every Python process that
-  loads libf3d needs it.
-- **Throwaway XDG directories** under `.ci/` in the workspace.
+- **`GLIBC_TUNABLES=glibc.rtld.optional_static_tls=4096`** is set in the jobs that lint, build or
+  test, as every Python process that loads libf3d needs it.
+- **Throwaway XDG directories** under `.ci/` in the workspace, in those same jobs. The `doxygen`
+  job needs neither.
 - **Caches.** Python downloads are cached, and compiled objects through `ccache`. Only `main`
   saves the compiler cache; pull requests read it. Releases use no cache.
 - **Permissions.** Workflows can only read the repository, except where they must publish: the
@@ -385,9 +386,17 @@ xvfb-run -a -s "-screen 0 1280x1024x24 -noreset" \
 python .github/ci/check_tests.py --profile gtk --policy .github/ci/test-policy.toml \
     --tests-json build/ctest-tests.json --junit build/ctest-junit.xml \
     --log build/Testing/Temporary/LastTest.log --summary build/gate-summary.md
+
+run-clang-tidy -p build -j"$(nproc)" -quiet -warnings-as-errors='*' "^$PWD/libsolid/src/"
 ```
 
-For Qt, use the `qt` image and replace `gtk` by `qt`.
+For Qt, use the `qt` image and replace `gtk` by `qt`. The last command is different, as the Qt
+job checks the QML plugin instead of the library:
+
+```sh
+run-clang-tidy -p build -j"$(nproc)" -quiet -warnings-as-errors='*' \
+    -header-filter='.*/src/qt/.*' "^$PWD/src/qt/plugin/"
+```
 
 Do not mount the sources read-write and `chown` them: with rootless podman, your own files would
 change owner.
