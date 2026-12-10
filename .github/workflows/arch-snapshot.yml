@@ -1,0 +1,125 @@
+# Moves the toolchain of the CI forward once a week, through a pull request, so that a new compiler
+# or library version is tested before main depends on it.
+#
+# Needs the repository setting "Allow GitHub Actions to create and approve pull requests"
+# (Settings > Actions > General).
+name: Arch snapshot
+
+on:
+  schedule:
+    - cron: '0 4 * * 1'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: arch-snapshot
+  cancel-in-progress: false
+
+jobs:
+  bump:
+    name: Propose the new snapshot
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write # push the branch
+      pull-requests: write # open its pull request
+      actions: write # start CI on it
+    env:
+      BRANCH: ci/arch-snapshot
+      BOT_NAME: github-actions[bot]
+      BOT_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+    steps:
+      - name: Check out main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+
+      # Yesterday: the archive of the current day may not be complete yet.
+      - name: Move the snapshot
+        id: bump
+        run: |
+          snapshot=$(date -u -d yesterday +%Y/%m/%d)
+          sed -i "s|^ARG ARCH_SNAPSHOT=.*|ARG ARCH_SNAPSHOT=$snapshot|" .github/ci/Dockerfile
+          grep -qx "ARG ARCH_SNAPSHOT=$snapshot" .github/ci/Dockerfile
+          changed=true
+          if git diff --quiet; then
+            changed=false
+          fi
+          echo "snapshot=$snapshot" >> "$GITHUB_OUTPUT"
+          echo "changed=$changed" >> "$GITHUB_OUTPUT"
+
+      # A repository database is a tar file with one <name>-<version>-<release>/ directory per
+      # package.
+      - name: Describe the new versions
+        if: steps.bump.outputs.changed == 'true'
+        shell: bash
+        env:
+          SNAPSHOT: ${{ steps.bump.outputs.snapshot }}
+        run: |
+          for repo in core extra; do
+            curl --fail --silent --show-error --location --retry 3 \
+              --output "$RUNNER_TEMP/$repo.db" \
+              "https://archive.archlinux.org/repos/$SNAPSHOT/$repo/os/x86_64/$repo.db"
+            tar -tf "$RUNNER_TEMP/$repo.db" >> "$RUNNER_TEMP/packages.txt"
+          done
+          {
+            echo "Moves the CI image to the Arch Linux Archive snapshot of $SNAPSHOT."
+            echo
+            echo "| Package | Version |"
+            echo "| --- | --- |"
+            for package in clang f3d vtk qt6-base gtk4 mesa; do
+              version=$(sed -nE "s#^$package-([^-/]+-[^-/]+)/\$#\1#p" "$RUNNER_TEMP/packages.txt")
+              echo "| $package | ${version:?is not in the snapshot} |"
+            done
+            echo
+            echo "CI was started on this branch. The nightly checks (sanitizers, system install,"
+            echo "Doxygen) are not part of it: run the Nightly workflow on this branch to try them."
+          } > "$RUNNER_TEMP/body.md"
+
+      - name: Push the branch and open its pull request
+        if: steps.bump.outputs.changed == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SNAPSHOT: ${{ steps.bump.outputs.snapshot }}
+        run: |
+          number=$(gh pr list --head "$BRANCH" --base main --state open \
+            --json number --jq '.[0].number // empty')
+
+          # The branch is made anew from main each time. Commits that someone added to the open
+          # pull request (a fix for the new toolchain) must not be lost.
+          if [ -n "$number" ]; then
+            authors=$(git log --no-merges --format=%ae "HEAD..origin/$BRANCH")
+            if grep -qvxF -e "$BOT_EMAIL" -e "" <<< "$authors"; then
+              echo "::error::Pull request #$number has other commits: merge or close it first."
+              exit 1
+            fi
+          fi
+
+          title="ci: bump the Arch snapshot to $SNAPSHOT"
+          git switch -C "$BRANCH"
+          git -c user.name="$BOT_NAME" -c user.email="$BOT_EMAIL" commit -am "$title"
+          gh auth setup-git
+
+          # The old branch is deleted rather than force-pushed: once main has changed a workflow,
+          # GitHub may refuse an update that carries that change, as GITHUB_TOKEN cannot be given
+          # the `workflows` permission. Deleting it closes its pull request. The lease makes the
+          # deletion fail if someone has pushed to it since the check above.
+          if old=$(git rev-parse --verify --quiet "refs/remotes/origin/$BRANCH"); then
+            git push --force-with-lease="refs/heads/$BRANCH:$old" origin ":refs/heads/$BRANCH"
+          fi
+          git push origin "HEAD:refs/heads/$BRANCH"
+
+          gh pr create --base main --head "$BRANCH" --title "$title" \
+            --body-file "$RUNNER_TEMP/body.md"
+
+      # A pull request opened with GITHUB_TOKEN does not start `pull_request` workflows, but it may
+      # start a workflow_dispatch, whose checks show on the same commit.
+      - name: Start CI on the branch
+        if: steps.bump.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run ci.yml --ref "$BRANCH"
