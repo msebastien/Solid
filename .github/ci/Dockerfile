@@ -16,7 +16,7 @@ FROM docker.io/library/archlinux:base-devel-20261108.0.623074@sha256:fa2d4ce3310
 LABEL org.opencontainers.image.source="https://github.com/msebastien/Solid"
 
 # Bumped every week by .github/workflows/arch-snapshot.yml, which rewrites this line.
-ARG ARCH_SNAPSHOT=2026/11/13
+ARG ARCH_SNAPSHOT=2026/12/09
 
 # NoExtract goes first: the official image drops the locale sources, which the locale tests need,
 # and glibc is reinstalled to get them back. The keyring is updated before the rest, so that a
