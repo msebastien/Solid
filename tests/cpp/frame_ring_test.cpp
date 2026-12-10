@@ -3,6 +3,7 @@
 #include "gl_test_support.hpp"
 #include "internal/frame_ring.hpp"
 #include "internal/shared_gl_context.hpp"
+#include "test_support.hpp"
 
 #include "solid/errors.hpp"
 
@@ -568,6 +569,10 @@ Rgba colorOf(int id) {
     return {static_cast<std::uint8_t>(id % 256), static_cast<std::uint8_t>(id / 256), 100, 255};
 }
 
+/// The writer's pause between two frames. An instrumented reader is so much slower that it needs
+/// a longer one to get enough turns before the writer is done.
+constexpr std::chrono::microseconds writerPause{solid::test::sanitized ? 5000 : 200};
+
 // Mainly for ThreadSanitizer; the pixels catch a frame shown while it is drawn, or out of order.
 TEST_P(FrameRingTest, StaysCoherentWhileBothThreadsRun) {
     constexpr int frames = 400;
@@ -579,7 +584,7 @@ TEST_P(FrameRingTest, StaysCoherentWhileBothThreadsRun) {
             const Rgba color = colorOf(id);
             gl_->clear(color[0], color[1], color[2]);
             static_cast<void>(ring_->publishFrame());
-            std::this_thread::sleep_for(std::chrono::microseconds(200));
+            std::this_thread::sleep_for(writerPause);
         }
         finished = true;
     });
