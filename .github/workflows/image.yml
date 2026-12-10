@@ -1,0 +1,59 @@
+# Makes sure that the CI images of the current Dockerfile exist in GHCR. Their tag is a hash of the
+# Dockerfile: when it is unchanged this takes seconds, and a pull request that edits it tests with
+# its own image.
+name: CI image
+
+on:
+  workflow_call:
+    outputs:
+      tag:
+        description: Suffix of the image tags (ghcr.io/msebastien/solid-ci:<target>-<tag>)
+        value: ${{ jobs.ensure.outputs.tag }}
+
+permissions:
+  contents: read
+
+jobs:
+  ensure:
+    name: Ensure the images exist
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Compute the tag
+        id: tag
+        env:
+          HASH: ${{ hashFiles('.github/ci/Dockerfile') }}
+        run: |
+          test -n "$HASH"
+          echo "tag=${HASH:0:16}" >> "$GITHUB_OUTPUT"
+
+      - name: Log in to GHCR
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+        run: |
+          printf '%s' "$GHCR_TOKEN" |
+            docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+
+      - name: Build and push the missing targets
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          for target in base gtk qt; do
+            image="ghcr.io/msebastien/solid-ci:$target-$TAG"
+            if docker buildx imagetools inspect "$image" > /dev/null 2>&1; then
+              echo "$image exists"
+            else
+              docker build --target "$target" --tag "$image" .github/ci
+              docker push "$image"
+            fi
+          done
