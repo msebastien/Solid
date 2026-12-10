@@ -33,6 +33,12 @@ RUN sed -i '/^NoExtract/d' /etc/pacman.conf \
     && pacman -S --noconfirm --disable-download-timeout glibc \
     && rm -rf /var/cache/pacman/pkg/*
 
+# The install tests leave a check out, and still pass, when its tool is missing. One at a time:
+# `command -v` with several names succeeds if any of them exists.
+RUN for tool in readelf ldd pkg-config desktop-file-validate appstreamcli; do \
+        command -v "$tool" || { echo "missing tool: $tool" >&2; exit 1; }; \
+    done
+
 # CommaLocaleTest needs a locale with a decimal comma.
 RUN printf '%s UTF-8\n' en_US.UTF-8 fr_FR.UTF-8 de_DE.UTF-8 > /etc/locale.gen \
     && locale-gen \
