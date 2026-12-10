@@ -238,8 +238,10 @@ The image also provides:
 - a `ci` user without root rights. Its UID, 1001, is the one of the GitHub runner, so it can
   write the files that carry data between steps.
 
-The build checks itself: it fails if a locale is missing, if `ci` can write to `/usr/local`, or
-if a toolkit cannot be imported.
+The build checks itself: it fails if the French locale is missing, if `ci` can write to
+`/usr/local`, if a toolkit cannot be imported, or if a tool of the install tests (`readelf`,
+`ldd`, `pkg-config`, `desktop-file-validate`, `appstreamcli`) is not there. Those tests would
+otherwise leave a check out and still pass.
 
 ### When it is built
 
@@ -284,6 +286,10 @@ A summary table appears on the workflow run page.
 
 **Adding a test** that must always exist (a new `install.*` test, for example): add its exact
 name to the `required` list of each profile that builds it.
+
+**Removing a test:** each `min_count` is the exact current number of tests, so lower it in the
+same pull request. When you add tests, raise it too, so that the new ones cannot disappear
+unnoticed.
 
 **Accepting a skip** that cannot be avoided in CI:
 
