@@ -67,7 +67,10 @@ The graphical interface/frontend is selected at build time. This makes it possib
 7. Implement the necessary fixes by calling the @cpp-pro agent for C++ or the @python-pro for Python.
 8. Validate the fixes.
 9. Format the code with `clang-tidy` for C++ or `black` for Python.
-10. Review the final implementation.
+10. Check issues with the current implementation, by calling the @critic agent.
+11. Push the branch and open a PR.
+12. Review the code before merging, by calling the @code-reviewer agent.
+13. Ask the user to judge the overall final implementation, then to merge the PR.
 
 ---
 
