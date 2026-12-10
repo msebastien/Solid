@@ -1,0 +1,310 @@
+# The checks that are too slow for every pull request: the install built with the system Python,
+# AddressSanitizer + UndefinedBehaviorSanitizer, and Doxygen. A release runs them too.
+name: Nightly
+
+on:
+  schedule:
+    - cron: '0 3 * * *'
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  guard:
+    name: Anything new?
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.guard.outputs.run }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Only a scheduled run may skip. In a release, github.event_name is the release's (push).
+      - name: Skip a scheduled run without new commits
+        id: guard
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          run=true
+          if [ "$EVENT" = schedule ]; then
+            recent=$(git log -1 --since='24 hours ago' --format=%H)
+            if [ -z "$recent" ]; then
+              run=false
+              echo "No commit in the last 24 hours: nothing to test." >> "$GITHUB_STEP_SUMMARY"
+            fi
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+
+  image:
+    name: Image
+    needs: guard
+    if: needs.guard.outputs.run == 'true'
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/image.yml # zizmor: ignore[self-repository] actionlint rejects $/
+
+  # The tree that users install, built with the system Python and Arch's nanobind. The pull request
+  # builds use the virtual environment, and their install tests lift its refusal.
+  system-install:
+    name: System install (${{ matrix.frontend }})
+    needs: image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: read
+    strategy:
+      fail-fast: false
+      matrix:
+        frontend: [gtk, qt]
+    container:
+      # The tag is a hash of the Dockerfile: there is no digest to write here.
+      image: ghcr.io/msebastien/solid-ci:${{ matrix.frontend }}-${{ needs.image.outputs.tag }} # zizmor: ignore[unpinned-images]
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    env:
+      FRONTEND: ${{ matrix.frontend }}
+      GLIBC_TUNABLES: glibc.rtld.optional_static_tls=4096
+    defaults:
+      run:
+        shell: runuser -u ci -- bash -eo pipefail {0}
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Give the workspace to the ci user
+        shell: bash
+        run: chown -R ci:ci "$GITHUB_WORKSPACE"
+
+      - name: Set up the environment
+        run: |
+          scratch="$GITHUB_WORKSPACE/.ci"
+          mkdir -p "$scratch"/xdg/{config,state,cache,data}
+          install -d -m 700 "$scratch/xdg/runtime"
+          {
+            echo "XDG_CONFIG_HOME=$scratch/xdg/config"
+            echo "XDG_STATE_HOME=$scratch/xdg/state"
+            echo "XDG_CACHE_HOME=$scratch/xdg/cache"
+            echo "XDG_DATA_HOME=$scratch/xdg/data"
+            echo "XDG_RUNTIME_DIR=$scratch/xdg/runtime"
+          } >> "$GITHUB_ENV"
+
+      # No Python_EXECUTABLE on purpose.
+      - name: Configure
+        run: |
+          cmake -B build-system -DCMAKE_CXX_COMPILER=clang++ -DSOLID_BUILD_PYTHON=ON \
+            -DSOLID_BUILD_TESTS=ON -DSOLID_WARNINGS_AS_ERRORS=ON -DSOLID_FRONTEND="$FRONTEND"
+
+      - name: Build
+        run: cmake --build build-system -j"$(nproc)"
+
+      - name: List the tests
+        run: |
+          ctest --test-dir build-system -N -L install --show-only=json-v1 \
+            > build-system/ctest-tests.json
+
+      - name: Test
+        id: ctest
+        run: |
+          rc=0
+          ctest --test-dir build-system -L install --no-tests=error --output-on-failure \
+            --output-junit "$PWD/build-system/ctest-junit.xml" || rc=$?
+          echo "rc=$rc" >> "$GITHUB_OUTPUT"
+
+      - name: Check for skipped and missing tests
+        if: ${{ !cancelled() && steps.ctest.conclusion == 'success' }}
+        run: |
+          python .github/ci/check_tests.py --profile "$FRONTEND-system" \
+            --policy .github/ci/test-policy.toml \
+            --tests-json build-system/ctest-tests.json \
+            --junit build-system/ctest-junit.xml \
+            --log build-system/Testing/Temporary/LastTest.log \
+            --summary build-system/gate-summary.md
+
+      - name: Fail if a test failed
+        if: ${{ !cancelled() && steps.ctest.conclusion == 'success' && steps.ctest.outputs.rc != '0' }}
+        env:
+          RC: ${{ steps.ctest.outputs.rc }}
+        run: |
+          echo "::error::ctest exited with status $RC"
+          exit 1
+
+      - name: Upload the test results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: system-install-results-${{ matrix.frontend }}
+          path: |
+            build-system/ctest-junit.xml
+            build-system/Testing/Temporary/LastTest.log
+            build-system/gate-summary.md
+          retention-days: 7
+          overwrite: true
+
+  # No frontend and no Python: an unsanitized interpreter cannot load a sanitized libsolid.
+  # LeakSanitizer stays on, with the suppressions of cmake/lsan.supp.
+  asan-ubsan:
+    name: ASan + UBSan
+    needs: image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: read
+    container:
+      image: ghcr.io/msebastien/solid-ci:base-${{ needs.image.outputs.tag }} # zizmor: ignore[unpinned-images]
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    env:
+      GLIBC_TUNABLES: glibc.rtld.optional_static_tls=4096
+      CCACHE_MAXSIZE: 500M
+    defaults:
+      run:
+        shell: runuser -u ci -- bash -eo pipefail {0}
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # A release (tag) starts from nothing, so that no cache can slip into it.
+      - name: Restore the compiler cache
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .ci/ccache
+          key: ccache-asan-${{ needs.image.outputs.tag }}-${{ github.sha }}
+          restore-keys: ccache-asan-${{ needs.image.outputs.tag }}-
+
+      - name: Give the workspace to the ci user
+        shell: bash
+        run: chown -R ci:ci "$GITHUB_WORKSPACE"
+
+      - name: Set up the environment
+        run: |
+          scratch="$GITHUB_WORKSPACE/.ci"
+          mkdir -p "$scratch/ccache" "$scratch"/xdg/{config,state,cache,data}
+          install -d -m 700 "$scratch/xdg/runtime"
+          {
+            echo "CCACHE_DIR=$scratch/ccache"
+            echo "XDG_CONFIG_HOME=$scratch/xdg/config"
+            echo "XDG_STATE_HOME=$scratch/xdg/state"
+            echo "XDG_CACHE_HOME=$scratch/xdg/cache"
+            echo "XDG_DATA_HOME=$scratch/xdg/data"
+            echo "XDG_RUNTIME_DIR=$scratch/xdg/runtime"
+          } >> "$GITHUB_ENV"
+
+      - name: Configure
+        run: cmake --preset asan-ubsan -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+
+      - name: Build
+        run: cmake --build --preset asan-ubsan -j"$(nproc)"
+
+      - name: Save the compiler cache
+        if: github.ref == 'refs/heads/main'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .ci/ccache
+          key: ccache-asan-${{ needs.image.outputs.tag }}-${{ github.sha }}
+
+      - name: List the tests
+        run: |
+          ctest --test-dir build-san -N -LE window --show-only=json-v1 \
+            > build-san/ctest-tests.json
+
+      - name: Test
+        id: ctest
+        run: |
+          rc=0
+          xvfb-run -a -s "-screen 0 1280x1024x24 -noreset" \
+            ctest --preset asan-ubsan -LE window --no-tests=error -j"$(nproc)" \
+            --output-junit "$PWD/build-san/ctest-junit.xml" || rc=$?
+          echo "rc=$rc" >> "$GITHUB_OUTPUT"
+
+      - name: Check for skipped and missing tests
+        if: ${{ !cancelled() && steps.ctest.conclusion == 'success' }}
+        run: |
+          python .github/ci/check_tests.py --profile asan \
+            --policy .github/ci/test-policy.toml \
+            --tests-json build-san/ctest-tests.json \
+            --junit build-san/ctest-junit.xml \
+            --log build-san/Testing/Temporary/LastTest.log \
+            --summary build-san/gate-summary.md
+
+      - name: Fail if a test failed
+        if: ${{ !cancelled() && steps.ctest.conclusion == 'success' && steps.ctest.outputs.rc != '0' }}
+        env:
+          RC: ${{ steps.ctest.outputs.rc }}
+        run: |
+          echo "::error::ctest exited with status $RC"
+          exit 1
+
+      - name: Upload the test results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: asan-ubsan-results
+          path: |
+            build-san/ctest-junit.xml
+            build-san/Testing/Temporary/LastTest.log
+            build-san/gate-summary.md
+          retention-days: 7
+          overwrite: true
+
+  # The Doxyfile fails on any warning. No Pages deployment: on a private repository it needs a paid
+  # plan.
+  doxygen:
+    name: Doxygen
+    needs: image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: read
+    container:
+      image: ghcr.io/msebastien/solid-ci:base-${{ needs.image.outputs.tag }} # zizmor: ignore[unpinned-images]
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    defaults:
+      run:
+        shell: runuser -u ci -- bash -eo pipefail {0}
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Give the workspace to the ci user
+        shell: bash
+        run: chown -R ci:ci "$GITHUB_WORKSPACE"
+
+      # docs/ holds no tracked file, and Doxygen does not create the parent of its output.
+      - name: Build the documentation
+        run: |
+          mkdir -p docs
+          doxygen Doxyfile
+
+      - name: Upload the documentation
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: doxygen-html
+          path: docs/doxygen/html
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
