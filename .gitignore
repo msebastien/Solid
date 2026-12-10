@@ -68,3 +68,6 @@ compile_commands.json
 # Generated Doxygen documentation
 docs/doxygen/
 docs/doxygen-internal/
+
+# CI scratch directories (compiler cache, throwaway XDG directories)
+.ci/

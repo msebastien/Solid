@@ -1,0 +1,324 @@
+# Lint, then build and test both frontends. The `window` tests need a graphical session and are not
+# run here: they are still run by hand before a merge.
+#
+# The container jobs start as root and switch to the `ci` user, because several tests skip as root.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+# In a called workflow, github.* is the caller's: the literal prefix keeps the groups apart.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  changes:
+    name: Detect code changes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.filter.outputs.code }}
+    steps:
+      - name: Check out
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      # A job-level filter rather than `paths:`, so that ci-ok always reports a result.
+      - name: Look for changes outside the documentation
+        id: filter
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          code=true
+          if [ "$EVENT" = pull_request ]; then
+            # HEAD is the merge commit of the pull request: its first parent is the base branch.
+            files=$(git diff --name-only --no-renames HEAD^1 HEAD)
+            if ! grep -qvE '\.md$|^LICENSE$|^\.agents/' <<< "$files"; then
+              code=false
+            fi
+          fi
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+
+  image:
+    name: Image
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/image.yml # zizmor: ignore[self-repository] actionlint rejects $/
+
+  lint:
+    name: Lint
+    needs: image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: read
+    container:
+      # The tag is a hash of the Dockerfile: there is no digest to write here.
+      image: ghcr.io/msebastien/solid-ci:base-${{ needs.image.outputs.tag }} # zizmor: ignore[unpinned-images]
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    env:
+      GLIBC_TUNABLES: glibc.rtld.optional_static_tls=4096
+      UV_PYTHON_DOWNLOADS: never
+    defaults:
+      run:
+        shell: runuser -u ci -- bash -eo pipefail {0}
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # A release (tag) starts from nothing, so that no cache can slip into it.
+      - name: Cache the uv downloads
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .venv/uv-cache
+          key: uv-${{ needs.image.outputs.tag }}-${{ hashFiles('uv.lock') }}
+          restore-keys: uv-${{ needs.image.outputs.tag }}-
+
+      # The two steps above run as root.
+      - name: Give the workspace to the ci user
+        shell: bash
+        run: chown -R ci:ci "$GITHUB_WORKSPACE"
+
+      # Set from a step: the github.workspace expression is the path on the host, not in the
+      # container. Every XDG directory stays inside the project (AGENTS.md section 6).
+      - name: Set up the environment
+        run: |
+          scratch="$GITHUB_WORKSPACE/.ci"
+          mkdir -p "$scratch"/xdg/{config,state,cache,data}
+          install -d -m 700 "$scratch/xdg/runtime"
+          {
+            echo "XDG_CONFIG_HOME=$scratch/xdg/config"
+            echo "XDG_STATE_HOME=$scratch/xdg/state"
+            echo "XDG_CACHE_HOME=$scratch/xdg/cache"
+            echo "XDG_DATA_HOME=$scratch/xdg/data"
+            echo "XDG_RUNTIME_DIR=$scratch/xdg/runtime"
+          } >> "$GITHUB_ENV"
+
+      # A restored cache has already created .venv, which `uv sync` refuses unless it is made into
+      # a virtual environment first.
+      - name: Install the Python tools
+        id: sync
+        run: |
+          uv venv --allow-existing .venv
+          uv sync --locked --no-install-project
+
+      - name: clang-format
+        run: |
+          clang-format --dry-run --Werror \
+            libsolid/include/solid/*.hpp libsolid/src/internal/*.hpp libsolid/src/*.cpp \
+            libsolid/src/internal/*.cpp libsolid/python/*.cpp src/qt/plugin/*.cpp \
+            src/qt/plugin/*.hpp tests/cpp/*.cpp tests/cpp/*.hpp tests/qt/*.cpp \
+            tests/install/consumer/main.cpp
+
+      - name: black
+        if: ${{ !cancelled() && steps.sync.outcome == 'success' }}
+        run: uv run black --check .
+
+      - name: flake8
+        if: ${{ !cancelled() && steps.sync.outcome == 'success' }}
+        run: uv run flake8
+
+      - name: mypy
+        if: ${{ !cancelled() && steps.sync.outcome == 'success' }}
+        run: uv run mypy
+
+      # Naming the directory keeps tests/python/conftest.py, which needs libsolid, from loading.
+      - name: Tests of the test gate
+        if: ${{ !cancelled() && steps.sync.outcome == 'success' }}
+        run: uv run pytest .github/ci -p no:cacheprovider
+
+  build-test:
+    name: Build and test (${{ matrix.frontend }})
+    needs: image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: read
+    strategy:
+      # The result of one frontend says something even when the other fails.
+      fail-fast: false
+      matrix:
+        frontend: [gtk, qt]
+    container:
+      image: ghcr.io/msebastien/solid-ci:${{ matrix.frontend }}-${{ needs.image.outputs.tag }} # zizmor: ignore[unpinned-images]
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    env:
+      FRONTEND: ${{ matrix.frontend }}
+      GLIBC_TUNABLES: glibc.rtld.optional_static_tls=4096
+      UV_PYTHON_DOWNLOADS: never
+      CCACHE_MAXSIZE: 500M
+    defaults:
+      run:
+        shell: runuser -u ci -- bash -eo pipefail {0}
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Cache the uv downloads
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .venv/uv-cache
+          key: uv-${{ needs.image.outputs.tag }}-${{ hashFiles('uv.lock') }}
+          restore-keys: uv-${{ needs.image.outputs.tag }}-
+
+      - name: Restore the compiler cache
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .ci/ccache
+          key: ccache-${{ matrix.frontend }}-${{ needs.image.outputs.tag }}-${{ github.sha }}
+          restore-keys: ccache-${{ matrix.frontend }}-${{ needs.image.outputs.tag }}-
+
+      - name: Give the workspace to the ci user
+        shell: bash
+        run: chown -R ci:ci "$GITHUB_WORKSPACE"
+
+      # UV_CACHE_DIR stays unset: pyproject.toml keeps it in .venv, which the linters exclude.
+      - name: Set up the environment
+        run: |
+          scratch="$GITHUB_WORKSPACE/.ci"
+          mkdir -p "$scratch/ccache" "$scratch"/xdg/{config,state,cache,data}
+          install -d -m 700 "$scratch/xdg/runtime"
+          {
+            echo "CCACHE_DIR=$scratch/ccache"
+            echo "XDG_CONFIG_HOME=$scratch/xdg/config"
+            echo "XDG_STATE_HOME=$scratch/xdg/state"
+            echo "XDG_CACHE_HOME=$scratch/xdg/cache"
+            echo "XDG_DATA_HOME=$scratch/xdg/data"
+            echo "XDG_RUNTIME_DIR=$scratch/xdg/runtime"
+          } >> "$GITHUB_ENV"
+
+      - name: Install the Python tools
+        run: |
+          uv venv --allow-existing .venv
+          uv sync --locked --no-install-project
+
+      - name: Configure
+        run: |
+          cmake --preset debug -DSOLID_BUILD_PYTHON=ON -DSOLID_FRONTEND="$FRONTEND" \
+            -DPython_EXECUTABLE="$PWD/.venv/bin/python" -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+
+      - name: Build
+        id: build
+        run: cmake --build --preset debug -j"$(nproc)"
+
+      # Only main saves, which keeps the cache quota for the builds that every branch restores.
+      - name: Save the compiler cache
+        if: github.ref == 'refs/heads/main'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .ci/ccache
+          key: ccache-${{ matrix.frontend }}-${{ needs.image.outputs.tag }}-${{ github.sha }}
+
+      # With the same filter as the run: the gate compares the two.
+      - name: List the tests
+        run: ctest --test-dir build -N -LE window --show-only=json-v1 > build/ctest-tests.json
+
+      # Xvfb gives the GLX tests a display. 24 bits: the default depth of xvfb-run is too low for
+      # an OpenGL 3.3 core context. -noreset: otherwise the server resets whenever its last client
+      # leaves, and a test that connects during the reset fails. The JUnit path is absolute, as
+      # ctest resolves a relative one against the build directory. A failure is reported at the
+      # end, after the gate has run.
+      - name: Test
+        id: ctest
+        run: |
+          rc=0
+          xvfb-run -a -s "-screen 0 1280x1024x24 -noreset" \
+            ctest --preset debug -LE window --no-tests=error -j"$(nproc)" \
+            --output-junit "$PWD/build/ctest-junit.xml" || rc=$?
+          echo "rc=$rc" >> "$GITHUB_OUTPUT"
+
+      - name: Check for skipped and missing tests
+        if: ${{ !cancelled() && steps.ctest.conclusion == 'success' }}
+        run: |
+          python .github/ci/check_tests.py --profile "$FRONTEND" \
+            --policy .github/ci/test-policy.toml \
+            --tests-json build/ctest-tests.json \
+            --junit build/ctest-junit.xml \
+            --log build/Testing/Temporary/LastTest.log \
+            --summary build/gate-summary.md
+
+      # The regular expression is anchored to the sources, so that the files generated by Qt under
+      # build/ never match. run-clang-tidy succeeds when nothing matches, hence the check first.
+      - name: clang-tidy
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          options=()
+          case "$FRONTEND" in
+            gtk) sources="$PWD/libsolid/src/" ;;
+            qt)
+              sources="$PWD/src/qt/plugin/"
+              options=(-header-filter='.*/src/qt/.*')
+              ;;
+          esac
+          if ! grep -qF "\"file\": \"$sources" build/compile_commands.json; then
+            echo "::error::clang-tidy has nothing to check: no file of the build is in $sources"
+            exit 1
+          fi
+          run-clang-tidy -p build -j"$(nproc)" -quiet -warnings-as-errors='*' "${options[@]}" \
+            "^$sources"
+
+      - name: Fail if a test failed
+        if: ${{ !cancelled() && steps.ctest.conclusion == 'success' && steps.ctest.outputs.rc != '0' }}
+        env:
+          RC: ${{ steps.ctest.outputs.rc }}
+        run: |
+          echo "::error::ctest exited with status $RC"
+          exit 1
+
+      - name: Upload the test results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-results-${{ matrix.frontend }}
+          path: |
+            build/ctest-junit.xml
+            build/Testing/Temporary/LastTest.log
+            build/gate-summary.md
+          retention-days: 7
+          overwrite: true
+
+  # The single check to require in branch protection. A skipped job counts as success, which is
+  # what a documentation-only pull request gets.
+  ci-ok:
+    name: ci-ok
+    if: always()
+    needs: [changes, image, lint, build-test]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Check the results of the other jobs
+        env:
+          FAILED: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          printf '%s\n' "$RESULTS"
+          test "$FAILED" = false
