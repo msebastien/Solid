@@ -38,15 +38,22 @@ The graphical interface/frontend is selected at build time. This makes it possib
 - **Configure & Build:** `cmake -B build -DCMAKE_BUILD_TYPE=Debug -DSOLID_BUILD_TESTS=ON && cmake --build build -j`
 - **Sanitizer Build (ASan + UBSan):** `cmake --preset asan-ubsan && cmake --build build-san -j` (a ThreadSanitizer build is `cmake --preset tsan` in `build-tsan/`, tested with `ctest --test-dir build-tsan -R viewer --no-tests=error`)
 - **Test Suite:** `ctest --test-dir build --no-tests=error --output-on-failure`
-- **Format & Static Analysis:** `clang-format --dry-run --Werror libsolid/include/solid/*.hpp libsolid/src/internal/*.hpp libsolid/src/*.cpp libsolid/src/internal/*.cpp libsolid/python/*.cpp src/qt/plugin/*.cpp src/qt/plugin/*.hpp tests/cpp/*.cpp tests/cpp/*.hpp tests/qt/*.cpp` and `clang-tidy -p build libsolid/src/*.cpp libsolid/src/internal/*.cpp` (the Qt plugin sources need `--header-filter='.*/src/qt/.*'` and a build configured with `-DSOLID_FRONTEND=qt`)
+- **Format & Static Analysis:** `clang-format --dry-run --Werror libsolid/include/solid/*.hpp libsolid/src/internal/*.hpp libsolid/src/*.cpp libsolid/src/internal/*.cpp libsolid/python/*.cpp src/qt/plugin/*.cpp src/qt/plugin/*.hpp tests/cpp/*.cpp tests/cpp/*.hpp tests/qt/*.cpp tests/install/consumer/main.cpp` and `clang-tidy -p build libsolid/src/*.cpp libsolid/src/internal/*.cpp` (the Qt plugin sources need `--header-filter='.*/src/qt/.*'` and a build configured with `-DSOLID_FRONTEND=qt`)
 
 ### Python (`uv` / `pytest`)
 
 - **Sync Environment:** `uv sync`
 - **Test & Coverage:** `GLIBC_TUNABLES=glibc.rtld.optional_static_tls=4096 uv run pytest --cov --cov-report=term-missing`
 - **Runtime note:** `import f3d` (and therefore libsolid) fails with `libjemalloc.so.2: cannot allocate memory in static TLS block`, because OpenUSD pulls in jemalloc. Every Python run (tests, launcher, `.desktop` file) must start with `GLIBC_TUNABLES=glibc.rtld.optional_static_tls=4096` set in the environment _before_ the interpreter starts. Never work around it with `LD_PRELOAD`.
-- **Type Check:** `uv run mypy --strict .` _(or `uv run pyright`)_
-- **Format & Lint:** `uv run ruff format --check . && uv run ruff check .` _(or `uv run black --check . && uv run flake8`)_
+- **Type Check:** `uv run mypy` (strict mode and the file list come from `pyproject.toml`; passing `.` would also scan the build directories)
+- **Format & Lint:** `uv run black --check . && uv run flake8`
+
+### Continuous Integration (GitHub Actions)
+
+- `ci.yml` runs on pull requests and on `main`: lint, then build and test of the GTK and Qt frontends. `nightly.yml` runs ASan + UBSan, an install built with the system Python, and Doxygen.
+- Jobs run in the Arch Linux image of `.github/ci/Dockerfile`, pinned to a dated package snapshot (`ARCH_SNAPSHOT`). Its `clang-format` and package versions are the reference.
+- A skipped test fails the build unless `.github/ci/test-policy.toml` allows it with a reason. A new test that must always be registered goes in that file too.
+- CI does **not** run the `window` tests (real GTK and Qt windows): run them in a graphical session before merging a change to rendering or to a frontend.
 
 ### Documentation
 
