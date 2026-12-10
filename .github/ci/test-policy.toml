@@ -1,0 +1,163 @@
+# Policy of the CI test gate (.github/ci/check_tests.py): "a skip is not a pass"
+# (tests/README.md).
+#
+# One profile per CI build. `required` holds the exact ctest names that must be registered: a test
+# whose tool is missing, or whose configure probe fails, silently disappears otherwise.
+# `min_count` is the smallest number of registered tests for a name prefix.
+#
+# The floors are the number of tests registered in the CI image (given on each line), minus a
+# small margin.
+#
+# The install tests are listed one by one: see the conditions in tests/install/CMakeLists.txt.
+
+# -- GTK frontend, built with the project's virtual environment -----------------------------------
+[profiles.gtk]
+required = [
+    "python.test_stubs",
+    "gtk.desktop_file",
+    "gtk.metainfo",
+    "gtk.potfiles",
+    "gtk.resources",
+    "install.scope",
+    "install.manifest",
+    "install.python_check",
+    "install.venv_refused",
+    "install.reserved",
+    "install.local_default",
+    "install.local",
+    "install.system",
+    "install.checks",
+    "install.generated",
+    "install.translations",
+    "install.consumer",
+    "install.import",
+    "install.system_modules",
+    "install.frontend",
+]
+
+[profiles.gtk.min_count]
+"unit." = 38    # 40 in tests/cpp
+"viewer." = 35  # 37 in tests/cpp/viewer_test.cpp
+"gpu." = 108    # 113: 23 gpu., 60 gpu.internal., 30 gpu.viewer.
+"python." = 14  # one per file: 12 shared and 2 of the frontend (tests/python/CMakeLists.txt)
+"gtk." = 4
+
+# -- Qt frontend, built with the project's virtual environment ------------------------------------
+[profiles.qt]
+required = [
+    "python.test_stubs",
+    "qt.desktop_file",
+    "qt.metainfo",
+    "qt.potfiles",
+    "qt.qmllint",
+    "install.scope",
+    "install.manifest",
+    "install.python_check",
+    "install.venv_refused",
+    "install.reserved",
+    "install.local_default",
+    "install.local",
+    "install.system",
+    "install.checks",
+    "install.generated",
+    "install.translations",
+    "install.consumer",
+    "install.import",
+    "install.system_modules",
+    "install.frontend",
+]
+
+[profiles.qt.min_count]
+"unit." = 38    # 40
+"viewer." = 35  # 37
+"gpu." = 108    # 113
+"python." = 14  # 12 shared and 2 of the frontend
+"qt." = 35      # 37: 33 GoogleTest cases in tests/qt and 4 static checks
+
+# -- ASan + UBSan: no frontend, no Python ---------------------------------------------------------
+# Without the Python binding there is no venv_refused or generated, and with -fsanitize no
+# consumer, import, system_modules or frontend.
+[profiles.asan]
+required = [
+    "install.scope",
+    "install.manifest",
+    "install.python_check",
+    "install.reserved",
+    "install.local_default",
+    "install.local",
+    "install.system",
+    "install.checks",
+    "install.translations",
+]
+
+[profiles.asan.min_count]
+"unit." = 38    # 40
+"viewer." = 35  # 37
+"gpu." = 108    # 113
+
+# -- System Python builds: `ctest -L install` only ------------------------------------------------
+# Configured without Python_EXECUTABLE, so the tree is not tied to a virtual environment and
+# install.venv_refused is not registered. Everything else is.
+[profiles.gtk-system]
+required = [
+    "install.scope",
+    "install.manifest",
+    "install.python_check",
+    "install.reserved",
+    "install.local_default",
+    "install.local",
+    "install.system",
+    "install.checks",
+    "install.generated",
+    "install.translations",
+    "install.consumer",
+    "install.import",
+    "install.system_modules",
+    "install.frontend",
+]
+
+[profiles.qt-system]
+required = [
+    "install.scope",
+    "install.manifest",
+    "install.python_check",
+    "install.reserved",
+    "install.local_default",
+    "install.local",
+    "install.system",
+    "install.checks",
+    "install.generated",
+    "install.translations",
+    "install.consumer",
+    "install.import",
+    "install.system_modules",
+    "install.frontend",
+]
+
+# -- Skips that can never be allowed --------------------------------------------------------------
+# `test` is a regular expression that must match the whole ctest name.
+
+[[never_skip]]
+test = 'gpu\.(internal|viewer)\.Backends/\w+\.\w+/GLX'
+reason = "Xvfb gives the GLX variants a DISPLAY: a skip means that GLX was not tested."
+
+[[never_skip]]
+test = 'gpu\.internal\.XErrorTrap(DeathTest)?\.\w+'
+reason = "These need an X server, which Xvfb provides."
+
+# -- Allowed skips --------------------------------------------------------------------------------
+# One entry per skip, with:
+#   profiles  the profiles it applies to;
+#   test      regular expression that must match the whole ctest name;
+#   match     regular expression searched in the skip message;
+#   reason    why the skip is accepted;
+#   optional  true for a skip that depends on timing. Any other entry that matches nothing fails
+#             the gate as stale.
+# Only add what a run in the CI image shows to be impossible there.
+
+[[allowed_skips]]
+profiles = ["gtk", "qt"]
+test = 'python\.test_engine'
+match = 'rendering is too fast \([0-9.]+ s\) to observe the GIL'
+reason = "Needs a render of at least 0.2 s (tests/python/test_engine.py): depends on the runner."
+optional = true
