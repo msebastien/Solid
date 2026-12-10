@@ -1,0 +1,110 @@
+# A version tag runs the whole test suite, then creates a draft release that is published by hand.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  # Cheap checks first: a wrong version should not cost a full test run.
+  verify:
+    name: Verify the version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # uv.lock too: a version bump without a new lock breaks `uv sync --locked`.
+      - name: Check that the tag matches the version
+        run: |
+          python3 -I - <<'EOF'
+          import os
+          import re
+          import sys
+          import tomllib
+          from pathlib import Path
+
+          tag = os.environ["GITHUB_REF_NAME"]
+          cmake = re.search(
+              r"^project\(\s*Solid\s+VERSION\s+([0-9.]+)", Path("CMakeLists.txt").read_text(), re.M
+          )
+          pyproject = tomllib.loads(Path("pyproject.toml").read_text())
+          lock = tomllib.loads(Path("uv.lock").read_text())
+          versions = {
+              "CMakeLists.txt": cmake.group(1) if cmake else None,
+              "pyproject.toml": pyproject["project"]["version"],
+              "uv.lock": next(p["version"] for p in lock["package"] if p["name"] == "libsolid"),
+          }
+          wrong = [f"{name} has {v}" for name, v in versions.items() if tag != f"v{v}"]
+          if wrong:
+              sys.exit(f"::error::The tag {tag} does not match: {', '.join(wrong)}")
+          EOF
+
+      - name: Check the release date of the metainfo
+        shell: bash
+        run: |
+          released=$(sed -nE 's|.*<release version="@PROJECT_VERSION@" date="([0-9-]+)".*|\1|p' \
+            src/common/data/app.metainfo.xml.in)
+          : "${released:?no release date in app.metainfo.xml.in}"
+          tagged=$(git log -1 --format=%cs)
+          echo "Release date in the metainfo: $released (tagged commit: $tagged)" \
+            | tee -a "$GITHUB_STEP_SUMMARY"
+          if [[ "$released" > "$tagged" ]]; then
+            echo "::error::The release date $released is later than the tagged commit ($tagged)."
+            exit 1
+          fi
+
+  # A called workflow gets no more than the permissions granted here.
+  ci:
+    name: CI
+    needs: verify
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/ci.yml # zizmor: ignore[self-repository] actionlint rejects $/
+
+  nightly:
+    name: Nightly checks
+    needs: verify
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/nightly.yml # zizmor: ignore[self-repository] actionlint rejects $/
+
+  release:
+    name: Draft the release
+    needs: [verify, ci, nightly]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build the source archive
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          mkdir dist
+          git archive --prefix="solid-$version/" -o "dist/solid-$version.tar.gz" "$GITHUB_SHA"
+          cd dist
+          sha256sum "solid-$version.tar.gz" > SHA256SUMS
+
+      - name: Create the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/* --draft --verify-tag --generate-notes \
+            --notes "Source release. There is no Python wheel: one built on Arch Linux links the system libf3d and is not portable."
