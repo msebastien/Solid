@@ -22,19 +22,6 @@
 
 namespace solid::test {
 
-/// Whether the tests are built with AddressSanitizer or ThreadSanitizer, which slow the calls
-/// down enough to void the timing bounds.
-#if defined(__has_feature)
-#if __has_feature(address_sanitizer) || __has_feature(thread_sanitizer)
-#define SOLID_TEST_SANITIZED 1
-#endif
-#endif
-#ifdef SOLID_TEST_SANITIZED
-inline constexpr bool sanitized = true;
-#else
-inline constexpr bool sanitized = false;
-#endif
-
 /// Long enough for any load of the tests, sanitizers included.
 inline constexpr std::chrono::seconds settleTimeout{120};
 

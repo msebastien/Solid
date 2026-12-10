@@ -16,6 +16,19 @@
 
 namespace solid::test {
 
+/// Whether the tests are built with AddressSanitizer or ThreadSanitizer, which slow the code
+/// down enough to void timing bounds and to change how threads interleave.
+#if defined(__has_feature)
+#if __has_feature(address_sanitizer) || __has_feature(thread_sanitizer)
+#define SOLID_TEST_SANITIZED 1
+#endif
+#endif
+#ifdef SOLID_TEST_SANITIZED
+inline constexpr bool sanitized = true;
+#else
+inline constexpr bool sanitized = false;
+#endif
+
 inline std::filesystem::path dataFile(std::string_view name) {
     return std::filesystem::path{SOLID_TEST_DATA_DIR} / name;
 }

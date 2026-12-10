@@ -291,6 +291,12 @@ TEST_P(ViewerGpuTest, TheOldFrameStaysAndTheToolkitStaysResponsiveDuringALoad) {
             others.push_back(now);
         }
         ASSERT_LT(++step, 100000);
+        // Each scroll is a render command of its own: on a slow (sanitized, software rendered)
+        // build, queuing them after the load keeps the viewer from ever being seen idle. Not
+        // waiting for ModelLoaded, so that a failed load ends the loop too.
+        if (!viewer_->isLoading()) {
+            break;
+        }
     }
     settle();
     ASSERT_TRUE(present());
