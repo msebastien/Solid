@@ -1,0 +1,31 @@
+# The Arch packages of the CI image are updated by .github/workflows/arch-snapshot.yml instead.
+version: 2
+updates:
+  # Also moves the commit SHAs that pin the actions.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    # A compromised release is usually withdrawn within days.
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: ci
+      include: scope
+    groups:
+      actions:
+        patterns: ['*']
+
+  # A new nanobind makes python.test_stubs fail, which is the intended signal to regenerate them.
+  - package-ecosystem: uv
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: build
+      include: scope
+    groups:
+      python:
+        patterns: ['*']
