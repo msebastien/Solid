@@ -1,0 +1,31 @@
+pkgbase = solid-viewer-gtk-git
+	pkgdesc = Native 3D model viewer powered by libf3d (GTK4 + libadwaita frontend)
+	pkgver = 0.0.0.r126.g0000000
+	pkgrel = 1
+	url = https://github.com/msebastien/Solid
+	arch = x86_64
+	license = MIT
+	makedepends = git
+	makedepends = cmake
+	makedepends = clang
+	makedepends = nanobind>=3.1
+	makedepends = libglvnd
+	makedepends = libx11
+	makedepends = glib2
+	depends = python>=3.12
+	depends = python-numpy
+	depends = python-pydantic
+	depends = python-gobject
+	depends = gtk4>=1:4.19.4
+	depends = libadwaita>=1:1.8
+	depends = hicolor-icon-theme
+	depends = solid-viewer-lib
+	provides = solid-viewer-gtk=0.0.0.r126.g0000000
+	provides = solid-viewer=0.0.0.r126.g0000000
+	conflicts = solid-viewer-gtk
+	conflicts = solid-viewer
+	options = !lto
+	source = solid::git+https://github.com/msebastien/Solid.git
+	sha256sums = SKIP
+
+pkgname = solid-viewer-gtk-git
