@@ -6,3 +6,4 @@
 4. **Qt6 + Kirigami frontend** (`src/qt/`), at feature parity with GTK: done. Open, browse, camera, preferences, shortcuts, About, single instance, shared translations.
 5. **Asynchronous model loading**: done. A render thread per view, a spinner in both frontends.
 6. **Animations and thumbnailer.**
+7. **Packages**, in this order: AUR `-git` packages (`packaging/arch/`, built nightly) → AUR release packages once `v0.1.0` is tagged → `.deb` (when Debian or Ubuntu ship f3d 4 and nanobind 3.1) → `.rpm` (Fedora).

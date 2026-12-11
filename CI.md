@@ -22,7 +22,7 @@ How Solid is checked, built and released with GitHub Actions. For the applicatio
 | Workflow | Runs when | What it does |
 | --- | --- | --- |
 | [`ci.yml`](.github/workflows/ci.yml) | Pull request, push to `main`, manually | Lints and, in parallel, builds and tests the GTK and Qt frontends |
-| [`nightly.yml`](.github/workflows/nightly.yml) | Every day at 03:00 UTC, manually | ASan + UBSan, install with the system Python, Doxygen |
+| [`nightly.yml`](.github/workflows/nightly.yml) | Every day at 03:00 UTC, manually | ASan + UBSan, install with the system Python, the Arch packages, Doxygen |
 | [`release.yml`](.github/workflows/release.yml) | A `v*` tag is pushed | Checks the version, runs CI and Nightly, drafts a GitHub release |
 | [`arch-snapshot.yml`](.github/workflows/arch-snapshot.yml) | Mondays at 04:00 UTC, manually | Opens a pull request that moves the toolchain forward |
 | [`image.yml`](.github/workflows/image.yml) | Called by CI and Nightly | Builds and publishes the container image, if it does not exist yet |
@@ -49,6 +49,7 @@ flowchart LR
 | `.github/ci/check_tests.py` | The [test gate](#test-gate) |
 | `.github/ci/test-policy.toml` | What the gate requires and which skips it accepts |
 | `.github/ci/test_check_tests.py` | Tests of the gate |
+| `.github/ci/build_arch_package.sh`, `.github/ci/check_arch_packages.sh` | Build, check, install, start and remove the Arch packages of `packaging/arch/` (Nightly job `arch-package`) |
 | `.github/dependabot.yml` | Weekly updates of the actions and the Python tools |
 
 ## CI: pull requests and `main`
@@ -79,6 +80,7 @@ Runs in the `base` image.
 | Check | Command |
 | --- | --- |
 | C++ formatting | `clang-format --dry-run --Werror` on the C++ sources, headers and tests |
+| Arch packages | `makepkg --printsrcinfo` equals the committed `.SRCINFO` of each `packaging/arch/` package |
 | Python formatting | `uv run black --check .` |
 | Python lint | `uv run flake8` |
 | Python types | `uv run mypy` |
@@ -118,6 +120,7 @@ runs.
 | --- | --- |
 | `system-install` (GTK, Qt) | The build that users install: system Python and Arch's nanobind, no virtual environment. Runs the `install` tests. |
 | `asan-ubsan` | The C++ and install tests under AddressSanitizer, LeakSanitizer and UndefinedBehaviorSanitizer. No frontend and no Python. Leak suppressions are in `cmake/lsan.supp`. |
+| `arch-package` | The AUR packages of `packaging/arch/`: `.SRCINFO` up to date, `makepkg` from this commit, `namcap` (errors fail), the exact content of each package, no build path in it, then install, `solid --help`, validators, removal and nothing left. A clean chroot (see `packaging/arch/README.md`) is what proves the `makedepends` complete: the image has more installed. |
 | `doxygen` | `doxygen Doxyfile`, which fails on any warning. The HTML is uploaded as `doxygen-html`, kept for 7 days. |
 
 The `system-install` job exists because pull request builds use the project's virtual environment,

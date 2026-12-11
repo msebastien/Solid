@@ -37,6 +37,7 @@ Both frontends offer the same features:
 | `tests/` | C++, Python and window test suites (`cpp/`, `qt/`, `gtk/`, `python/`, `window/`) and test models (`data/`). |
 | `translations/` | The shared gettext catalog and the language list. |
 | `cmake/` | CMake helper modules and sanitizer suppressions. |
+| `packaging/` | Distribution packages. Arch Linux (AUR): [packaging/arch/README.md](packaging/arch/README.md). |
 | `docs/` | Doxygen output directories. |
 
 ## Requirements
@@ -126,6 +127,29 @@ The desktop entry starts it by its absolute path. With a local install, add `~/.
 `cmake --install` copies the library, its headers and CMake package, the Python packages and the
 frontend to a prefix. Without root it installs under `~/.local`, with `sudo` under `/usr/local`.
 The applications also run from the build tree without it (see [Build](#build)).
+
+### Arch Linux: packages
+
+On Arch Linux, a package is better than `cmake --install`: pacman tracks the files and removes
+them. There are three, built from the latest `main` (there is no release yet): the library
+`solid-viewer-lib-git`, and **one** frontend, `solid-viewer-gtk-git` (GNOME) or
+`solid-viewer-qt-git` (KDE). The frontends conflict with each other, because they install the same
+`bin/solid`. Update the library and the frontend together.
+
+They are **not on the AUR yet** (the repository must be public first). Build them from
+`packaging/arch/`, the library first:
+
+```sh
+cd packaging/arch/solid-viewer-lib-git && makepkg -s
+sudo pacman -U solid-viewer-lib-git-[0-9]*-x86_64.pkg.tar.zst
+cd ../solid-viewer-gtk-git && makepkg -s          # or solid-viewer-qt-git
+sudo pacman -U solid-viewer-gtk-git-[0-9]*-x86_64.pkg.tar.zst
+```
+
+Remove them with `sudo pacman -Rns solid-viewer-gtk-git solid-viewer-lib-git`. Remove a hand
+install first (step 5 below): `/usr/local/bin/solid` comes before `/usr/bin/solid` in `PATH`. See
+[packaging/arch/README.md](packaging/arch/README.md) for the details. Other distributions: the
+packages for `.deb` and `.rpm` come later (see [ROADMAP.md](ROADMAP.md)); until then, use the install below.
 
 ### Quick install
 
