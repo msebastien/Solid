@@ -119,7 +119,7 @@ set(SOLID_PYTHON_STUB_COMMAND "${_stub_command}" CACHE INTERNAL "stubgen command
 
 # Installation. In a wheel (scikit-build-core) the pure Python files come from wheel.packages.
 if(SKBUILD)
-    # libsolid.so.0 is installed in the same directory (see libsolid/CMakeLists.txt).
+    # libsolid.so.<SOLID_SOVERSION> is installed in the same directory (see libsolid/CMakeLists.txt).
     set_target_properties(solid_core PROPERTIES INSTALL_RPATH "$ORIGIN")
     install(TARGETS solid_core LIBRARY DESTINATION libsolid)
 else()

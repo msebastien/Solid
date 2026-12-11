@@ -21,6 +21,17 @@ if(NOT _inside)
     message(FATAL_ERROR "found Solid in ${Solid_DIR}, not below ${SOLID_PREFIX}")
 endif()
 
+# What the package says about the library: the SONAME version.
+if(NOT Solid_SOVERSION STREQUAL SOLID_SOVERSION)
+    message(FATAL_ERROR "Solid_SOVERSION is '${Solid_SOVERSION}', not '${SOLID_SOVERSION}'")
+endif()
+get_target_property(_configs Solid::solid IMPORTED_CONFIGURATIONS)
+list(GET _configs 0 _config)
+get_target_property(_soname Solid::solid "IMPORTED_SONAME_${_config}")
+if(NOT _soname STREQUAL "libsolid.so.${SOLID_SOVERSION}")
+    message(FATAL_ERROR "Solid::solid has the SONAME '${_soname}', not libsolid.so.${SOLID_SOVERSION}")
+endif()
+
 # Every installed header compiles, with the installed include directory only.
 set(_include_dir "${SOLID_PREFIX}/${SOLID_INCLUDEDIR}")
 file(GLOB_RECURSE _headers RELATIVE "${_include_dir}" "${_include_dir}/solid/*.hpp")

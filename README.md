@@ -383,7 +383,7 @@ The prefix is decided when `cmake --install` runs, not at configure time:
 
 | Component | Contents |
 | --- | --- |
-| `Runtime` | The library `libsolid.so.0.1.0` and its SONAME link `libsolid.so.0`. |
+| `Runtime` | The library `libsolid.so.0.0.1.0` (`<SOVERSION>.<project version>`) and its SONAME link `libsolid.so.0`. The SOVERSION is `SOLID_SOVERSION` in the top-level `CMakeLists.txt`: it changes only when the ABI breaks. An install made before the SOVERSION was in the file name left `libsolid.so.0.1.0` next to it: remove it by hand, or `ldconfig` may prefer it. |
 | `Development` | The headers in `include/solid`, the link name `libsolid.so`, the CMake package and `solid.pc`. |
 | `Python` | The `libsolid` Python package: `_core.abi3.so` and the Python sources. |
 | `Application` | The frontend (absent without `SOLID_FRONTEND`): launcher, desktop file, metainfo, icons, translations, the application packages and their settings. Qt also installs the QML plugin here. |

@@ -24,8 +24,9 @@ public API lives in the `solid` namespace. The private headers (`engine_core.hpp
 `f3d_boundary.hpp`, `f3d_lock.hpp`, `render_thread.hpp`, `shared_gl_context.hpp`, `frame_ring.hpp`
 and a few others) live in `libsolid/src/internal/`,
 in the `solid::internal` namespace: they expose f3d types and are not installed. Only the types marked
-`SOLID_EXPORT` are visible: the library is a shared object (`libsolid.so`, SOVERSION 0) that the
-Python module and the Qt plugin load together, so both share one copy of its state.
+`SOLID_EXPORT` are visible: the library is a shared object (`libsolid.so`, SONAME
+`libsolid.so.<SOLID_SOVERSION>`, today 0) that the Python module and the Qt plugin load together, so
+both share one copy of its state.
 
 | Component | Header | Role |
 | --- | --- | --- |
@@ -178,7 +179,7 @@ cmake --build build -j
 
 | Component | Contents |
 | --- | --- |
-| `Runtime` | `libsolid.so.0.1.0` and its SONAME link `libsolid.so.0`. |
+| `Runtime` | `libsolid.so.0.0.1.0` (`<SOVERSION>.<project version>`) and its SONAME link `libsolid.so.0`. An install made before the SOVERSION was in the file name left `libsolid.so.0.1.0` next to it: remove it by hand, or `ldconfig` may prefer it. |
 | `Development` | The headers in `include/solid/`, the link name `libsolid.so`, the CMake package (`lib/cmake/Solid/`) and `lib/pkgconfig/solid.pc`. |
 | `Python` | The `libsolid` Python package (`_core.abi3.so` and the Python sources). |
 
@@ -216,7 +217,7 @@ run time, from the system.
 ### Run path
 
 The dynamic linker does not search `~/.local/lib`. A CMake program records the library directory
-in its run path, so it finds `libsolid.so.0` where it was installed. A pkg-config program records
+in its run path, so it finds `libsolid.so.<SOVERSION>` where it was installed. A pkg-config program records
 nothing: add `-Wl,-rpath,$HOME/.local/lib` to its link line, or set
 `LD_LIBRARY_PATH=$HOME/.local/lib` when running it.
 
