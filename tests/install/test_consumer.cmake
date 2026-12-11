@@ -29,7 +29,8 @@ solid_run("${CMAKE_COMMAND}" -S "${_source}" -B "${_build}" -G "${SOLID_GENERATO
     "-DSOLID_PREFIX=${_prefix}"
     "-DSOLID_INCLUDEDIR=${SOLID_INCLUDEDIR}"
     "-DSOLID_WARNINGS_AS_ERRORS=${SOLID_WARNINGS_AS_ERRORS}"
-    "-DSOLID_VERSION=${SOLID_VERSION}")
+    "-DSOLID_VERSION=${SOLID_VERSION}"
+    "-DSOLID_SOVERSION=${SOLID_SOVERSION}")
 solid_run("${CMAKE_COMMAND}" --build "${_build}")
 solid_run("${_build}/solid_consumer")
 if(SOLID_LDD)

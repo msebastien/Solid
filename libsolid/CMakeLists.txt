@@ -90,15 +90,17 @@ endif()
 set_target_properties(solid PROPERTIES
     CXX_VISIBILITY_PRESET hidden
     VISIBILITY_INLINES_HIDDEN ON
-    VERSION ${PROJECT_VERSION}
-    SOVERSION 0
+    # The file name holds the SOVERSION (libsolid.so.0.0.1.0), so that two SONAMEs of one release
+    # never write the same file.
+    VERSION ${SOLID_SOVERSION}.${PROJECT_VERSION}
+    SOVERSION ${SOLID_SOVERSION}
     INSTALL_RPATH "${_solid_rpath}"
     # CMake otherwise writes a run path made of empty entries (meaning the current directory)
     # derived from the f3d package: the run path above is used for the build tree too.
     BUILD_WITH_INSTALL_RPATH ON)
 if(SKBUILD)
-    # A wheel cannot hold symbolic links: ship a single file, libsolid.so.0.
-    set_target_properties(solid PROPERTIES VERSION 0)
+    # A wheel cannot hold symbolic links: ship a single file, libsolid.so.<SOLID_SOVERSION>.
+    set_target_properties(solid PROPERTIES VERSION ${SOLID_SOVERSION})
 endif()
 generate_export_header(solid
     BASE_NAME SOLID

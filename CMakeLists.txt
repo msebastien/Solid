@@ -5,6 +5,14 @@ project(Solid
     DESCRIPTION "Native 3D model viewer powered by libf3d"
     LANGUAGES CXX)
 
+# The SONAME version of libsolid (libsolid.so.<SOLID_SOVERSION>): an integer, bumped by one on
+# every change that breaks the binary interface of libsolid/include/solid/ (a removed or changed
+# exported symbol, a changed layout or vtable), and by nothing else. It is independent of the
+# project version: a 0.x library breaks its ABI between releases, and an addition does not need a
+# bump. Inline and template code of the public headers is compiled into the consumers: a change
+# that the exported symbols do not show can still break them, so judge it by hand.
+set(SOLID_SOVERSION 0)
+
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)

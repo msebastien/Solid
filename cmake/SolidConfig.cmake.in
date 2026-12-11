@@ -4,6 +4,9 @@
 # headers, and consumers need neither its headers nor its CMake package.
 @PACKAGE_INIT@
 
+# The SONAME version of this libsolid (libsolid.so.<Solid_SOVERSION>).
+set(Solid_SOVERSION "@SOLID_SOVERSION@")
+
 include(CMakeFindDependencyMacro)
 find_dependency(Threads)
 
