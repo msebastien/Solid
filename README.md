@@ -134,7 +134,7 @@ On Arch Linux, a package is better than `cmake --install`: pacman tracks the fil
 them. There are three, built from the latest `main` (there is no release yet): the library
 `solid-viewer-lib-git`, and **one** frontend, `solid-viewer-gtk-git` (GNOME) or
 `solid-viewer-qt-git` (KDE). The frontends conflict with each other, because they install the same
-`bin/solid`. Update the library and the frontend together.
+`bin/solid`. A frontend is pinned to the library of the same version: update both in one `pacman -U`.
 
 They are **not on the AUR yet**. Build them from
 `packaging/arch/`, the library first:

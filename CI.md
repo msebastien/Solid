@@ -120,7 +120,7 @@ runs.
 | --- | --- |
 | `system-install` (GTK, Qt) | The build that users install: system Python and Arch's nanobind, no virtual environment. Runs the `install` tests. |
 | `asan-ubsan` | The C++ and install tests under AddressSanitizer, LeakSanitizer and UndefinedBehaviorSanitizer. No frontend and no Python. Leak suppressions are in `cmake/lsan.supp`. |
-| `arch-package` | The AUR packages of `packaging/arch/`: `.SRCINFO` up to date, `makepkg` from this commit, `namcap` (errors fail), the exact content of each package, no build path in it, then install, `solid --help`, validators, removal and nothing left. A clean chroot (see `packaging/arch/README.md`) is what proves the `makedepends` complete: the image has more installed. |
+| `arch-package` | The AUR packages of `packaging/arch/`: `.SRCINFO` up to date, `makepkg` from this commit, `namcap` (errors fail), the exact content of each package, no build path in it, that each frontend is pinned to the library of its version, then install, `solid --help`, validators, a refused library of another version, removal and nothing left. A clean chroot (see `packaging/arch/README.md`) is what proves the `makedepends` complete: the image has more installed. |
 | `doxygen` | `doxygen Doxyfile`, which fails on any warning. The HTML is uploaded as `doxygen-html`, kept for 7 days. |
 
 The `system-install` job exists because pull request builds use the project's virtual environment,
