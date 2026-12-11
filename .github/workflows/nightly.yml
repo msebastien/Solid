@@ -191,27 +191,19 @@ jobs:
 
       - name: Check that the .SRCINFO files are up to date
         run: |
-          for pkgbase in lib gtk qt; do
+          for pkgbase in gtk qt; do
             dir="packaging/arch/solid-viewer-$pkgbase-git"
             (cd "$dir" && makepkg --printsrcinfo) | diff -u "$dir/.SRCINFO" -
           done
 
-      # Both toolkits: the build of a frontend needs its runtime stack. The packages of the project
-      # itself, and the soname that the library provides, are installed by hand below.
+      # Both toolkits: the build of a frontend needs its runtime stack.
       - name: Install the dependencies
         shell: bash
         run: |
           deps=$(sed -n 's/^\t\(make\)\{0,1\}depends = //p' packaging/arch/*/.SRCINFO \
-            | sed 's/[<>=].*//' | grep -v -e '^solid-viewer-' -e '^libsolid\.so$' | sort -u)
+            | sed 's/[<>=].*//' | sort -u)
           # shellcheck disable=SC2086 # one word per package
           pacman -S --noconfirm --needed --disable-download-timeout namcap $deps
-
-      - name: Build the library package
-        run: .github/ci/build_arch_package.sh solid-viewer-lib-git
-
-      - name: Check and install the library package
-        shell: bash
-        run: .github/ci/build_arch_package.sh --check solid-viewer-lib-git
 
       - name: Build the GTK package
         run: .github/ci/build_arch_package.sh solid-viewer-gtk-git
@@ -227,11 +219,6 @@ jobs:
       - name: Check, install, start and remove the Qt package
         shell: bash
         run: .github/ci/build_arch_package.sh --check solid-viewer-qt-git
-
-      # The library goes last: the frontends depend on it.
-      - name: Remove the library package
-        shell: bash
-        run: .github/ci/build_arch_package.sh --remove solid-viewer-lib-git
 
   # No frontend and no Python: an unsanitized interpreter cannot load a sanitized libsolid.
   # LeakSanitizer stays on, with the suppressions of cmake/lsan.supp.

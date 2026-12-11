@@ -1,14 +1,16 @@
 # Maintainer: Sébastien M.
 #
 # The GTK4 + libadwaita frontend of Solid: the launcher, the Python application, the libsolid
-# Python binding, the desktop entry, the metainfo and the icons. Both frontends install the
-# same files (bin/solid, the desktop entry, the icons): only one can be installed. It needs
-# solid-viewer-lib-git, built from the same commit: the binding (_core) is built against the
-# headers of this commit but loads the installed libsolid.so.0, whose soname does not change
-# with the commit. package() therefore pins the dependency on solid-viewer-lib to this exact
-# pkgver, so that pacman refuses a frontend and a library of different commits.
+# Python binding, the desktop entry, the metainfo and the icons, and libsolid itself, the C++
+# engine (its runtime library only: no headers, CMake package or pkg-config file).
 #
-# The three PKGBUILDs of packaging/arch/ share the same pkgver() and toolchain settings. Keep them
+# libsolid is part of this package, and not a package of its own, so that the binding and the
+# library always come from the same build and are replaced together at each update: a frontend
+# can never meet a library of another commit, and a change of the library's SONAME needs nothing
+# from the user. Both frontends install the same files (bin/solid, the desktop entry, the
+# icons, libsolid.so.<N>): only one can be installed.
+#
+# The two PKGBUILDs of packaging/arch/ share the same pkgver() and toolchain settings. Keep them
 # identical.
 
 pkgname=solid-viewer-gtk-git
@@ -32,14 +34,17 @@ depends=(
     glibc
     libgcc
     libstdc++
-    libsolid.so
-    solid-viewer-lib
+    # libsolid: libf3d. It also loads libEGL, libGL, libGLX and libX11 with dlopen, which namcap
+    # does not see.
+    'f3d>=4.0'
+    libx11
 )
-makedepends=(git cmake clang 'nanobind>=3.1' f3d libx11)
+makedepends=(git cmake clang 'nanobind>=3.1')
 provides=("solid-viewer-gtk=$pkgver" "solid-viewer=$pkgver")
 conflicts=(solid-viewer-gtk solid-viewer)
-# LTO is not tried yet (see TODO.md): the project is only tested without it.
-options=(!lto)
+# LTO is not tried yet (see TODO.md): the project is only tested without it. No -debug package:
+# both frontends ship the same libsolid and binding, so their debug files would share their paths.
+options=(!lto !debug)
 source=('solid-viewer::git+https://github.com/msebastien/Solid.git')
 sha256sums=(SKIP)
 
@@ -70,18 +75,8 @@ build() {
 # continuous integration runs (see CI.md).
 
 package() {
-    # Pin the library to the version of this build, in the package only. The AUR (.SRCINFO) keeps
-    # the plain name, because the version of the day would be stale there: makepkg
-    # --printsrcinfo reads the text of package() for `depends=(` and `depends+=(` lines, and so
-    # does not see an assignment by index. The pkgver is the one pkgver() just computed.
-    local _i
-    for _i in "${!depends[@]}"; do
-        if [[ ${depends[_i]} == solid-viewer-lib ]]; then
-            depends[_i]="solid-viewer-lib=$pkgver"
-        fi
-    done
-
-    # The library and its headers are in solid-viewer-lib-git.
+    # The Runtime component is libsolid.so.<N> and its link: the headers are not packaged.
+    DESTDIR="$pkgdir" cmake --install build --component Runtime
     DESTDIR="$pkgdir" cmake --install build --component Python
     DESTDIR="$pkgdir" cmake --install build --component Application
 

@@ -1,22 +1,22 @@
 #!/usr/bin/env bash
 # Builds the Arch packages of this directory in a throwaway Arch Linux container, which is a clean
 # chroot: it holds base-devel and nothing else, so a package builds only if its depends and
-# makedepends are complete. The container is discarded afterwards; nothing is installed on this
-# machine, and nothing is written to the repository.
+# makedepends are complete. Each package gets its own container, so that the dependencies that one
+# build installed never satisfy the next. The containers are discarded afterwards; nothing is
+# installed on this machine, and nothing is written to the repository.
 #
-#   clean-build.sh [--local] [--disable-sandbox] [all|gtk|qt|lib]
+#   clean-build.sh [--local] [--disable-sandbox] [all|gtk|qt]
 #
-#   all|gtk|qt|lib    what to build and check (default: all). The library is always built
-#                     first, since the frontends depend on it.
+#   all|gtk|qt        what to build and check (default: all).
 #   --local           build the commit that is checked out here (HEAD of this repository, without
 #                     uncommitted changes) instead of the main branch on GitHub.
 #   --disable-sandbox set DisableSandbox in the pacman.conf of the container: for rootless podman
 #                     on a kernel where pacman's download sandbox (Landlock, seccomp) fails.
 #
-# For each package: makepkg -s, namcap (its errors fail the build), install, and for a frontend
-# `solid --help` and removal (the two frontends conflict).
+# For each frontend: makepkg -s, namcap (its errors fail the build), install, `solid --help` and
+# removal.
 # Needs podman (or docker) and network access: the first run pulls the Arch image and downloads
-# the toolkits of the frontends, roughly a gigabyte.
+# the toolkits of the frontends, roughly a gigabyte for each of them.
 set -euo pipefail
 
 image=docker.io/library/archlinux:base-devel
@@ -34,7 +34,7 @@ for argument in "$@"; do
     case $argument in
         --local) local_source=1 ;;
         --disable-sandbox) disable_sandbox=1 ;;
-        all | gtk | qt | lib) target=$argument ;;
+        all | gtk | qt) target=$argument ;;
         -h | --help)
             sed -n '2,/^set -/p' "${BASH_SOURCE[0]}" | sed '$d; s/^# \{0,1\}//'
             exit 0
@@ -51,7 +51,6 @@ else
     die "neither podman nor docker is installed"
 fi
 
-frontends=""
 case $target in
     all) frontends="gtk qt" ;;
     gtk | qt) frontends=$target ;;
@@ -106,16 +105,16 @@ build() {
     pacman -U --noconfirm "$package"
 }
 
-build solid-viewer-lib-git
-for frontend in $FRONTENDS; do
-    build "solid-viewer-$frontend-git"
-    runuser -u builder -- solid --help > /dev/null
-    echo "solid-viewer-$frontend-git: built, installed, and solid --help works"
-    pacman -R --noconfirm "solid-viewer-$frontend-git"
-done
-echo "Clean build: OK (the library${FRONTENDS:+ and: $FRONTENDS})"
+build "solid-viewer-$FRONTEND-git"
+runuser -u builder -- solid --help > /dev/null
+echo "solid-viewer-$FRONTEND-git: built, installed, and solid --help works"
+pacman -R --noconfirm "solid-viewer-$FRONTEND-git"
 CONTAINER
 
-"$engine" run --rm "${mounts[@]}" \
-    -e "FRONTENDS=$frontends" -e "COMMIT=$commit" -e "DISABLE_SANDBOX=$disable_sandbox" \
-    "$image" bash -eu -o pipefail -c "$container_script"
+for frontend in $frontends; do
+    echo "=== $frontend, in a fresh container"
+    "$engine" run --rm "${mounts[@]}" \
+        -e "FRONTEND=$frontend" -e "COMMIT=$commit" -e "DISABLE_SANDBOX=$disable_sandbox" \
+        "$image" bash -eu -o pipefail -c "$container_script"
+done
+echo "Clean build: OK ($frontends)"

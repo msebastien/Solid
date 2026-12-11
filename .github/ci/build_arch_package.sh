@@ -3,11 +3,10 @@
 #
 #   build_arch_package.sh <package>            as the ci user: makepkg, from this commit
 #   build_arch_package.sh --check <package>    as root: namcap, contents, install, start, remove
-#   build_arch_package.sh --remove <package>   as root: remove, and check that nothing is left
 #
-# <package> is a directory of packaging/arch/ (solid-viewer-lib-git, solid-viewer-gtk-git or
-# solid-viewer-qt-git). The library is installed by --check and stays until --remove, because the
-# frontends depend on it; a frontend is removed again at the end of its --check.
+# <package> is a directory of packaging/arch/ (solid-viewer-gtk-git or solid-viewer-qt-git). A
+# package holds its own libsolid, and is removed again at the end of its --check (the two
+# frontends conflict).
 # Everything is written below $GITHUB_WORKSPACE/.ci/arch.
 set -euo pipefail
 
@@ -57,27 +56,6 @@ check_removed() {
     done <<< "$listing"
 }
 
-# A library of another version must not replace the installed one while a frontend is installed:
-# pacman has to refuse it, because the frontend is pinned to the version it was built with.
-check_pin_enforced() {
-    local library
-    library=$(package_file solid-viewer-lib-git)
-    local scratch other output
-    scratch=$(mktemp -d)
-    bsdtar -xf "$library" -C "$scratch"
-    sed -i 's/^pkgver = .*/pkgver = 0.0.0.r1.gaaaaaaa-1/; s/^provides = solid-viewer-lib=.*/provides = solid-viewer-lib=0.0.0.r1.gaaaaaaa/' \
-        "$scratch/.PKGINFO"
-    other="$scratch.pkg.tar.zst"
-    (cd "$scratch" && bsdtar -cf "$other" --zstd .PKGINFO usr)
-    if output=$(LC_ALL=C pacman -U --noconfirm "$other" 2>&1); then
-        die "pacman replaced the library under an installed frontend: $output"
-    fi
-    grep -q "breaks dependency 'solid-viewer-lib=" <<< "$output" \
-        || die "pacman refused the library, but not for its version: $output"
-    rm -rf "$scratch" "$other"
-    echo "pacman refuses a library of another version under the frontend"
-}
-
 build() {
     local name=$1
     local dir="$out/$name"
@@ -104,9 +82,6 @@ check() {
     package=$(package_file "$name")
     run_namcap "$out/$name/PKGBUILD" "$package"
     "$here/check_arch_packages.sh" contents "$package" "$root" "$out"
-    if [[ $name != solid-viewer-lib-git ]]; then
-        "$here/check_arch_packages.sh" pair "$(package_file solid-viewer-lib-git)" "$package"
-    fi
     pacman -U --noconfirm "$package"
     pacman -Qkk "$name"
     # Every installed library and extension must find its libraries.
@@ -121,15 +96,8 @@ check() {
         fi
     done <<< "$("$here/check_arch_packages.sh" paths "$package")"
 
-    if [[ $name == solid-viewer-lib-git ]]; then
-        pkg-config --exists solid
-        echo "pkg-config finds solid $(pkg-config --modversion solid)"
-        return
-    fi
-
-    # A frontend, started as the ci user. Without a display: --help, and the imports that the
-    # launcher's PYTHONPATH makes possible (libsolid loads libf3d and needs the tunable).
-    pacman -Qkk solid-viewer-lib-git
+    # Started as the ci user. Without a display: --help, and the imports that the launcher's
+    # PYTHONPATH makes possible (libsolid loads libf3d and needs the tunable).
     runuser -u ci -- /usr/bin/solid --help > /dev/null
     runuser -u ci -- env "PYTHONPATH=/usr/lib/$appid/python:/usr/share/$appid/python" \
         /usr/bin/python3 -P -c 'import libsolid, solid_common; print("libsolid", libsolid.__file__)'
@@ -139,7 +107,6 @@ check() {
     grep -q '^Exec=/usr/bin/solid' "/usr/share/applications/$appid.desktop" \
         || die "the desktop entry does not start /usr/bin/solid"
 
-    check_pin_enforced
     pacman -R --noconfirm "$name"
     check_removed "$package"
     for directory in "/usr/lib/$appid" "/usr/share/$appid"; do
@@ -148,19 +115,10 @@ check() {
     echo "$name: installed, started and removed"
 }
 
-remove() {
-    local name=$1
-    local package
-    package=$(package_file "$name")
-    pacman -R --noconfirm "$name"
-    check_removed "$package"
-    echo "$name: removed"
-}
-
 mode=build
-if [[ ${1:-} == --check || ${1:-} == --remove ]]; then
-    mode=${1#--}
+if [[ ${1:-} == --check ]]; then
+    mode=check
     shift
 fi
-[[ $# -eq 1 ]] || die "usage: $0 [--check|--remove] <package>"
+[[ $# -eq 1 ]] || die "usage: $0 [--check] <package>"
 "$mode" "$1"

@@ -10,8 +10,6 @@ pkgbase = solid-viewer-gtk-git
 	makedepends = cmake
 	makedepends = clang
 	makedepends = nanobind>=3.1
-	makedepends = f3d
-	makedepends = libx11
 	depends = python>=3.12
 	depends = python-numpy
 	depends = python-pydantic
@@ -24,13 +22,14 @@ pkgbase = solid-viewer-gtk-git
 	depends = glibc
 	depends = libgcc
 	depends = libstdc++
-	depends = libsolid.so
-	depends = solid-viewer-lib
+	depends = f3d>=4.0
+	depends = libx11
 	provides = solid-viewer-gtk=0.0.0.r126.g0000000
 	provides = solid-viewer=0.0.0.r126.g0000000
 	conflicts = solid-viewer-gtk
 	conflicts = solid-viewer
 	options = !lto
+	options = !debug
 	source = solid-viewer::git+https://github.com/msebastien/Solid.git
 	sha256sums = SKIP
 
