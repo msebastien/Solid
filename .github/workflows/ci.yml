@@ -131,6 +131,15 @@ jobs:
             src/qt/plugin/*.hpp tests/cpp/*.cpp tests/cpp/*.hpp tests/qt/*.cpp \
             tests/install/consumer/main.cpp
 
+      # The AUR serves the .SRCINFO, not the PKGBUILD: it must be regenerated with every change.
+      - name: Arch packages (.SRCINFO)
+        if: ${{ !cancelled() }}
+        run: |
+          for pkgbase in lib gtk qt; do
+            dir="packaging/arch/solid-viewer-$pkgbase-git"
+            (cd "$dir" && makepkg --printsrcinfo) | diff -u "$dir/.SRCINFO" -
+          done
+
       - name: black
         if: ${{ !cancelled() && steps.sync.outcome == 'success' }}
         run: uv run black --check .

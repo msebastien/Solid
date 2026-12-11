@@ -1,5 +1,5 @@
 # The checks that are too slow for every pull request: the install built with the system Python,
-# AddressSanitizer + UndefinedBehaviorSanitizer, and Doxygen. A release runs them too.
+# the Arch packages, AddressSanitizer + UndefinedBehaviorSanitizer, and Doxygen. A release runs them too.
 name: Nightly
 
 on:
@@ -154,6 +154,84 @@ jobs:
             build-system/gate-summary.md
           retention-days: 7
           overwrite: true
+
+  # The AUR packages of packaging/arch/, built from this commit with makepkg, then checked,
+  # installed, started and removed. The image already holds libglvnd and mesa, so this job cannot
+  # prove the makedepends complete: a clean chroot does (packaging/arch/README.md).
+  arch-package:
+    name: Arch packages
+    needs: image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      packages: read
+    container:
+      image: ghcr.io/msebastien/solid-ci:base-${{ needs.image.outputs.tag }} # zizmor: ignore[unpinned-images]
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    env:
+      GLIBC_TUNABLES: glibc.rtld.optional_static_tls=4096
+    defaults:
+      run:
+        shell: runuser -u ci -- bash -eo pipefail {0}
+    steps:
+      # The full history: pkgver() counts the commits.
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # git refuses to clone a repository that another user owns.
+      - name: Give the workspace to the ci user
+        shell: bash
+        run: chown -R ci:ci "$GITHUB_WORKSPACE"
+
+      - name: Check that the .SRCINFO files are up to date
+        run: |
+          for pkgbase in lib gtk qt; do
+            dir="packaging/arch/solid-viewer-$pkgbase-git"
+            (cd "$dir" && makepkg --printsrcinfo) | diff -u "$dir/.SRCINFO" -
+          done
+
+      # Both toolkits: the build of a frontend needs its runtime stack. The packages of the project
+      # itself are installed by hand below.
+      - name: Install the dependencies
+        shell: bash
+        run: |
+          deps=$(sed -n 's/^\t\(make\)\{0,1\}depends = //p' packaging/arch/*/.SRCINFO \
+            | sed 's/[<>=].*//' | grep -v '^solid-viewer-' | sort -u)
+          # shellcheck disable=SC2086 # one word per package
+          pacman -S --noconfirm --needed --disable-download-timeout namcap $deps
+
+      - name: Build the library package
+        run: .github/ci/build_arch_package.sh solid-viewer-lib-git
+
+      - name: Check and install the library package
+        shell: bash
+        run: .github/ci/build_arch_package.sh --check solid-viewer-lib-git
+
+      - name: Build the GTK package
+        run: .github/ci/build_arch_package.sh solid-viewer-gtk-git
+
+      - name: Build the Qt package
+        run: .github/ci/build_arch_package.sh solid-viewer-qt-git
+
+      # One frontend at a time: they conflict. Each is installed, started and removed again.
+      - name: Check, install, start and remove the GTK package
+        shell: bash
+        run: .github/ci/build_arch_package.sh --check solid-viewer-gtk-git
+
+      - name: Check, install, start and remove the Qt package
+        shell: bash
+        run: .github/ci/build_arch_package.sh --check solid-viewer-qt-git
+
+      # The library goes last: the frontends depend on it.
+      - name: Remove the library package
+        shell: bash
+        run: .github/ci/build_arch_package.sh --remove solid-viewer-lib-git
 
   # No frontend and no Python: an unsanitized interpreter cannot load a sanitized libsolid.
   # LeakSanitizer stays on, with the suppressions of cmake/lsan.supp.
