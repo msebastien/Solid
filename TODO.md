@@ -10,3 +10,4 @@
 - Fix: ThreadSanitizer race on Mesa when offscreen engines are created concurrently: `offscreenEglAvailable()` (`Engine::createOffscreen`) probes EGL without the f3d lock while VTK reads the display's extension string. Likely fix, untried: take the lock before the probe.
 - Release AUR packages (`solid-viewer-*`, from a tagged tarball) once `v0.1.0` is tagged, and publish the `-git` ones.
 - Try LTO with clang (lld) in the PKGBUILDs of `packaging/arch/` (`options=(!lto)` today).
+- Let the frontends build against an installed libsolid (`find_package(Solid)`) instead of rebuilding it, and bump the SONAME when the ABI changes: the Arch packages cannot pin a frontend to the library of the same commit (`packaging/arch/README.md`).

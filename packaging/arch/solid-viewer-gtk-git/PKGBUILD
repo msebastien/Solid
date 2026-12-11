@@ -3,7 +3,9 @@
 # The GTK4 + libadwaita frontend of Solid: the launcher, the Python application, the libsolid
 # Python binding, the desktop entry, the metainfo and the icons. Both frontends install the
 # same files (bin/solid, the desktop entry, the icons): only one can be installed. It needs
-# solid-viewer-lib-git at the same version: update them together.
+# solid-viewer-lib-git, built from the same commit: update them together. The binding (_core)
+# is built against the headers of this commit but loads the installed libsolid.so.0, and the
+# soname does not change with the commit: pacman cannot enforce the pairing.
 #
 # The three PKGBUILDs of packaging/arch/ share the same pkgver() and toolchain settings. Keep them
 # identical.
@@ -14,18 +16,34 @@ pkgrel=1
 pkgdesc='Native 3D model viewer powered by libf3d (GTK4 + libadwaita frontend)'
 arch=(x86_64)
 url='https://github.com/msebastien/Solid'
-license=(MIT)
-depends=('python>=3.12' python-numpy python-pydantic python-gobject 'gtk4>=1:4.19.4' 'libadwaita>=1:1.8' hicolor-icon-theme solid-viewer-lib)
-makedepends=(git cmake clang 'nanobind>=3.1' libglvnd libx11 glib2)
+# MIT, and BSD-3-Clause for nanobind, which is linked statically into the binding (_core).
+license=(MIT BSD-3-Clause)
+depends=(
+    'python>=3.12'
+    python-numpy
+    python-pydantic
+    python-gobject
+    'gtk4>=1:4.19.4'
+    'libadwaita>=1:1.8'
+    glib2
+    libglvnd
+    hicolor-icon-theme
+    glibc
+    libgcc
+    libstdc++
+    libsolid.so
+    solid-viewer-lib
+)
+makedepends=(git cmake clang 'nanobind>=3.1' f3d libx11)
 provides=("solid-viewer-gtk=$pkgver" "solid-viewer=$pkgver")
 conflicts=(solid-viewer-gtk solid-viewer)
-# makepkg's -flto=auto does not work with clang without lld or the gold plugin.
+# LTO is not tried yet (see TODO.md): the project is only tested without it.
 options=(!lto)
-source=("solid::git+https://github.com/msebastien/Solid.git")
+source=('solid-viewer::git+https://github.com/msebastien/Solid.git')
 sha256sums=(SKIP)
 
 pkgver() {
-    cd solid
+    cd solid-viewer
     # Before the first tag, 0.0.0.r<commits>: the first release (0.1.0.r0...) sorts higher.
     if git describe --long --tags --match 'v[0-9]*' > /dev/null 2>&1; then
         git describe --long --tags --match 'v[0-9]*' --abbrev=7 \
@@ -39,7 +57,7 @@ build() {
     # AGENTS.md: the project is built with clang. The tree is built for the system Python
     # (/usr/bin/python3), which the installed launcher runs.
     export CC=clang CXX=clang++
-    cmake -B build -S solid -Wno-dev \
+    cmake -B build -S solid-viewer -Wno-dev \
         -DCMAKE_BUILD_TYPE=None \
         -DCMAKE_INSTALL_PREFIX=/usr \
         -DSOLID_BUILD_PYTHON=ON \
@@ -51,16 +69,16 @@ build() {
 # continuous integration runs (see CI.md).
 
 package() {
-    # The library and its headers are in solid-viewer-lib-git. The binding (_core) is linked to
-    # the libsolid of the same commit, but the dependency cannot name its version: makepkg
-    # --printsrcinfo would write the version of the day into the .SRCINFO that the AUR serves.
+    # The library and its headers are in solid-viewer-lib-git.
     DESTDIR="$pkgdir" cmake --install build --component Python
     DESTDIR="$pkgdir" cmake --install build --component Application
 
-    # Nobody can write __pycache__ below /usr when the application runs.
-    local appid=io.github.msebastien.Solid
-    python -m compileall -q -s "$pkgdir" -p / \
-        "$pkgdir/usr/lib/$appid/python" "$pkgdir/usr/share/$appid/python"
+    # Nobody can write __pycache__ below /usr when the application runs: pacman owns the .pyc.
+    local _appid=io.github.msebastien.Solid
+    python -m compileall -q -o 0 -o 1 -s "$pkgdir" -p / \
+        "$pkgdir/usr/lib/$_appid/python" "$pkgdir/usr/share/$_appid/python"
 
-    install -Dm644 solid/LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+    install -Dm644 solid-viewer/LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+    install -Dm644 /usr/share/licenses/nanobind/LICENSE \
+        "$pkgdir/usr/share/licenses/$pkgname/LICENSE.nanobind"
 }

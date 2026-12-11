@@ -10,9 +10,15 @@ Three AUR packages, each its own AUR repository (a `pkgbase`), built from the la
 
 `solid` is the name of a KDE Frameworks package, hence `solid-viewer`. The two frontends install the
 same `bin/solid`, desktop entry and icons: they `conflict` with each other (and with
-`solid-viewer`, which both `provide`). Each frontend depends on `solid-viewer-lib`, and the
-binding that it installs is linked to the libsolid of the same commit: **update the library and
-the frontend together**.
+`solid-viewer`, which both `provide`). Each frontend depends on `solid-viewer-lib` (and on its
+soname, `libsolid.so`).
+
+**Update the library and the frontend together.** The binding that a frontend installs is built
+against the headers of its own commit, but at run time it loads the installed `libsolid.so.0`. The
+soname does not change with the commit, so pacman cannot enforce the pairing, and a binding that
+meets a library of another commit may crash. A fix needs a CMake mode in which the frontends build
+against the installed library (`find_package(Solid)`), and a soname that follows the ABI; both are
+upstream work (see `TODO.md`).
 
 There is one `pkgbase` per frontend so that a user builds only their own toolkit: an install refuses
 a frontend whose runtime stack (GTK or PySide6 and KDE modules) is missing, so a single PKGBUILD
@@ -73,7 +79,14 @@ The sources are `https://github.com/msebastien/Solid.git`. Per package:
 ```sh
 git clone ssh://aur@aur.archlinux.org/solid-viewer-gtk-git.git aur-gtk
 cp solid-viewer-gtk-git/{PKGBUILD,.SRCINFO} aur-gtk/
-cd aur-gtk && git add PKGBUILD .SRCINFO && git commit -m "Update to <pkgver>" && git push
+cd aur-gtk && git add PKGBUILD .SRCINFO && git commit -m "<what changed>" && git push
 ```
+
+Do not commit a bare `pkgver` bump: the AUR does not flag a `-git` package as out of date when
+upstream has new commits, and the AUR rules say to commit only when something else changes (a
+dependency, a flag, the build). Push when the PKGBUILD or the `.SRCINFO` changes in substance. Add
+a `LICENSE` to each AUR repository too (the AUR guidelines suggest `0BSD` for the PKGBUILD itself).
+
+Tag releases `vX.Y.Z` (a suffix such as `-rc1` would break the order of the versions).
 
 Release packages (`solid-viewer-*`, from a tagged tarball) come after `v0.1.0`; see `ROADMAP.md`.

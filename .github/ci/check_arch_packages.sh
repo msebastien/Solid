@@ -64,8 +64,12 @@ check_contents() {
             ;;
         *) die "$package: unknown package '$name'" ;;
     esac
-    allowed+=("usr/share/licenses/$name/LICENSE")
+    allowed+=("usr/share/licenses/$name/LICENSE*")
     required+=("usr/share/licenses/$name/LICENSE")
+    # nanobind is linked statically into the binding of the frontends.
+    if [[ $name != solid-viewer-lib-git ]]; then
+        required+=("usr/share/licenses/$name/LICENSE.nanobind")
+    fi
 
     local pattern found
     while IFS= read -r file; do
