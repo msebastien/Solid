@@ -78,15 +78,23 @@ The sources are `https://github.com/msebastien/Solid.git`. Per package:
 
 ```sh
 git clone ssh://aur@aur.archlinux.org/solid-viewer-gtk-git.git aur-gtk
-cp solid-viewer-gtk-git/{PKGBUILD,.SRCINFO} aur-gtk/
-cd aur-gtk && git add PKGBUILD .SRCINFO && git commit -m "<what changed>" && git push
+cp solid-viewer-gtk-git/{PKGBUILD,.SRCINFO,LICENSE} aur-gtk/
+cd aur-gtk && git add PKGBUILD .SRCINFO LICENSE && git commit -m "<what changed>" && git push
 ```
 
 Do not commit a bare `pkgver` bump: the AUR does not flag a `-git` package as out of date when
 upstream has new commits, and the AUR rules say to commit only when something else changes (a
 dependency, a flag, the build). Push when the PKGBUILD or the `.SRCINFO` changes in substance. Add
-a `LICENSE` to each AUR repository too (the AUR guidelines suggest `0BSD` for the PKGBUILD itself).
+the `LICENSE` to each AUR repository (already in each directory, see below).
 
 Tag releases `vX.Y.Z` (a suffix such as `-rc1` would break the order of the versions).
 
 Release packages (`solid-viewer-*`, from a tagged tarball) come after `v0.1.0`; see `ROADMAP.md`.
+
+## License of the packaging
+
+The files of `packaging/arch/` (PKGBUILD, `.SRCINFO`, this README) are under the BSD Zero Clause
+License (`0BSD`), the license that the AUR guidelines suggest for submissions. Each package directory
+holds the `LICENSE`, so that it is pushed with the PKGBUILD. The software that the PKGBUILD builds
+keeps its own license: MIT (`license=(MIT)`, and `BSD-3-Clause` for nanobind in the frontends), whose
+text the packages install into `/usr/share/licenses/`.
