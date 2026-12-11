@@ -1,0 +1,67 @@
+# Maintainer: Sébastien M.
+#
+# The Qt6 + Kirigami frontend of Solid: the launcher, the Python application, the libsolid
+# Python binding, the desktop entry, the metainfo and the icons. Both frontends install the
+# same files (bin/solid, the desktop entry, the icons): only one can be installed. It needs
+# solid-viewer-lib-git at the same version: update them together.
+#
+# The three PKGBUILDs of packaging/arch/ share the same pkgver() and toolchain settings. Keep them
+# identical.
+
+pkgname=solid-viewer-qt-git
+pkgver=0.0.0.r126.g0000000
+pkgrel=1
+pkgdesc='Native 3D model viewer powered by libf3d (Qt6 + Kirigami frontend)'
+arch=(x86_64)
+url='https://github.com/msebastien/Solid'
+license=(MIT)
+depends=('python>=3.12' python-numpy python-pydantic pyside6 'qt6-base>=6.8' 'qt6-declarative>=6.8' kirigami kirigami-addons ki18n kcoreaddons hicolor-icon-theme solid-viewer-lib)
+makedepends=(git cmake clang 'nanobind>=3.1' libglvnd libx11)
+optdepends=('qqc2-desktop-style: native KDE look')
+provides=("solid-viewer-qt=$pkgver" "solid-viewer=$pkgver")
+conflicts=(solid-viewer-qt solid-viewer)
+# makepkg's -flto=auto does not work with clang without lld or the gold plugin.
+options=(!lto)
+source=("solid::git+https://github.com/msebastien/Solid.git")
+sha256sums=(SKIP)
+
+pkgver() {
+    cd solid
+    # Before the first tag, 0.0.0.r<commits>: the first release (0.1.0.r0...) sorts higher.
+    if git describe --long --tags --match 'v[0-9]*' > /dev/null 2>&1; then
+        git describe --long --tags --match 'v[0-9]*' --abbrev=7 \
+            | sed 's/^v//; s/\([^-]*-g\)/r\1/; s/-/./g'
+    else
+        printf '0.0.0.r%s.g%s' "$(git rev-list --count HEAD)" "$(git rev-parse --short=7 HEAD)"
+    fi
+}
+
+build() {
+    # AGENTS.md: the project is built with clang. The tree is built for the system Python
+    # (/usr/bin/python3), which the installed launcher runs.
+    export CC=clang CXX=clang++
+    cmake -B build -S solid -Wno-dev \
+        -DCMAKE_BUILD_TYPE=None \
+        -DCMAKE_INSTALL_PREFIX=/usr \
+        -DSOLID_BUILD_PYTHON=ON \
+        -DSOLID_FRONTEND=qt
+    cmake --build build
+}
+
+# No check(): the test suites need a GPU, a display and a build with the tests, which the
+# continuous integration runs (see CI.md).
+
+package() {
+    # The library and its headers are in solid-viewer-lib-git. The binding (_core) is linked to
+    # the libsolid of the same commit, but the dependency cannot name its version: makepkg
+    # --printsrcinfo would write the version of the day into the .SRCINFO that the AUR serves.
+    DESTDIR="$pkgdir" cmake --install build --component Python
+    DESTDIR="$pkgdir" cmake --install build --component Application
+
+    # Nobody can write __pycache__ below /usr when the application runs.
+    local appid=io.github.msebastien.Solid
+    python -m compileall -q -s "$pkgdir" -p / \
+        "$pkgdir/usr/lib/$appid/python" "$pkgdir/usr/share/$appid/python"
+
+    install -Dm644 solid/LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}
