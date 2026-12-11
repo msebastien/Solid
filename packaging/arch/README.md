@@ -67,7 +67,26 @@ comes before `/usr/bin/solid` in `PATH`.
 The sources are cloned from `https://github.com/msebastien/Solid.git`. `makepkg` rewrites the `pkgver=` line of the PKGBUILD that
 it runs in: `git restore PKGBUILD` before committing, or the `.SRCINFO` check fails.
 
-Clean chroot, which is the only proof that the `makedepends` are complete (devtools):
+## Clean build
+
+A clean chroot is the only proof that the `makedepends` are complete: the CI image holds more
+packages than a fresh Arch install. `clean-build.sh` does it in a throwaway Arch Linux container,
+with podman (or docker), and installs nothing on your machine:
+
+```sh
+./clean-build.sh                      # the library, then both frontends, from the main branch on GitHub
+./clean-build.sh --local gtk          # the library and the GTK frontend, from the commit checked out here
+./clean-build.sh --help
+```
+
+For each package it runs `makepkg -s` (which installs the dependencies of the PKGBUILD and nothing
+else), `namcap` (errors fail), the installation, and for a frontend `solid --help` and the removal.
+`--local` builds the commit at `HEAD` of this repository (not uncommitted changes), so that a
+branch can be checked before it is merged. With rootless podman, if pacman fails with a sandbox
+(Landlock, seccomp) error, add `--disable-sandbox`. The first run pulls the Arch image and
+downloads the toolkits of the frontends, roughly a gigabyte.
+
+With Arch's own tools instead (on Arch Linux, with `devtools`):
 
 ```sh
 cd solid-viewer-lib-git && extra-x86_64-build
