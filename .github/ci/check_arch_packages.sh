@@ -4,10 +4,13 @@
 #
 #   check_arch_packages.sh contents <package file> [<build path that must not leak>...]
 #   check_arch_packages.sh paths <package file>    # the installed files, one per line
+#   check_arch_packages.sh pair <library package> <frontend package>
 #
 # `contents` fails unless the package holds only the files that it is meant to hold (the layout
 # table of packaging/arch/README.md), holds the ones that make it work, installs nothing under
-# usr/local, and names no build directory in any file, binaries (.pyc, .so) included.
+# usr/local, and names no build directory in any file, binaries (.pyc, .so) included. A frontend
+# must depend on the library of its own version (see the PKGBUILDs). `pair` checks that the
+# library that a frontend pins is the one that was built with it.
 set -euo pipefail
 
 appid=io.github.msebastien.Solid
@@ -24,6 +27,14 @@ package_files() {
     # grep exits 1 when nothing is left: the caller decides whether that is an error.
     # shellcheck disable=SC2001 # a here-string is the simplest way to feed sed
     sed 's|^\./||' <<< "$listing" | { grep -v -e '/$' -e '^\.' || [[ $? -eq 1 ]]; }
+}
+
+# The pkgver of a package file, without its pkgrel.
+package_version() {
+    local version
+    version=$(bsdtar -xOf "$1" .PKGINFO | sed -n 's/^pkgver = //p')
+    [[ -n $version ]] || die "$1 has no pkgver"
+    echo "${version%-*}"
 }
 
 package_name() {
@@ -88,6 +99,19 @@ check_contents() {
     done
     echo "$name: $(wc -l <<< "$files") files, all expected"
 
+    # The frontends are pinned to the library of their own version, and only to that one.
+    if [[ $name != solid-viewer-lib-git ]]; then
+        local info version
+        info=$(bsdtar -xOf "$package" .PKGINFO)
+        version=$(package_version "$package")
+        grep -qxF "depend = solid-viewer-lib=$version" <<< "$info" \
+            || die "$name does not depend on solid-viewer-lib=$version"
+        if grep -qxF 'depend = solid-viewer-lib' <<< "$info"; then
+            die "$name also depends on an unpinned solid-viewer-lib"
+        fi
+        echo "$name: pinned to solid-viewer-lib=$version"
+    fi
+
     # What the package must not hold: nothing of this one is built for /usr/local.
     if grep -q '^usr/local/' <<< "$files"; then
         die "$name installs below usr/local"
@@ -122,7 +146,23 @@ check_contents() {
     echo "$name: no build path in the files"
 }
 
+# The frontend must pin exactly the version that the library package provides.
+check_pair() {
+    local library=$1 frontend=$2 provided pinned
+    provided=$(bsdtar -xOf "$library" .PKGINFO | sed -n 's/^provides = solid-viewer-lib=//p')
+    pinned=$(bsdtar -xOf "$frontend" .PKGINFO | sed -n 's/^depend = solid-viewer-lib=//p')
+    [[ -n $provided && -n $pinned ]] || die "no solid-viewer-lib version in $library or $frontend"
+    [[ $provided == "$pinned" ]] \
+        || die "$(package_name "$frontend") needs solid-viewer-lib=$pinned, but $(package_name \
+            "$library") is $provided: build both from the same commit"
+    echo "$(package_name "$frontend") and $(package_name "$library") match ($pinned)"
+}
+
 case ${1:-} in
+    pair)
+        [[ $# -eq 3 ]] || die "usage: $0 pair <library package> <frontend package>"
+        check_pair "$2" "$3"
+        ;;
     contents)
         [[ $# -ge 2 ]] || die "usage: $0 contents <package file> [<build path>...]"
         shift
@@ -132,5 +172,5 @@ case ${1:-} in
         [[ $# -eq 2 ]] || die "usage: $0 paths <package file>"
         package_files "$2"
         ;;
-    *) die "usage: $0 contents|paths <package file> ..." ;;
+    *) die "usage: $0 contents|paths|pair <package file> ..." ;;
 esac

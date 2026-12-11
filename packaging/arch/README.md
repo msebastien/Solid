@@ -13,12 +13,22 @@ same `bin/solid`, desktop entry and icons: they `conflict` with each other (and 
 `solid-viewer`, which both `provide`). Each frontend depends on `solid-viewer-lib` (and on its
 soname, `libsolid.so`).
 
-**Update the library and the frontend together.** The binding that a frontend installs is built
-against the headers of its own commit, but at run time it loads the installed `libsolid.so.0`. The
-soname does not change with the commit, so pacman cannot enforce the pairing, and a binding that
-meets a library of another commit may crash. A fix needs a CMake mode in which the frontends build
-against the installed library (`find_package(Solid)`), and a soname that follows the ABI; both are
-upstream work (see `TODO.md`).
+**The frontend is pinned to the library of its own version.** The binding that a frontend installs
+is built against the headers of its own commit, but at run time it loads the installed
+`libsolid.so.0`, whose soname does not change with the commit: a binding that meets a library of
+another commit may crash. So `package()` of each frontend writes `solid-viewer-lib=<pkgver>`
+into the package's dependencies, and pacman refuses a pair of different versions: it will not
+install a frontend over another library, nor upgrade the library alone. This pin is not in the
+`.SRCINFO` that the AUR serves, which keeps the plain name `solid-viewer-lib`
+(the version of the day would always be stale there; see the comment in `package()`).
+
+Consequences, with a package built by hand:
+
+- Build the library and the frontend **from the same checkout moment** (the same commit, so the same `pkgver`).
+- **To update, install both in one command**, so that pacman sees the new pair:
+  `sudo pacman -U solid-viewer-lib-git-<ver>-x86_64.pkg.tar.zst solid-viewer-gtk-git-<ver>-x86_64.pkg.tar.zst`.
+- An AUR helper that installs the two packages one after the other can fail on an update, with a
+  dependency error naming the pinned version: build both and install them with one `pacman -U`.
 
 There is one `pkgbase` per frontend so that a user builds only their own toolkit: an install refuses
 a frontend whose runtime stack (GTK or PySide6 and KDE modules) is missing, so a single PKGBUILD
@@ -38,6 +48,14 @@ cd solid-viewer-lib-git && makepkg -s
 sudo pacman -U solid-viewer-lib-git-[0-9]*-x86_64.pkg.tar.zst
 cd ../solid-viewer-gtk-git && makepkg -s       # or solid-viewer-qt-git
 sudo pacman -U solid-viewer-gtk-git-[0-9]*-x86_64.pkg.tar.zst
+```
+
+For an **update**, build both, then install both in one command (the frontend is pinned to the
+library of its version, see above):
+
+```sh
+sudo pacman -U ../solid-viewer-lib-git/solid-viewer-lib-git-[0-9]*-x86_64.pkg.tar.zst \
+               solid-viewer-gtk-git-[0-9]*-x86_64.pkg.tar.zst
 ```
 
 `makepkg -s` installs the dependencies, which include the whole toolkit of the frontend. makepkg

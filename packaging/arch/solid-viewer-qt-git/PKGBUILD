@@ -3,9 +3,10 @@
 # The Qt6 + Kirigami frontend of Solid: the launcher, the Python application, the libsolid
 # Python binding, the desktop entry, the metainfo and the icons. Both frontends install the
 # same files (bin/solid, the desktop entry, the icons): only one can be installed. It needs
-# solid-viewer-lib-git, built from the same commit: update them together. The binding (_core)
-# is built against the headers of this commit but loads the installed libsolid.so.0, and the
-# soname does not change with the commit: pacman cannot enforce the pairing.
+# solid-viewer-lib-git, built from the same commit: the binding (_core) is built against the
+# headers of this commit but loads the installed libsolid.so.0, whose soname does not change
+# with the commit. package() therefore pins the dependency on solid-viewer-lib to this exact
+# pkgver, so that pacman refuses a frontend and a library of different commits.
 #
 # The three PKGBUILDs of packaging/arch/ share the same pkgver() and toolchain settings. Keep them
 # identical.
@@ -73,6 +74,17 @@ build() {
 # continuous integration runs (see CI.md).
 
 package() {
+    # Pin the library to the version of this build, in the package only. The AUR (.SRCINFO) keeps
+    # the plain name, because the version of the day would be stale there: makepkg
+    # --printsrcinfo reads the text of package() for `depends=(` and `depends+=(` lines, and so
+    # does not see an assignment by index. The pkgver is the one pkgver() just computed.
+    local _i
+    for _i in "${!depends[@]}"; do
+        if [[ ${depends[_i]} == solid-viewer-lib ]]; then
+            depends[_i]="solid-viewer-lib=$pkgver"
+        fi
+    done
+
     # The library and its headers are in solid-viewer-lib-git.
     DESTDIR="$pkgdir" cmake --install build --component Python
     DESTDIR="$pkgdir" cmake --install build --component Application

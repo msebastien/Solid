@@ -57,6 +57,27 @@ check_removed() {
     done <<< "$listing"
 }
 
+# A library of another version must not replace the installed one while a frontend is installed:
+# pacman has to refuse it, because the frontend is pinned to the version it was built with.
+check_pin_enforced() {
+    local library
+    library=$(package_file solid-viewer-lib-git)
+    local scratch other output
+    scratch=$(mktemp -d)
+    bsdtar -xf "$library" -C "$scratch"
+    sed -i 's/^pkgver = .*/pkgver = 0.0.0.r1.gaaaaaaa-1/; s/^provides = solid-viewer-lib=.*/provides = solid-viewer-lib=0.0.0.r1.gaaaaaaa/' \
+        "$scratch/.PKGINFO"
+    other="$scratch.pkg.tar.zst"
+    (cd "$scratch" && bsdtar -cf "$other" --zstd .PKGINFO usr)
+    if output=$(LC_ALL=C pacman -U --noconfirm "$other" 2>&1); then
+        die "pacman replaced the library under an installed frontend: $output"
+    fi
+    grep -q "breaks dependency 'solid-viewer-lib=" <<< "$output" \
+        || die "pacman refused the library, but not for its version: $output"
+    rm -rf "$scratch" "$other"
+    echo "pacman refuses a library of another version under the frontend"
+}
+
 build() {
     local name=$1
     local dir="$out/$name"
@@ -83,6 +104,9 @@ check() {
     package=$(package_file "$name")
     run_namcap "$out/$name/PKGBUILD" "$package"
     "$here/check_arch_packages.sh" contents "$package" "$root" "$out"
+    if [[ $name != solid-viewer-lib-git ]]; then
+        "$here/check_arch_packages.sh" pair "$(package_file solid-viewer-lib-git)" "$package"
+    fi
     pacman -U --noconfirm "$package"
     pacman -Qkk "$name"
     # Every installed library and extension must find its libraries.
@@ -115,6 +139,7 @@ check() {
     grep -q '^Exec=/usr/bin/solid' "/usr/share/applications/$appid.desktop" \
         || die "the desktop entry does not start /usr/bin/solid"
 
+    check_pin_enforced
     pacman -R --noconfirm "$name"
     check_removed "$package"
     for directory in "/usr/lib/$appid" "/usr/share/$appid"; do
