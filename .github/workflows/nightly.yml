@@ -197,12 +197,12 @@ jobs:
           done
 
       # Both toolkits: the build of a frontend needs its runtime stack. The packages of the project
-      # itself are installed by hand below.
+      # itself, and the soname that the library provides, are installed by hand below.
       - name: Install the dependencies
         shell: bash
         run: |
           deps=$(sed -n 's/^\t\(make\)\{0,1\}depends = //p' packaging/arch/*/.SRCINFO \
-            | sed 's/[<>=].*//' | grep -v '^solid-viewer-' | sort -u)
+            | sed 's/[<>=].*//' | grep -v -e '^solid-viewer-' -e '^libsolid\.so$' | sort -u)
           # shellcheck disable=SC2086 # one word per package
           pacman -S --noconfirm --needed --disable-download-timeout namcap $deps
 

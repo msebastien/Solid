@@ -2,7 +2,7 @@
 #
 # libsolid, the C++ engine of Solid: the shared library, its headers, its CMake package and its
 # pkg-config file. The GTK and Qt frontends (solid-viewer-gtk-git, solid-viewer-qt-git) need it,
-# at the same version: update them together.
+# built from the same commit: update them together.
 #
 # The three PKGBUILDs of packaging/arch/ share the same pkgver() and toolchain settings. Keep them
 # identical.
@@ -10,21 +10,29 @@
 pkgname=solid-viewer-lib-git
 pkgver=0.0.0.r126.g0000000
 pkgrel=1
-pkgdesc='Native 3D model viewer powered by libf3d (engine library)'
+pkgdesc='C++ engine library of the Solid 3D model viewer, based on libf3d'
 arch=(x86_64)
 url='https://github.com/msebastien/Solid'
 license=(MIT)
-depends=('f3d>=4.0' libglvnd libx11)
-makedepends=(git cmake clang libglvnd libx11)
-provides=("solid-viewer-lib=$pkgver")
+# libEGL, libGL, libGLX and libX11 are loaded with dlopen: namcap does not see them.
+depends=(
+    'f3d>=4.0'
+    glibc
+    libgcc
+    libstdc++
+    libglvnd
+    libx11
+)
+makedepends=(git cmake clang)
+provides=("solid-viewer-lib=$pkgver" libsolid.so)
 conflicts=(solid-viewer-lib)
-# makepkg's -flto=auto does not work with clang without lld or the gold plugin.
+# LTO is not tried yet (see TODO.md): the project is only tested without it.
 options=(!lto)
-source=("solid::git+https://github.com/msebastien/Solid.git")
+source=('solid-viewer::git+https://github.com/msebastien/Solid.git')
 sha256sums=(SKIP)
 
 pkgver() {
-    cd solid
+    cd solid-viewer
     # Before the first tag, 0.0.0.r<commits>: the first release (0.1.0.r0...) sorts higher.
     if git describe --long --tags --match 'v[0-9]*' > /dev/null 2>&1; then
         git describe --long --tags --match 'v[0-9]*' --abbrev=7 \
@@ -37,7 +45,7 @@ pkgver() {
 build() {
     # AGENTS.md: the project is built with clang.
     export CC=clang CXX=clang++
-    cmake -B build -S solid -Wno-dev \
+    cmake -B build -S solid-viewer -Wno-dev \
         -DCMAKE_BUILD_TYPE=None \
         -DCMAKE_INSTALL_PREFIX=/usr \
         -DSOLID_FRONTEND=none
@@ -49,5 +57,5 @@ build() {
 
 package() {
     DESTDIR="$pkgdir" cmake --install build
-    install -Dm644 solid/LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+    install -Dm644 solid-viewer/LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
 }

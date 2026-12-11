@@ -5,16 +5,19 @@ pkgbase = solid-viewer-qt-git
 	url = https://github.com/msebastien/Solid
 	arch = x86_64
 	license = MIT
+	license = BSD-3-Clause
 	makedepends = git
 	makedepends = cmake
 	makedepends = clang
 	makedepends = nanobind>=3.1
+	makedepends = f3d
 	makedepends = libglvnd
 	makedepends = libx11
 	depends = python>=3.12
 	depends = python-numpy
 	depends = python-pydantic
 	depends = pyside6
+	depends = shiboken6
 	depends = qt6-base>=6.8
 	depends = qt6-declarative>=6.8
 	depends = kirigami
@@ -22,6 +25,10 @@ pkgbase = solid-viewer-qt-git
 	depends = ki18n
 	depends = kcoreaddons
 	depends = hicolor-icon-theme
+	depends = glibc
+	depends = libgcc
+	depends = libstdc++
+	depends = libsolid.so
 	depends = solid-viewer-lib
 	optdepends = qqc2-desktop-style: native KDE look
 	provides = solid-viewer-qt=0.0.0.r126.g0000000
@@ -29,7 +36,7 @@ pkgbase = solid-viewer-qt-git
 	conflicts = solid-viewer-qt
 	conflicts = solid-viewer
 	options = !lto
-	source = solid::git+https://github.com/msebastien/Solid.git
+	source = solid-viewer::git+https://github.com/msebastien/Solid.git
 	sha256sums = SKIP
 
 pkgname = solid-viewer-qt-git

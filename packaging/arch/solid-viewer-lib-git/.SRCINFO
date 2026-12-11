@@ -1,5 +1,5 @@
 pkgbase = solid-viewer-lib-git
-	pkgdesc = Native 3D model viewer powered by libf3d (engine library)
+	pkgdesc = C++ engine library of the Solid 3D model viewer, based on libf3d
 	pkgver = 0.0.0.r126.g0000000
 	pkgrel = 1
 	url = https://github.com/msebastien/Solid
@@ -8,15 +8,17 @@ pkgbase = solid-viewer-lib-git
 	makedepends = git
 	makedepends = cmake
 	makedepends = clang
-	makedepends = libglvnd
-	makedepends = libx11
 	depends = f3d>=4.0
+	depends = glibc
+	depends = libgcc
+	depends = libstdc++
 	depends = libglvnd
 	depends = libx11
 	provides = solid-viewer-lib=0.0.0.r126.g0000000
+	provides = libsolid.so
 	conflicts = solid-viewer-lib
 	options = !lto
-	source = solid::git+https://github.com/msebastien/Solid.git
+	source = solid-viewer::git+https://github.com/msebastien/Solid.git
 	sha256sums = SKIP
 
 pkgname = solid-viewer-lib-git
