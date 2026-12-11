@@ -4,13 +4,12 @@
 #
 #   check_arch_packages.sh contents <package file> [<build path that must not leak>...]
 #   check_arch_packages.sh paths <package file>    # the installed files, one per line
-#   check_arch_packages.sh pair <library package> <frontend package>
 #
 # `contents` fails unless the package holds only the files that it is meant to hold (the layout
 # table of packaging/arch/README.md), holds the ones that make it work, installs nothing under
 # usr/local, and names no build directory in any file, binaries (.pyc, .so) included. A frontend
-# must depend on the library of its own version (see the PKGBUILDs). `pair` checks that the
-# library that a frontend pins is the one that was built with it.
+# holds its own libsolid (the runtime library: no headers, CMake package or pkg-config file), and
+# the binding must load that one: the package depends on no other package for it.
 set -euo pipefail
 
 appid=io.github.msebastien.Solid
@@ -29,14 +28,6 @@ package_files() {
     sed 's|^\./||' <<< "$listing" | { grep -v -e '/$' -e '^\.' || [[ $? -eq 1 ]]; }
 }
 
-# The pkgver of a package file, without its pkgrel.
-package_version() {
-    local version
-    version=$(bsdtar -xOf "$1" .PKGINFO | sed -n 's/^pkgver = //p')
-    [[ -n $version ]] || die "$1 has no pkgver"
-    echo "${version%-*}"
-}
-
 package_name() {
     bsdtar -xOf "$1" .PKGINFO | sed -n 's/^pkgname = //p'
 }
@@ -52,14 +43,10 @@ check_contents() {
 
     local -a allowed required
     case $name in
-        solid-viewer-lib-git)
-            allowed=('usr/lib/libsolid.so*' 'usr/include/solid/*' 'usr/lib/cmake/Solid/*'
-                'usr/lib/pkgconfig/solid.pc')
-            required=(usr/lib/libsolid.so.0 usr/include/solid/export.hpp usr/lib/pkgconfig/solid.pc
-                usr/lib/cmake/Solid/SolidConfig.cmake)
-            ;;
         solid-viewer-gtk-git | solid-viewer-qt-git)
-            allowed=(usr/bin/solid "usr/lib/$appid/*" "usr/share/$appid/*"
+            # libsolid.so.<N> (the SONAME link) and libsolid.so.<N>.<version>, not the unversioned
+            # libsolid.so of the Development component: anything else is unexpected.
+            allowed=(usr/bin/solid 'usr/lib/libsolid.so.[0-9]*' "usr/lib/$appid/*" "usr/share/$appid/*"
                 "usr/share/applications/$appid.desktop" "usr/share/metainfo/$appid.metainfo.xml"
                 "usr/share/icons/hicolor/*/apps/$appid*.svg" 'usr/share/locale/*')
             required=(usr/bin/solid "usr/share/$appid/default-settings.json"
@@ -76,11 +63,8 @@ check_contents() {
         *) die "$package: unknown package '$name'" ;;
     esac
     allowed+=("usr/share/licenses/$name/LICENSE*")
-    required+=("usr/share/licenses/$name/LICENSE")
-    # nanobind is linked statically into the binding of the frontends.
-    if [[ $name != solid-viewer-lib-git ]]; then
-        required+=("usr/share/licenses/$name/LICENSE.nanobind")
-    fi
+    # nanobind is linked statically into the binding.
+    required+=("usr/share/licenses/$name/LICENSE" "usr/share/licenses/$name/LICENSE.nanobind")
 
     local pattern found
     while IFS= read -r file; do
@@ -99,18 +83,18 @@ check_contents() {
     done
     echo "$name: $(wc -l <<< "$files") files, all expected"
 
-    # The frontends are pinned to the library of their own version, and only to that one.
-    if [[ $name != solid-viewer-lib-git ]]; then
-        local info version
-        info=$(bsdtar -xOf "$package" .PKGINFO)
-        version=$(package_version "$package")
-        grep -qxF "depend = solid-viewer-lib=$version" <<< "$info" \
-            || die "$name does not depend on solid-viewer-lib=$version"
-        if grep -qxF 'depend = solid-viewer-lib' <<< "$info"; then
-            die "$name also depends on an unpinned solid-viewer-lib"
-        fi
-        echo "$name: pinned to solid-viewer-lib=$version"
+    # libsolid is in the package: exactly one SONAME link, and no dependency on a package or a
+    # soname for it (makepkg would add libsolid.so=<N>-64 for a library that it finds elsewhere).
+    local soname_file
+    soname_file=$(grep -E '^usr/lib/libsolid\.so\.[0-9]+$' <<< "$files" || true)
+    [[ -n $soname_file && $(wc -l <<< "$soname_file") -eq 1 ]] \
+        || die "$name must hold exactly one usr/lib/libsolid.so.<N>, not: ${soname_file:-nothing}"
+    local info
+    info=$(bsdtar -xOf "$package" .PKGINFO)
+    if grep -qE '^depend = (lib:)?libsolid\.so' <<< "$info"; then
+        die "$name depends on a libsolid soname: $(grep -E '^depend = (lib:)?libsolid\.so' <<< "$info")"
     fi
+    echo "$name: holds ${soname_file#usr/lib/}, and depends on no other libsolid"
 
     # What the package must not hold: nothing of this one is built for /usr/local.
     if grep -q '^usr/local/' <<< "$files"; then
@@ -144,25 +128,28 @@ check_contents() {
         done
     done < <(find "$scratch" -type f -print0)
     echo "$name: no build path in the files"
-}
 
-# The frontend must pin exactly the version that the library package provides.
-check_pair() {
-    local library=$1 frontend=$2 provided pinned
-    provided=$(bsdtar -xOf "$library" .PKGINFO | sed -n 's/^provides = solid-viewer-lib=//p')
-    pinned=$(bsdtar -xOf "$frontend" .PKGINFO | sed -n 's/^depend = solid-viewer-lib=//p')
-    [[ -n $provided && -n $pinned ]] || die "no solid-viewer-lib version in $library or $frontend"
-    [[ $provided == "$pinned" ]] \
-        || die "$(package_name "$frontend") needs solid-viewer-lib=$pinned, but $(package_name \
-            "$library") is $provided: build both from the same commit"
-    echo "$(package_name "$frontend") and $(package_name "$library") match ($pinned)"
+    # The binding (and the Qt plugin) must load the library of the package: its SONAME is the file
+    # that the package holds, and they need that SONAME.
+    local library="$scratch/${soname_file}" soname binding needed
+    readelf -d "$library" > /dev/null || die "$name: cannot read the library $soname_file"
+    soname=$(readelf -d "$library" | sed -n 's/.*(SONAME).*\[\(.*\)\]/\1/p')
+    [[ $soname == "$(basename "$soname_file")" ]] \
+        || die "$name: $soname_file has the SONAME '$soname'"
+    local -a bindings=()
+    while IFS= read -r -d '' binding; do
+        bindings+=("$binding")
+    done < <(find "$scratch/usr/lib/$appid" -type f \( -name '_core*.so' -o -name 'libsolid_qt_viewer.so' \) -print0)
+    [[ ${#bindings[@]} -ge 1 ]] || die "$name holds no binding to check"
+    for binding in "${bindings[@]}"; do
+        needed=$(readelf -d "$binding" | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p')
+        grep -qxF "$soname" <<< "$needed" \
+            || die "$name: ${binding#"$scratch"/} does not need $soname (it needs: $(tr '\n' ' ' <<< "$needed"))"
+    done
+    echo "$name: ${#bindings[@]} binding(s) need $soname, which the package holds"
 }
 
 case ${1:-} in
-    pair)
-        [[ $# -eq 3 ]] || die "usage: $0 pair <library package> <frontend package>"
-        check_pair "$2" "$3"
-        ;;
     contents)
         [[ $# -ge 2 ]] || die "usage: $0 contents <package file> [<build path>...]"
         shift
@@ -172,5 +159,5 @@ case ${1:-} in
         [[ $# -eq 2 ]] || die "usage: $0 paths <package file>"
         package_files "$2"
         ;;
-    *) die "usage: $0 contents|paths|pair <package file> ..." ;;
+    *) die "usage: $0 contents|paths <package file> ..." ;;
 esac

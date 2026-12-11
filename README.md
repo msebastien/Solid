@@ -131,22 +131,21 @@ The applications also run from the build tree without it (see [Build](#build)).
 ### Arch Linux: packages
 
 On Arch Linux, a package is better than `cmake --install`: pacman tracks the files and removes
-them. There are three, built from the latest `main` (there is no release yet): the library
-`solid-viewer-lib-git`, and **one** frontend, `solid-viewer-gtk-git` (GNOME) or
-`solid-viewer-qt-git` (KDE). The frontends conflict with each other, because they install the same
-`bin/solid`. A frontend is pinned to the library of the same version: update both in one `pacman -U`.
+them. There are two, built from the latest `main` (there is no release yet): `solid-viewer-gtk-git`
+(GNOME) and `solid-viewer-qt-git` (KDE). Install **one**: they conflict with each other, because
+they install the same `bin/solid`. Each contains libsolid (its runtime library), so an update
+replaces the application and the library together. Only the runtime library is packaged, with no
+headers: to build a program against libsolid, install it from source (see [Using libsolid from
+another program](#using-libsolid-from-another-program)).
 
-They are **not on the AUR yet**. Build them from
-`packaging/arch/`, the library first:
+They are **not on the AUR yet**. Build one from `packaging/arch/`:
 
 ```sh
-cd packaging/arch/solid-viewer-lib-git && makepkg -s
-sudo pacman -U solid-viewer-lib-git-[0-9]*-x86_64.pkg.tar.zst
-cd ../solid-viewer-gtk-git && makepkg -s          # or solid-viewer-qt-git
+cd packaging/arch/solid-viewer-gtk-git && makepkg -s          # or solid-viewer-qt-git
 sudo pacman -U solid-viewer-gtk-git-[0-9]*-x86_64.pkg.tar.zst
 ```
 
-Remove them with `sudo pacman -Rns solid-viewer-gtk-git solid-viewer-lib-git`. Remove a hand
+Remove it with `sudo pacman -Rns solid-viewer-gtk-git`. Remove a hand
 install first (step 5 below): `/usr/local/bin/solid` comes before `/usr/bin/solid` in `PATH`. See
 [packaging/arch/README.md](packaging/arch/README.md) for the details. Other distributions: the
 packages for `.deb` and `.rpm` come later (see [ROADMAP.md](ROADMAP.md)); until then, use the install below.
@@ -455,7 +454,7 @@ c++ -std=c++23 main.cpp $(pkg-config --cflags --libs solid) -o my_app
 
 The headers need C++23. The library needs libf3d 4.0 at run time, from the system.
 
-The run path decides whether the program finds `libsolid.so.0` at run time. A CMake program
+The run path decides whether the program finds `libsolid.so.<SOVERSION>` at run time. A CMake program
 records the library directory in its run path, so it runs from there. A program built with
 pkg-config records nothing: `~/.local/lib` is not in the dynamic linker's search path. Either add
 `-Wl,-rpath,$HOME/.local/lib` to the link line, or set `LD_LIBRARY_PATH=$HOME/.local/lib` when you

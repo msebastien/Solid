@@ -135,7 +135,7 @@ jobs:
       - name: Arch packages (.SRCINFO)
         if: ${{ !cancelled() }}
         run: |
-          for pkgbase in lib gtk qt; do
+          for pkgbase in gtk qt; do
             dir="packaging/arch/solid-viewer-$pkgbase-git"
             (cd "$dir" && makepkg --printsrcinfo) | diff -u "$dir/.SRCINFO" -
           done
