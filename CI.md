@@ -35,7 +35,7 @@ flowchart LR
     weekly([Weekly]) --> snapshot[arch-snapshot.yml]
     release --> ci
     release --> nightly
-    snapshot -- opens a pull request, then starts --> ci
+    snapshot -- opens a pull request, you approve --> ci
     ci --> image[image.yml]
     nightly --> image
 ```
@@ -199,16 +199,20 @@ Without it, a new compiler release could turn `main` red with no change to the c
 2. A new `ci/arch-snapshot` branch is pushed, replacing any older one.
 3. A pull request is opened. It lists the new versions of clang, f3d, VTK, Qt, GTK and Mesa. An
    older snapshot pull request is closed by this.
-4. CI is started on the branch, which builds a new image first.
+4. CI waits for your approval: GitHub holds back the runs of a pull request that a workflow
+   opened.
 
 ### What you do
+
+First, click **Approve workflows to run** on the pull request. CI builds a new image, then runs as
+on any other pull request.
 
 - **CI is green:** merge the pull request. It is worth running Nightly on the branch first, since
   it is not part of the pull request checks:
   `gh workflow run nightly.yml --ref ci/arch-snapshot`.
-- **CI is red:** check out the branch, fix the code for the new toolchain, and push. The workflow
-  will not overwrite a branch that has your commits: it fails until you merge or close that pull
-  request.
+- **CI is red:** check out the branch, fix the code for the new toolchain, and push. CI starts by
+  itself for your own pushes. The workflow will not overwrite a branch that has your commits: it
+  fails until you merge or close that pull request.
 - **You want to wait:** close the pull request. `main` keeps its current snapshot.
 
 To move or roll back the snapshot by hand, change the date in an ordinary pull request.
@@ -415,6 +419,7 @@ change owner.
 | A test fails only in CI | Download the `test-results-*` artifact: `LastTest.log` has the full output. Then [reproduce it in the image](#running-the-checks-on-your-machine). |
 | A test times out only in the sanitizer job | Everything is much slower there. Check that the test does not wait for something that only happens on a fast machine. |
 | The snapshot workflow cannot create its pull request | See [Repository settings](#repository-settings). |
+| The snapshot pull request has no checks, or its run says `action_required` | Click **Approve workflows to run** on the pull request. |
 | The release stops at `verify` | The tag and the version files disagree (see [Releases](#releases)). |
 
 ## Repository settings

@@ -1,6 +1,9 @@
 # Moves the toolchain of the CI forward once a week, through a pull request, so that a new compiler
 # or library version is tested before main depends on it.
 #
+# CI does not start by itself on that pull request: GitHub holds back the runs of a pull request
+# opened with GITHUB_TOKEN until someone approves them on its page.
+#
 # Needs the repository setting "Allow GitHub Actions to create and approve pull requests"
 # (Settings > Actions > General).
 name: Arch snapshot
@@ -24,7 +27,6 @@ jobs:
     permissions:
       contents: write # push the branch
       pull-requests: write # open its pull request
-      actions: write # start CI on it
     env:
       BRANCH: ci/arch-snapshot
       BOT_NAME: github-actions[bot]
@@ -75,8 +77,11 @@ jobs:
               echo "| $package | ${version:?is not in the snapshot} |"
             done
             echo
-            echo "CI was started on this branch. The nightly checks (sanitizers, system install,"
-            echo "Doxygen) are not part of it: run the Nightly workflow on this branch to try them."
+            echo "**To run CI, click 'Approve workflows to run' on this pull request.** GitHub holds"
+            echo "it back because a workflow opened the pull request."
+            echo
+            echo "The nightly checks (sanitizers, system install, Doxygen) are not part of CI: run the"
+            echo "Nightly workflow on this branch to try them."
           } > "$RUNNER_TEMP/body.md"
 
       - name: Push the branch and open its pull request
@@ -115,11 +120,3 @@ jobs:
 
           gh pr create --base main --head "$BRANCH" --title "$title" \
             --body-file "$RUNNER_TEMP/body.md"
-
-      # A pull request opened with GITHUB_TOKEN does not start `pull_request` workflows, but it may
-      # start a workflow_dispatch, whose checks show on the same commit.
-      - name: Start CI on the branch
-        if: steps.bump.outputs.changed == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh workflow run ci.yml --ref "$BRANCH"
