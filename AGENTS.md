@@ -8,6 +8,7 @@
   - `libsolid/` — Core engine library C/C++ implementation and public headers
   - `src/` — GUIs (Qt6, GTK4) written using Python 3.12+
   - `tests/` — Unit, integration, and benchmark suites
+  - `packaging/` — Distribution packages (Arch Linux PKGBUILDs for the AUR)
   - `docs/` — Doxygen, Read the Docs (Sphinx/MkDocs), or Docusaurus sources
   - `.agents/` — Custom subagents, skills (/dev-workflow), and rolling state
 
@@ -50,7 +51,7 @@ The graphical interface/frontend is selected at build time. This makes it possib
 
 ### Continuous Integration (GitHub Actions)
 
-- `ci.yml` runs on pull requests and on `main`: lint and, in parallel, build and test of the GTK and Qt frontends. `nightly.yml` runs ASan + UBSan, an install built with the system Python, and Doxygen.
+- `ci.yml` runs on pull requests and on `main`: lint and, in parallel, build and test of the GTK and Qt frontends. `nightly.yml` runs ASan + UBSan, an install built with the system Python, the Arch packages, and Doxygen.
 - Jobs run in the Arch Linux image of `.github/ci/Dockerfile`, pinned to a dated package snapshot (`ARCH_SNAPSHOT`). Its `clang-format` and package versions are the reference.
 - A skipped test fails the build unless `.github/ci/test-policy.toml` allows it with a reason. A new test that must always be registered goes in that file too.
 - CI does **not** run the `window` tests (real GTK and Qt windows): run them in a graphical session before merging a change to rendering or to a frontend.
