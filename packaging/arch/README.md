@@ -40,8 +40,7 @@ also builds a `-debug` package unless `!debug` is in its `OPTIONS`; it is not ne
 A hand install (`cmake --install`, see the main README) must be removed first: `/usr/local/bin/solid`
 comes before `/usr/bin/solid` in `PATH`.
 
-The sources are cloned from `https://github.com/msebastien/Solid.git`: until the repository is public,
-these commands need GitHub credentials. `makepkg` rewrites the `pkgver=` line of the PKGBUILD that
+The sources are cloned from `https://github.com/msebastien/Solid.git`. `makepkg` rewrites the `pkgver=` line of the PKGBUILD that
 it runs in: `git restore PKGBUILD` before committing, or the `.SRCINFO` check fails.
 
 Clean chroot, which is the only proof that the `makedepends` are complete (devtools):
@@ -69,7 +68,7 @@ CI (`nightly.yml`, job `arch-package`) checks that it is up to date.
 
 ## Publish to the AUR
 
-The sources are `https://github.com/msebastien/Solid.git`: the repository must be public. Per package:
+The sources are `https://github.com/msebastien/Solid.git`. Per package:
 
 ```sh
 git clone ssh://aur@aur.archlinux.org/solid-viewer-gtk-git.git aur-gtk

@@ -8,5 +8,5 @@
 - Verify the touch gestures (pinch, twist direction) on real touch hardware, and fractional scaling.
 - Offscreen rendering with readback on a second GPU (AMD display, NVIDIA rendering) showed no stall on a hybrid laptop; it crashed on Qt X11/GLX with NVIDIA.
 - Fix: ThreadSanitizer race on Mesa when offscreen engines are created concurrently: `offscreenEglAvailable()` (`Engine::createOffscreen`) probes EGL without the f3d lock while VTK reads the display's extension string. Likely fix, untried: take the lock before the probe.
-- Release AUR packages (`solid-viewer-*`, from a tagged tarball) once `v0.1.0` is tagged, and publish the `-git` ones (the repository must be public).
+- Release AUR packages (`solid-viewer-*`, from a tagged tarball) once `v0.1.0` is tagged, and publish the `-git` ones.
 - Try LTO with clang (lld) in the PKGBUILDs of `packaging/arch/` (`options=(!lto)` today).

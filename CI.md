@@ -429,10 +429,7 @@ change owner.
 
 - **Required:** **Settings → Actions → General → Allow GitHub Actions to create and approve pull
   requests.** Without it the weekly snapshot cannot open its pull request.
-- **Recommended:** protect `main` and require the `ci-ok` check. Whether this is available on a
-  private repository depends on the account's GitHub plan.
-
-The repository is private, so workflow runs use the account's Actions minutes.
+- **Recommended:** protect `main` and require the `ci-ok` check.
 
 ## What CI does not cover
 
