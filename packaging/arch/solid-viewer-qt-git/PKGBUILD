@@ -62,7 +62,7 @@ build() {
     # AGENTS.md: the project is built with clang. The tree is built for the system Python
     # (/usr/bin/python3), which the installed launcher runs.
     export CC=clang CXX=clang++
-    cmake -B build -S solid-viewer -Wno-dev \
+    cmake -B build -S solid-viewer -Wno-author \
         -DCMAKE_BUILD_TYPE=None \
         -DCMAKE_INSTALL_PREFIX=/usr \
         -DSOLID_BUILD_PYTHON=ON \
