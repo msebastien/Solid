@@ -27,6 +27,11 @@ comparison is only reliable with the gettext of the CI image (`.github/ci/Docker
 snapshot 2026/12/09). When the snapshot moves to another gettext and the test fails without any
 change in the strings, regenerate the template with the new version.
 
+It also depends on the ITS rules that the installed packages give to xgettext for the metainfo:
+`appstream` marks `<developer><name>` as translatable, the older `appstream-glib` does not, and the
+one that is installed first wins. Text that must never be translated, such as a name, carries
+`translate="no"` in the metainfo file, which both rule sets honour.
+
 A comment block that starts with `TRANSLATORS:`, right above a translatable string in the code, is
 copied whole to the template for the translators, up to the string: do not put a note for
 developers after it. No other comment of the code is. In a `.ui` file, the attribute
