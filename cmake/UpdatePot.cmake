@@ -5,7 +5,7 @@
 # result is written to a temporary file and moved over solid.pot only when both passes succeed.
 #
 #   Python, GtkBuilder, metainfo: _("text"), translate("text"), ngettext("one", "many", n),
-#     _mark("text") (a message that is translated later)
+#     pgettext("context", "text"), _mark("text") (a message that is translated later)
 #   QML (read as JavaScript):     Tr.i18n("text"), Tr.i18nc("context", "text"),
 #     Tr.i18np("one", "%1 many", n)
 #
@@ -28,6 +28,7 @@ set(_common --from-code=UTF-8 --add-comments --sort-by-file --package-name=Solid
 execute_process(
     COMMAND "${XGETTEXT}" ${_common} --force-po
         --keyword=_ --keyword=_mark --keyword=translate --keyword=ngettext:1,2
+        --keyword=pgettext:1c,2
         -o "${_tmp}" ${_other}
     WORKING_DIRECTORY "${ROOT}" RESULT_VARIABLE _result)
 if(NOT _result EQUAL 0)

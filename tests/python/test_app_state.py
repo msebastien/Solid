@@ -301,5 +301,6 @@ def test_i18n_falls_back_to_the_message_without_a_catalog(tmp_path: Path) -> Non
     i18n.setup("solid-test-absent", str(tmp_path))
     assert i18n.DOMAIN == "solid"
     assert i18n.dgettext("Open a 3D Model", "solid-test-absent") == "Open a 3D Model"
+    assert i18n.dpgettext("HDRI image", "None", "solid-test-absent") == "None"
     assert i18n.dngettext("one file", "many files", 1, "solid-test-absent") == "one file"
     assert i18n.dngettext("one file", "many files", 2, "solid-test-absent") == "many files"

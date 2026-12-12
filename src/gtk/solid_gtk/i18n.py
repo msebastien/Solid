@@ -21,6 +21,11 @@ def _(message: str) -> str:
     return _common.dgettext(message, GETTEXT_DOMAIN)
 
 
+def pgettext(context: str, message: str) -> str:
+    """Translate a message of the Solid catalog that has a context."""
+    return _common.dpgettext(context, message, GETTEXT_DOMAIN)
+
+
 def ngettext(singular: str, plural: str, count: int) -> str:
     """Translate a message that depends on a count."""
     return _common.dngettext(singular, plural, count, GETTEXT_DOMAIN)

@@ -11,7 +11,7 @@ from __future__ import annotations
 import gettext
 import locale
 
-__all__ = ["DOMAIN", "dgettext", "dngettext", "setup"]
+__all__ = ["DOMAIN", "dgettext", "dngettext", "dpgettext", "setup"]
 
 DOMAIN = "solid"
 """Name of the message catalog."""
@@ -41,6 +41,15 @@ def setup(domain: str = DOMAIN, locale_dir: str | None = None) -> None:
 def dgettext(message: str, domain: str = DOMAIN) -> str:
     """Translate a message of the catalog ``domain``."""
     return gettext.dgettext(domain, message)
+
+
+def dpgettext(context: str, message: str, domain: str = DOMAIN) -> str:
+    """Translate a message of the catalog ``domain`` that needs a context.
+
+    The same word can need different translations (a gender, a plural) in different places: the
+    context, a short description of where the message is shown, tells them apart.
+    """
+    return gettext.dpgettext(domain, context, message)
 
 
 def dngettext(singular: str, plural: str, count: int, domain: str = DOMAIN) -> str:

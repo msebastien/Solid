@@ -54,7 +54,7 @@
             <child>
               <object class="AdwActionRow" id="hdri_row">
                 <property name="title" translatable="yes">HDRI Image</property>
-                <property name="subtitle" translatable="yes">None</property>
+                <property name="subtitle" translatable="yes" context="HDRI image">None</property>
                 <child type="suffix">
                   <object class="GtkButton" id="hdri_clear">
                     <property name="icon-name">edit-clear-symbolic</property>
@@ -121,7 +121,7 @@
                 <property name="model">
                   <object class="GtkStringList">
                     <items>
-                      <item translatable="yes">None</item>
+                      <item translatable="yes" context="Anti-aliasing">None</item>
                       <item>FXAA</item>
                       <item>SSAA</item>
                       <item>TAA</item>

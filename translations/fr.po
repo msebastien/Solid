@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Solid 0.1.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-12 22:30+0100\n"
+"POT-Creation-Date: 2026-12-12 22:49+0100\n"
 "PO-Revision-Date: 2026-12-12 22:30+0100\n"
 "Last-Translator: Solid contributors\n"
 "Language-Team: French\n"
@@ -129,9 +129,9 @@ msgstr "Environnement"
 msgid "HDRI Image"
 msgstr "Image HDRI"
 
-#: src/gtk/data/ui/preferences.ui:57 src/gtk/data/ui/preferences.ui:124
-#: src/gtk/solid_gtk/preferences.py:131 src/qt/qml/PreferencesPage.qml:36
-#: src/qt/qml/PreferencesPage.qml:165
+#: src/gtk/data/ui/preferences.ui:57 src/gtk/solid_gtk/preferences.py:131
+#: src/qt/qml/PreferencesPage.qml:36
+msgctxt "HDRI image"
 msgid "None"
 msgstr "Aucune"
 
@@ -170,6 +170,11 @@ msgstr "Mappage tonal"
 #: src/gtk/data/ui/preferences.ui:120 src/qt/qml/PreferencesPage.qml:164
 msgid "Anti-aliasing"
 msgstr "Anticrénelage"
+
+#: src/gtk/data/ui/preferences.ui:124 src/qt/qml/PreferencesPage.qml:165
+msgctxt "Anti-aliasing"
+msgid "None"
+msgstr "Aucun"
 
 #: src/gtk/data/ui/preferences.ui:136 src/qt/qml/PreferencesPage.qml:172
 msgid "Ambient Occlusion"
