@@ -157,7 +157,7 @@ the window test builds every template for real.
 - The desktop file of the build tree points at the launcher of the build tree; only the installed
   one names the installed launcher.
 - The twist direction and the touch gestures are not verified on real touch hardware.
-- The desktop file and the metainfo are not translated yet (no language is shipped).
+- The desktop file and the metainfo are not translated yet.
 - Quitting during a load hides the windows, then waits for the load to finish.
   The application keeps its D-Bus name meanwhile, so a launch made during that wait may not
   open its files.
