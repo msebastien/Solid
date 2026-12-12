@@ -6,21 +6,9 @@
 #, fuzzy
 msgid ""
 msgstr ""
-"#-#-#-#-#  .solid-main.pot (Solid 0.1.0)  #-#-#-#-#\n"
 "Project-Id-Version: Solid 0.1.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-04 09:22+0100\n"
-"PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
-"Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
-"Language-Team: LANGUAGE <LL@li.org>\n"
-"Language: \n"
-"MIME-Version: 1.0\n"
-"Content-Type: text/plain; charset=UTF-8\n"
-"Content-Transfer-Encoding: 8bit\n"
-"#-#-#-#-#  .solid-qml.pot (Solid 0.1.0)  #-#-#-#-#\n"
-"Project-Id-Version: Solid 0.1.0\n"
-"Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-04 09:17+0100\n"
+"POT-Creation-Date: 2026-12-12 22:30+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -139,7 +127,7 @@ msgid "HDRI Image"
 msgstr ""
 
 #: src/gtk/data/ui/preferences.ui:57 src/gtk/data/ui/preferences.ui:124
-#: src/gtk/solid_gtk/preferences.py:127 src/qt/qml/PreferencesPage.qml:36
+#: src/gtk/solid_gtk/preferences.py:131 src/qt/qml/PreferencesPage.qml:36
 #: src/qt/qml/PreferencesPage.qml:165
 msgid "None"
 msgstr ""
@@ -462,27 +450,26 @@ msgstr ""
 msgid "Loading…"
 msgstr ""
 
-#. #-#-#-#-#  .solid-main.pot (Solid 0.1.0)  #-#-#-#-#
 #. the dialog below runs its own event loop
 #: src/gtk/data/ui/window.ui:404 src/qt/qml/SolidWindow.qml:588
-#: src/qt/solid_qt/application.py:222
+#: src/qt/solid_qt/application.py:228
 msgid "OpenGL 3.2 Is Required"
 msgstr ""
 
-#: src/gtk/solid_gtk/application.py:117 src/qt/solid_qt/backend.py:263
+#: src/gtk/solid_gtk/application.py:129 src/qt/solid_qt/backend.py:263
 #, python-brace-format
 msgid "Preferences could not be saved: {error}"
 msgstr ""
 
-#: src/gtk/solid_gtk/application.py:234 src/qt/solid_qt/backend.py:280
+#: src/gtk/solid_gtk/application.py:246 src/qt/solid_qt/backend.py:280
 msgid "A native 3D model viewer"
 msgstr ""
 
-#: src/gtk/solid_gtk/preferences.py:208 src/qt/qml/PreferencesPage.qml:66
+#: src/gtk/solid_gtk/preferences.py:212 src/qt/qml/PreferencesPage.qml:66
 msgid "Choose an HDRI Image"
 msgstr ""
 
-#: src/gtk/solid_gtk/preferences.py:210
+#: src/gtk/solid_gtk/preferences.py:214
 msgid "HDRI Images"
 msgstr ""
 
