@@ -514,8 +514,8 @@ ctest --test-dir build --no-tests=error --output-on-failure             # everyt
 ctest --test-dir build -L window --no-tests=error --output-on-failure   # real windows (needs a graphical session)
 ```
 
-The labels are `unit`, `viewer`, `gpu`, `qt`, `gtk`, `python`, `i18n`, `install` and `window`, and the sanitizer
-presets are run with `cmake --preset asan-ubsan` and `cmake --preset tsan`. The window tests need
+The labels are `unit`, `viewer`, `gpu`, `qt`, `gtk`, `python`, `i18n`, `install` and `window`, and
+the sanitizer presets are run with `cmake --preset asan-ubsan` and `cmake --preset tsan`. The window tests need
 a graphical session and, for the Qt application, the display to themselves: a skip is not a pass.
 What each test checks, and what it does not prove, is in [tests/README.md](tests/README.md).
 The full table and the environment are in

@@ -6,6 +6,8 @@
 # GTK reads it through gettext (Python and GtkBuilder), Qt through KI18n (QML) and gettext
 # (Python): both look under XDG_DATA_DIRS or the directory bound by the frontend.
 
+include("${CMAKE_CURRENT_LIST_DIR}/Linguas.cmake")
+
 set(SOLID_LOCALE_DIR "${CMAKE_BINARY_DIR}/share/locale" CACHE INTERNAL
     "Directory receiving the compiled catalogs")
 
@@ -21,8 +23,12 @@ function(solid_add_translations out_mo_files)
     if(SOLID_MSGFMT AND EXISTS "${_po_dir}/LINGUAS")
         # Adding a language only edits LINGUAS: an existing build tree must reconfigure.
         set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_po_dir}/LINGUAS")
-        file(STRINGS "${_po_dir}/LINGUAS" _linguas REGEX "^[^#]")
+        solid_read_linguas(_linguas "${_po_dir}/LINGUAS")
         foreach(_lang IN LISTS _linguas)
+            if(NOT EXISTS "${_po_dir}/${_lang}.po")
+                message(FATAL_ERROR "translations/LINGUAS lists ${_lang}, which has no "
+                    "translations/${_lang}.po")
+            endif()
             set(_mo "${SOLID_LOCALE_DIR}/${_lang}/LC_MESSAGES/solid.mo")
             add_custom_command(
                 OUTPUT "${_mo}"
