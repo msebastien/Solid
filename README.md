@@ -124,8 +124,9 @@ The desktop entry starts it by its absolute path. With a local install, add `~/.
 
 ## Install
 
-`cmake --install` copies the library, its headers and CMake package, the Python packages and the
-frontend to a prefix. Without root it installs under `~/.local`, with `sudo` under `/usr/local`.
+`cmake --install` copies the library, the Python packages and the frontend to a prefix, and also
+the headers and CMake package of libsolid, which only a program that embeds libsolid needs (the
+frontends do not). Without root it installs under `~/.local`, with `sudo` under `/usr/local`.
 The applications also run from the build tree without it (see [Build](#build)).
 
 ### Arch Linux: packages
@@ -383,7 +384,7 @@ The prefix is decided when `cmake --install` runs, not at configure time:
 | Component | Contents |
 | --- | --- |
 | `Runtime` | The library `libsolid.so.0.0.1.0` (`<SOVERSION>.<project version>`) and its SONAME link `libsolid.so.0`. The SOVERSION is `SOLID_SOVERSION` in the top-level `CMakeLists.txt`: it changes only when the ABI breaks. An install made before the SOVERSION was in the file name left `libsolid.so.0.1.0` next to it: remove it by hand, or `ldconfig` may prefer it. |
-| `Development` | The headers in `include/solid`, the link name `libsolid.so`, the CMake package and `solid.pc`. |
+| `Development` | The headers in `include/solid`, the link name `libsolid.so`, the CMake package and `solid.pc`. Only for a program that embeds libsolid: the frontends and the Arch packages do not use them. |
 | `Python` | The `libsolid` Python package: `_core.abi3.so` and the Python sources. |
 | `Application` | The frontend (absent without `SOLID_FRONTEND`): launcher, desktop file, metainfo, icons, translations, the application packages and their settings. Qt also installs the QML plugin here. |
 
@@ -435,6 +436,11 @@ After a **system-wide** install, run the same commands on `/usr/local/share` wit
 not run these commands.
 
 ### Using libsolid from another program
+
+libsolid is the engine of Solid's own frontends, which reach it through the Python binding and the
+Qt plugin: nothing else is meant to link against it yet. These instructions are for a program that
+embeds it anyway. There is no stability promise: the CMake package is compatible within a minor
+version only, so rebuild your program with each libsolid.
 
 With CMake, after the install (with `~/.local`, also set `CMAKE_PREFIX_PATH=~/.local`):
 

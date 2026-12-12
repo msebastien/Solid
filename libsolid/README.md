@@ -3,7 +3,9 @@
 libsolid is the core engine of Solid. It wraps libf3d 4.0 behind a small C++23 API, so that the
 GTK4 and Qt6 frontends share one implementation of model loading, camera control, rendering
 settings and navigation. The core does not depend on Qt or GTK. Python bindings (`libsolid`,
-nanobind) are built from the same library.
+nanobind) are built from the same library. Its purpose is to integrate libf3d with these two
+frontends: other programs can link against it (see [Installing](#installing-libsolid)), but its API
+and ABI carry no stability promise yet.
 
 ## Contents
 
@@ -180,10 +182,12 @@ cmake --build build -j
 | Component | Contents |
 | --- | --- |
 | `Runtime` | `libsolid.so.0.0.1.0` (`<SOVERSION>.<project version>`) and its SONAME link `libsolid.so.0`. An install made before the SOVERSION was in the file name left `libsolid.so.0.1.0` next to it: remove it by hand, or `ldconfig` may prefer it. |
-| `Development` | The headers in `include/solid/`, the link name `libsolid.so`, the CMake package (`lib/cmake/Solid/`) and `lib/pkgconfig/solid.pc`. |
+| `Development` | The headers in `include/solid/`, the link name `libsolid.so`, the CMake package (`lib/cmake/Solid/`) and `lib/pkgconfig/solid.pc`. Only for a program that embeds libsolid. |
 | `Python` | The `libsolid` Python package (`_core.abi3.so` and the Python sources). |
 
-Install the library alone with `cmake --install build-install --component Runtime`. The scopes,
+The frontends do not need the `Development` component: they use the library through the Python
+binding and the Qt plugin, and the Arch packages do not ship it. Install the library alone with
+`cmake --install build-install --component Runtime`. The scopes,
 the prefixes and the Python interpreter of an install are described in the root
 [README](../README.md#install). The Python package needs the same `GLIBC_TUNABLES` as the build
 tree (see [Python import and GLIBC_TUNABLES](#python-import-and-glibc_tunables)).

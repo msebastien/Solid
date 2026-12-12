@@ -358,7 +358,8 @@ ctest --test-dir build -L install --no-tests=error --output-on-failure
   yet: its `solid.mo` is installed to `share/locale/<lang>/LC_MESSAGES` with the right modes and
   manifest. Needs `msgfmt`.
 - `install.consumer`: a separate project builds against the installed tree with
-  `find_package(Solid)` and with `pkg-config`, and runs. It checks that the package reports the
+  `find_package(Solid)` and with `pkg-config`, and runs. The frontends do not use the `Development`
+  component: this keeps it working for a program that embeds libsolid. It checks that the package reports the
   SONAME version (`Solid_SOVERSION`) and that the imported target has the matching SONAME
   (`libsolid.so.<SOLID_SOVERSION>`). Not registered with `-fsanitize`.
 - `install.import`: in an empty environment (but `GLIBC_TUNABLES`, the fake `HOME` and XDG
