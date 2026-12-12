@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.msebastien.SolidTranslationsTest</id>
+  <name>Open</name>
+  <summary>Open a made-up model</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <developer id="io.github.msebastien">
+    <name translate="no">Nobody</name>
+  </developer>
+  <description>
+    <p>
+      This made-up component exists only to check that the translations of a language are merged
+      into a metainfo file, next to the original text.
+    </p>
+  </description>
+  <launchable type="desktop-id">io.github.msebastien.SolidTranslationsTest.desktop</launchable>
+  <url type="homepage">https://example.org/solid</url>
+  <content_rating type="oars-1.1"/>
+</component>

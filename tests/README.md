@@ -353,7 +353,9 @@ ctest --test-dir build -L install --no-tests=error --output-on-failure
   two Python directories of the install (Qt: and its data directory is the one of the install),
   the desktop file's `Exec=` is the absolute installed launcher, no
   generated file keeps a `@PLACEHOLDER@`, no file mentions `.venv`, and `desktop-file-validate` and
-  `appstreamcli validate-tree` accept the tree (each is skipped when the tool is missing).
+  `appstreamcli validate-tree` accept the tree (each is skipped when the tool is missing), and the
+  installed metainfo holds the `<summary xml:lang="<lang>">` of every installed language whose
+  catalog translates it (`msgunfmt` reads the catalog).
   `install.local_default` runs the same checks on `~/.local`, which tells the prefix chosen when
   installing from the configured `/usr/local`.
 - `install.manifest`: `cmake/WriteInstallManifest.cmake` alone, with a fake `id` and a fake `chown`
@@ -374,7 +376,11 @@ ctest --test-dir build -L install --no-tests=error --output-on-failure
 - `install.translations`: a project of its own (`tests/install/translations`, with a catalog for a
   made-up language) uses `cmake/SolidTranslations.cmake` for real, so the rule is tested apart
   from the languages that are shipped: its `solid.mo` is installed to
-  `share/locale/<lang>/LC_MESSAGES` with the right modes and manifest. Needs `msgfmt`.
+  `share/locale/<lang>/LC_MESSAGES` with the right modes and manifest. The same project translates
+  a metainfo file with `solid_translate_file()`: the installed file must hold the made-up language
+  next to the original text, and `appstreamcli` must accept it. Two runs of
+  `cmake/TranslateFile.cmake` by hand check that a translation holding a `@PLACEHOLDER@` is refused
+  and leaves no file, and that without `msgfmt` the output is a copy of the template. Needs `msgfmt`.
 - `install.consumer`: a separate project builds against the installed tree with
   `find_package(Solid)` and with `pkg-config`, and runs. The frontends do not use the `Development`
   component: this keeps it working for a program that embeds libsolid. It checks that the package reports the

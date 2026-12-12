@@ -56,6 +56,26 @@ function(solid_check_no_text root needle)
     endforeach()
 endfunction()
 
+# solid_installed_translation(<catalog> <msgid> <out-var>)
+#   <out-var> receives the translation of <msgid> in an installed solid.mo, or an empty string
+#   when the catalog has none: a .mo only holds the translations that msgfmt uses (no fuzzy or
+#   empty one), so it says what the desktop entry and the metainfo must hold too.
+function(solid_installed_translation catalog msgid out_text)
+    set(${out_text} "" PARENT_SCOPE)
+    if(NOT SOLID_MSGUNFMT)
+        return()
+    endif()
+    execute_process(COMMAND "${SOLID_MSGUNFMT}" "${catalog}"
+        RESULT_VARIABLE _result OUTPUT_VARIABLE _output ERROR_VARIABLE _errors)
+    if(NOT _result EQUAL 0)
+        message(FATAL_ERROR "msgunfmt cannot read ${catalog}: ${_errors}")
+    endif()
+    # A one-line message with no escape: what the desktop entry and the metainfo need.
+    if(_output MATCHES "\nmsgid \"${msgid}\"\nmsgstr \"([^\"\\]+)\"\n")
+        set(${out_text} "${CMAKE_MATCH_1}" PARENT_SCOPE)
+    endif()
+endfunction()
+
 # solid_check_frontend(<root> <prefix>)
 #
 # Checks the application installed below <root>, where <prefix> is the prefix that the installed
@@ -183,4 +203,25 @@ function(solid_check_frontend root prefix)
     else()
         message(STATUS "appstreamcli not found: the metainfo is not validated")
     endif()
+
+    # The metainfo carries the translation of every installed language that translates its
+    # summary (the same message as the Comment of the desktop entry).
+    set(_metainfo "${root}/${SOLID_DATAROOTDIR}/metainfo/${SOLID_APP_ID}.metainfo.xml")
+    file(READ "${_metainfo}" _metainfo_text)
+    file(GLOB _catalogs "${root}/${SOLID_DATAROOTDIR}/locale/*/LC_MESSAGES/solid.mo")
+    foreach(_catalog IN LISTS _catalogs)
+        cmake_path(GET _catalog PARENT_PATH _messages)
+        cmake_path(GET _messages PARENT_PATH _language_directory)
+        cmake_path(GET _language_directory FILENAME _language)
+        solid_installed_translation("${_catalog}" "View 3D models" _summary)
+        if(_summary STREQUAL "")
+            continue()
+        endif()
+        string(FIND "${_metainfo_text}"
+            "<summary xml:lang=\"${_language}\">${_summary}</summary>" _found)
+        if(_found EQUAL -1)
+            message(FATAL_ERROR "${_metainfo} lacks the ${_language} summary '${_summary}'")
+        endif()
+        message(STATUS "the installed metainfo holds the ${_language} translation")
+    endforeach()
 endfunction()

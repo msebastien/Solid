@@ -27,10 +27,28 @@ comparison is only reliable with the gettext of the CI image (`.github/ci/Docker
 snapshot 2026/12/09). When the snapshot moves to another gettext and the test fails without any
 change in the strings, regenerate the template with the new version.
 
-It also depends on the ITS rules that the installed packages give to xgettext for the metainfo:
-`appstream` marks `<developer><name>` as translatable, the older `appstream-glib` does not, and the
-one that is installed first wins. Text that must never be translated, such as a name, carries
-`translate="no"` in the metainfo file, which both rule sets honour.
+It also depends on the ITS rules that tell xgettext and msgfmt which text of the metainfo is
+translatable. They come from the installed packages (`appstream`, the older `appstream-glib`, and
+gettext's own fallback), the rules of the first package that matches the file name win, in the
+order in which the directory is listed, and the three do not agree on everything: `appstream`
+marks `<developer><name>`, `<keywords>` and the description of a release as translatable, the
+others do not. Today they give the same result. Text that must never be translated, such as a
+name, carries `translate="no"` in the metainfo file, which `appstream` honours and the others
+never translate anyway. Adding `<keywords>`, a release description or a screenshot caption to the
+metainfo needs a check on the CI image and a machine with the other packages.
+
+## The desktop entry and the metainfo
+
+They are not read from a catalog at run time: at build time, `msgfmt` merges the translations of
+every language of `LINGUAS` into them (`Name[fr]=` lines for the desktop entry, `xml:lang="fr"`
+elements for the metainfo), once for the file of the build tree and once for the file that is
+installed. The rule is `solid_translate_file()` in `cmake/SolidTranslations.cmake`, and the work is
+done by `cmake/TranslateFile.cmake`. msgfmt reads the `.po` files and `LINGUAS` of this directory
+itself, which is why a comment of `LINGUAS` must be a line of its own. Without `msgfmt`, or
+without a language, the files are copies of the templates, in English. A translation that holds
+a `@PLACEHOLDER@` is refused: the build fills those in. Only the strings that a `.po` file
+translates are merged (not a fuzzy or an empty one). The metainfo template is configured first,
+and its copy is named `*.metainfo.xml.in` because msgfmt finds the rules by the name of the file.
 
 A comment block that starts with `TRANSLATORS:`, right above a translatable string in the code, is
 copied whole to the template for the translators, up to the string: do not put a note for
