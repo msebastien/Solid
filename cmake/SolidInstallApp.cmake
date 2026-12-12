@@ -104,7 +104,7 @@ endfunction()
 #     [CONFIG_PATH_LISTS <variable>...]   # those that hold several paths joined with ":"
 #     LAUNCHER_TEMPLATE <file>
 #     [LAUNCHER_VARIABLES <NAME=value>...]  # more than SOLID_LAUNCHER_{ORIGIN,PYTHON,PYTHONPATH}
-#     DESKTOP_TEMPLATE <file>             # MIME types filled, @SOLID_APP_ID@ and
+#     DESKTOP_TEMPLATE <file>             # translated, MIME types filled, @SOLID_APP_ID@ and
 #                                         # @SOLID_LAUNCHER@ left
 #     [DATA_FILES <file>...]              # more files of ${SOLID_INSTALL_PKGDATADIR}
 #     [TRANSLATIONS <solid.mo>...])

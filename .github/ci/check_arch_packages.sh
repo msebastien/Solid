@@ -84,6 +84,13 @@ check_contents() {
     done
     echo "$name: $(wc -l <<< "$files") files, all expected"
 
+    # The desktop entry and the metainfo carry the translations of the language that the package
+    # ships (msgfmt --desktop and --xml at build time).
+    bsdtar -xOf "$package" "usr/share/applications/$appid.desktop" | grep -q '^Comment\[fr\]=' \
+        || die "$name: the desktop entry holds no French translation"
+    bsdtar -xOf "$package" "usr/share/metainfo/$appid.metainfo.xml" | grep -q 'xml:lang="fr"' \
+        || die "$name: the metainfo holds no French translation"
+
     # libsolid is in the package: exactly one SONAME link, and no dependency on a package or a
     # soname for it (makepkg would add libsolid.so=<N>-64 for a library that it finds elsewhere).
     local soname_file

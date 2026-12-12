@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Open
+Comment=Open a made-up model
+Exec=true %F
+Icon=io.github.msebastien.SolidTranslationsTest
+Terminal=false
+Categories=Graphics;

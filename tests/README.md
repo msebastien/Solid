@@ -289,7 +289,8 @@ was made from is no longer `SOLID_INSTALL_PYTHON`. pytest itself stays in the `.
 - GTK (`gtk.*`): `desktop_file` and `metainfo` are validated by `desktop-file-validate` and
   `appstreamcli`; `resources` checks that the compiled bundle holds every `.ui` file and the icon;
   `potfiles` checks that every listed file exists and that every source with translatable strings is
-  listed.
+  listed, and that the translated keys of the Qt desktop entry equal those of the GTK one (the only
+  one listed).
 - Qt (`qt.*`): the same `desktop_file`, `metainfo` and `potfiles`, and `qmllint` over the QML files
   (syntax and type errors; the check fails on a broken file).
 - Translations (`pot.uptodate`, label `i18n`, registered when a frontend is configured, as the
@@ -354,8 +355,9 @@ ctest --test-dir build -L install --no-tests=error --output-on-failure
   the desktop file's `Exec=` is the absolute installed launcher, no
   generated file keeps a `@PLACEHOLDER@`, no file mentions `.venv`, and `desktop-file-validate` and
   `appstreamcli validate-tree` accept the tree (each is skipped when the tool is missing), and the
-  installed metainfo holds the `<summary xml:lang="<lang>">` of every installed language whose
-  catalog translates it (`msgunfmt` reads the catalog).
+  installed metainfo holds the `<summary xml:lang="<lang>">`, and the desktop entry the
+  `Comment[<lang>]=`, of every installed language whose catalog translates it (`msgunfmt` reads
+  the catalog).
   `install.local_default` runs the same checks on `~/.local`, which tells the prefix chosen when
   installing from the configured `/usr/local`.
 - `install.manifest`: `cmake/WriteInstallManifest.cmake` alone, with a fake `id` and a fake `chown`
@@ -377,8 +379,9 @@ ctest --test-dir build -L install --no-tests=error --output-on-failure
   made-up language) uses `cmake/SolidTranslations.cmake` for real, so the rule is tested apart
   from the languages that are shipped: its `solid.mo` is installed to
   `share/locale/<lang>/LC_MESSAGES` with the right modes and manifest. The same project translates
-  a metainfo file with `solid_translate_file()`: the installed file must hold the made-up language
-  next to the original text, and `appstreamcli` must accept it. Two runs of
+  a metainfo file and a desktop entry with `solid_translate_file()`: the installed files must hold
+  the made-up language next to the original text, and `appstreamcli` and `desktop-file-validate`
+  must accept them. Two runs of
   `cmake/TranslateFile.cmake` by hand check that a translation holding a `@PLACEHOLDER@` is refused
   and leaves no file, and that without `msgfmt` the output is a copy of the template. Needs `msgfmt`.
 - `install.consumer`: a separate project builds against the installed tree with

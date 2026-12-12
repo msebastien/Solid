@@ -26,11 +26,11 @@ endforeach()
 set(ENV{DESTDIR} "${_destdir}")
 solid_install("${_build}" --prefix /usr/local)
 set(_expected "usr/local/share/locale/xx/LC_MESSAGES/solid.mo"
-    "usr/local/share/metainfo/test.metainfo.xml")
+    "usr/local/share/metainfo/test.metainfo.xml" "usr/local/share/applications/test.desktop")
 solid_check_files("${_destdir}" "${_expected}")
 solid_check_modes("${_destdir}/usr/local" "${_destdir}/usr/local")
 solid_check_manifest(install_manifest_destdir /usr/local
-    "share/locale/xx/LC_MESSAGES/solid.mo;share/metainfo/test.metainfo.xml")
+    "share/locale/xx/LC_MESSAGES/solid.mo;share/metainfo/test.metainfo.xml;share/applications/test.desktop")
 
 # The catalog is the one that was compiled from the .po.
 if(SOLID_MSGUNFMT)
@@ -64,6 +64,25 @@ if(SOLID_APPSTREAMCLI)
         message(FATAL_ERROR "appstreamcli rejects the translated metainfo:\n${_output}")
     endif()
 endif()
+
+# The desktop entry has the translated keys next to the original ones, in the same file.
+file(READ "${_destdir}/usr/local/share/applications/test.desktop" _desktop_text)
+foreach(_expected_text IN ITEMS "\nName=Open\n" "\nName[xx]=Ouvrir xx\n"
+        "\nComment=Open a made-up model\n" "\nComment[xx]=Ouvrir un modèle xx\n")
+    string(FIND "${_desktop_text}" "${_expected_text}" _found)
+    if(_found EQUAL -1)
+        message(FATAL_ERROR "the installed desktop entry lacks ${_expected_text}:\n${_desktop_text}")
+    endif()
+endforeach()
+if(SOLID_DESKTOP_FILE_VALIDATE)
+    execute_process(COMMAND "${SOLID_DESKTOP_FILE_VALIDATE}"
+            "${_destdir}/usr/local/share/applications/test.desktop"
+        RESULT_VARIABLE _result OUTPUT_VARIABLE _output ERROR_VARIABLE _output)
+    if(NOT _result EQUAL 0)
+        message(FATAL_ERROR "desktop-file-validate rejects the translated desktop entry:\n${_output}")
+    endif()
+endif()
+message(STATUS "the installed desktop entry holds the translation")
 
 # cmake/TranslateFile.cmake, run by hand on a scratch copy of the translations.
 set(_work "${SOLID_SCRATCH}/translate-file")
