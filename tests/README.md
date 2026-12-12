@@ -355,8 +355,8 @@ ctest --test-dir build -L install --no-tests=error --output-on-failure
   launcher's place is replaced and not followed, and a second install reports the files up to date.
 - `install.translations`: a project of its own (`tests/install/translations`, with a catalog for a
   made-up language) uses `cmake/SolidTranslations.cmake` for real, so the rule is tested apart
-  from the languages that are shipped: its `solid.mo` is installed to `share/locale/<lang>/LC_MESSAGES` with the right modes and
-  manifest. Needs `msgfmt`.
+  from the languages that are shipped: its `solid.mo` is installed to
+  `share/locale/<lang>/LC_MESSAGES` with the right modes and manifest. Needs `msgfmt`.
 - `install.consumer`: a separate project builds against the installed tree with
   `find_package(Solid)` and with `pkg-config`, and runs. The frontends do not use the `Development`
   component: this keeps it working for a program that embeds libsolid. It checks that the package reports the

@@ -233,7 +233,8 @@ if(SOLID_BUILD_PYTHON AND SOLID_FRONTEND MATCHES "^(gtk|qt)$")
             "install.generated is not registered.")
     endif()
 endif()
-# The rule that installs the translations, with a catalog of its own, so it does not depend on the languages that are shipped.
+# The rule that installs the translations, with a catalog of its own, so it does not depend on
+# the languages that are shipped.
 if(SOLID_MSGFMT)
     solid_add_install_test(translations test_translations.cmake)
 else()

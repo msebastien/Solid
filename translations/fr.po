@@ -30,8 +30,8 @@ msgid ""
 "pictures of an image viewer."
 msgstr ""
 "Solid est une visionneuse de modèles 3D native. Ouvrez un modèle, tournez "
-"autour avec la souris ou avec le toucher, et parcourez les autres modèles du "
-"même dossier comme les images d’une visionneuse d’images."
+"autour avec la souris ou sur un écran tactile, et parcourez les autres "
+"modèles du même dossier comme les images d’une visionneuse d’images."
 
 #: src/common/data/app.metainfo.xml.in:16
 msgid ""
@@ -322,7 +322,7 @@ msgstr "Tourner autour de l’axe vertical"
 
 #: src/gtk/data/ui/shortcuts-dialog.ui:154 src/qt/solid_qt/shortcuts.py:106
 msgid "Twist two fingers"
-msgstr "Tourner deux doigts"
+msgstr "Faire pivoter deux doigts"
 
 #: src/gtk/data/ui/shortcuts-dialog.ui:160 src/qt/solid_qt/shortcuts.py:112
 msgid "Double-click"
