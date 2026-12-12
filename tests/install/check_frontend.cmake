@@ -3,13 +3,23 @@
 
 # Fails unless <file> holds the line <line> exactly once.
 function(solid_check_line file line)
-    file(STRINGS "${file}" _lines)
+    # The text is searched whole, never split into a CMake list: a translated line may hold a
+    # "[" or a ";" (the desktop entry has both), which would merge or cut list elements.
+    file(READ "${file}" _text)
+    set(_rest "\n${_text}\n")
+    set(_needle "\n${line}\n")
+    string(LENGTH "${_needle}" _length)
     set(_count 0)
-    foreach(_candidate IN LISTS _lines)
-        if(_candidate STREQUAL "${line}")
-            math(EXPR _count "${_count} + 1")
+    while(TRUE)
+        string(FIND "${_rest}" "${_needle}" _found)
+        if(_found EQUAL -1)
+            break()
         endif()
-    endforeach()
+        math(EXPR _count "${_count} + 1")
+        # Keep the newline that ends the match: it also starts the next line.
+        math(EXPR _from "${_found} + ${_length} - 1")
+        string(SUBSTRING "${_rest}" ${_from} -1 _rest)
+    endwhile()
     if(NOT _count EQUAL 1)
         message(FATAL_ERROR "${file} must hold the line '${line}' once, but holds it ${_count} times")
     endif()
