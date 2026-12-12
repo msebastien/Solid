@@ -1,6 +1,6 @@
 """Translations of the Python strings: gettext, one catalog for both frontends.
 
-The catalog is ``translations/po/solid.pot``, compiled to ``<locale dir>/<language>/LC_MESSAGES/
+The catalog is ``translations/solid.pot``, compiled to ``<locale dir>/<language>/LC_MESSAGES/
 solid.mo``. The GTK frontend also reads it through GtkBuilder (the C library), which is why
 :func:`setup` binds the domain in the C library as well as in Python. The Qt frontend reads the
 same file from QML through KI18n.

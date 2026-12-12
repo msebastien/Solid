@@ -101,7 +101,7 @@ The same as the GTK frontend:
   command line argument (relative to the working directory, symbolic links kept, `file:` URIs
   accepted; a URI of another computer gives the message "Only files on this computer can be
   opened."). A file or toast goes to the window that was active last among the open ones.
-- Translations: the catalog `translations/po/solid.pot` is shared with the GTK frontend. QML
+- Translations: the catalog `translations/solid.pot` is shared with the GTK frontend. QML
   strings use `Tr.i18n(...)` (KI18n), Python strings use gettext.
 
 ## Layout of the code

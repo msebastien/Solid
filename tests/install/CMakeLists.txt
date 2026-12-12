@@ -106,9 +106,11 @@ if(SOLID_BUILD_PYTHON AND SOLID_FRONTEND MATCHES "^(gtk|qt)$")
         "${_share}/icons/hicolor/scalable/apps/${SOLID_APP_ID}.svg"
         "${_share}/icons/hicolor/symbolic/apps/${SOLID_APP_ID}-symbolic.svg")
     list(APPEND _expected_programs "${CMAKE_INSTALL_BINDIR}/solid")
-    # One catalog per language of translations/po/LINGUAS (none today), when msgfmt compiles it.
-    if(SOLID_MSGFMT AND EXISTS "${PROJECT_SOURCE_DIR}/translations/po/LINGUAS")
-        file(STRINGS "${PROJECT_SOURCE_DIR}/translations/po/LINGUAS" _languages REGEX "^[^#]")
+    # One catalog per language of translations/LINGUAS (none today), when msgfmt compiles it.
+    if(SOLID_MSGFMT AND EXISTS "${PROJECT_SOURCE_DIR}/translations/LINGUAS")
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+            "${PROJECT_SOURCE_DIR}/translations/LINGUAS")
+        file(STRINGS "${PROJECT_SOURCE_DIR}/translations/LINGUAS" _languages REGEX "^[^#]")
         foreach(_language IN LISTS _languages)
             list(APPEND _expected_Application "${_share}/locale/${_language}/LC_MESSAGES/solid.mo")
         endforeach()

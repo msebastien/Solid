@@ -1,4 +1,4 @@
-# Fails when a file listed in translations/po/POTFILES.in does not exist, or when a source file
+# Fails when a file listed in translations/POTFILES.in does not exist, or when a source file
 # of either frontend or of solid_common that holds translatable strings is not listed: _("..."),
 # _mark("...") or translatable="yes" (Python and GtkBuilder), Tr.i18n*( (QML).
 file(STRINGS "${POTFILES}" _listed REGEX "^[^#]")

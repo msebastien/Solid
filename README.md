@@ -23,7 +23,7 @@ Both frontends offer the same features:
 - Model information, keyboard shortcuts and About pages.
 - Several windows. Preferences and window state are kept between sessions, and are shared by the
   two frontends.
-- Translations through one gettext catalog, `translations/po/solid.pot` (no language is shipped
+- Translations through one gettext catalog, `translations/solid.pot` (no language is shipped
   yet).
 
 ## Repository layout
@@ -526,10 +526,10 @@ Code is checked with `uv run mypy --strict .`, `uv run black --check .`, `uv run
 
 ## Translations
 
-`translations/po/POTFILES.in` lists the files with translatable strings, and
-`cmake --build build --target solid-pot` regenerates `translations/po/solid.pot` from the Python,
-GtkBuilder and QML sources. A language is added with `translations/po/<lang>.po` and one line in
-`translations/po/LINGUAS`; the build compiles it into `build/share/locale`.
+`translations/POTFILES.in` lists the files with translatable strings, and
+`cmake --build build --target solid-pot` regenerates `translations/solid.pot` from the Python,
+GtkBuilder and QML sources. A language is added with `translations/<lang>.po` and one line in
+`translations/LINGUAS`; the build compiles it into `build/share/locale`.
 
 ## Python and GLIBC_TUNABLES
 
