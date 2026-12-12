@@ -22,7 +22,7 @@ from pydantic import ValidationError  # noqa: E402
 import libsolid  # noqa: E402
 
 from ._config import RESOURCE_PREFIX  # noqa: E402
-from .i18n import _  # noqa: E402
+from .i18n import _, pgettext  # noqa: E402
 
 __all__ = ["PreferencesHost", "SolidPreferencesDialog"]
 
@@ -128,7 +128,7 @@ class SolidPreferencesDialog(Adw.PreferencesDialog):  # type: ignore[misc]
 
     def _show_hdri(self, path: Path | None) -> None:
         self._hdri = path
-        self.hdri_row.set_subtitle(_("None") if path is None else path.name)
+        self.hdri_row.set_subtitle(pgettext("HDRI image", "None") if path is None else path.name)
         self.hdri_row.set_tooltip_text(None if path is None else str(path))
 
     @staticmethod

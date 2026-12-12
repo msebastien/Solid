@@ -33,7 +33,7 @@ DialogPage {
                 backgroundColor.color = state.background;
             }
             skyboxCombo.currentIndex = state.skybox;
-            hdriRow.description = state.hdriName !== "" ? state.hdriName : Tr.i18n("None");
+            hdriRow.description = state.hdriName !== "" ? state.hdriName : Tr.i18nc("HDRI image", "None");
             page.hdriPath = state.hdriPath;
             hdriAmbient.checked = state.hdriAmbient;
             // A stored intensity above the slider keeps its value until the slider is moved.
@@ -162,7 +162,7 @@ DialogPage {
             id: antialiasingCombo
             objectName: "antialiasingCombo"
             text: Tr.i18n("Anti-aliasing")
-            model: [Tr.i18n("None"), "FXAA", "SSAA", "TAA"]
+            model: [Tr.i18nc("Anti-aliasing", "None"), "FXAA", "SSAA", "TAA"]
             onActivated: index => Backend.setAntialiasing(index)
         }
 
