@@ -11,7 +11,7 @@ are in [libsolid/README.md](../libsolid/README.md#running-the-tests).
 | `qt` | `tests/qt/` (33 tests, plus 4 static checks) | offscreen Qt | The QML plugin converts values and behaves as a QML item without any OpenGL. |
 | `python` | `tests/python/` | none | The Python binding, the toolkit-free frontend code and the shared `solid_common` package. |
 | `gtk` | `tests/gtk/` (4 checks) | none | The GTK data files are valid and complete. |
-| `i18n` | `tests/i18n/` (1 check) | none | The committed translation template follows the sources. |
+| `i18n` | `tests/i18n/` (2 checks) | none | The committed translation template and the status of the languages follow the sources. |
 | `window` | `tests/window/` (15 cells with the Qt frontend, 23 with GTK) | graphical session | The real toolkits and the real applications work end to end. |
 | `install` | `tests/install/` (up to 13 tests, fewer in a sanitizer build) | none | `cmake --install` puts the expected files, and no others, in the right places. |
 
@@ -299,6 +299,12 @@ was made from is no longer `SOLID_INSTALL_PYTHON`. pytest itself stays in the `.
   source line numbers or the order: moving a string does not fail it, adding, removing or
   rewording one does. The failure shows the difference and the command that fixes it. It does not
   check the `.po` files: a language that lags behind the template is normal.
+- Translations (`translations.status`, label `i18n`): `translations/STATUS.md` lists the completion of
+  every `translations/<lang>.po`. The test regenerates it into the build tree
+  (`cmake --build <build> --target solid-translation-status` updates the committed file; `solid-pot`
+  does it too) and compares the two. A language that lags behind is not a failure, a file that does
+  not say so is. Each `.po` is merged with `solid.pot` first, so a message that the template has and
+  the `.po` lacks counts as untranslated, and a fuzzy translation is not complete.
 
 ## Install tests (`install`)
 

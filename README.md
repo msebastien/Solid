@@ -530,6 +530,8 @@ Code is checked with `uv run mypy --strict .`, `uv run black --check .`, `uv run
 `cmake --build build --target solid-pot` regenerates `translations/solid.pot` from the Python,
 GtkBuilder and QML sources. A language is added with `translations/<lang>.po` and one line in
 `translations/LINGUAS`; the build compiles it into `build/share/locale`.
+[translations/STATUS.md](translations/STATUS.md) lists the completion of each language; the
+test `translations.status` keeps it up to date with `--target solid-translation-status`.
 
 ## Python and GLIBC_TUNABLES
 
