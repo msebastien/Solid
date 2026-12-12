@@ -22,6 +22,11 @@ The template is committed, and the test `pot.uptodate` (`ctest -L i18n`) fails w
 matches the sources: run the command above and commit `solid.pot` with the change to the strings.
 A change of line numbers alone does not fail it. The same command updates `STATUS.md`.
 
+xgettext's output depends a little on its version (the flags it detects, the header), so the
+comparison is only reliable with the gettext of the CI image (`.github/ci/Dockerfile`: 1.0 in the
+snapshot 2026/12/09). When the snapshot moves to another gettext and the test fails without any
+change in the strings, regenerate the template with the new version.
+
 A comment that starts with `TRANSLATORS:`, right above a translatable string in the code, is copied
 to the template for the translators. No other comment is.
 
