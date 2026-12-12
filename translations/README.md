@@ -44,7 +44,7 @@ msginit --no-translator -i translations/solid.pot -l <lang> -o translations/<lan
 ```
 
 Translate the messages, add `<lang>` on a line of `LINGUAS` (languages are separated by
-whitespace, `#` starts a comment), then update `STATUS.md` with
+whitespace; a comment is a line that starts with `#`), then update `STATUS.md` with
 `cmake --build build --target solid-translation-status` and commit it with the new language: the
 test `translations.status` fails otherwise.
 
