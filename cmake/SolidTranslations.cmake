@@ -37,15 +37,21 @@ function(solid_add_translations out_mo_files)
     # translations/STATUS.md follows the template and the .po files: solid-translation-status
     # updates it alone, and solid-pot updates it after the template (the completion changes
     # whenever a message is added).
+    # Each target has a directory of its own for the temporary files: they can be built together.
     set(_status_command "")
+    set(_pot_comment "Updating translations/solid.pot")
     if(SOLID_MSGFMT AND SOLID_MSGMERGE AND EXISTS "${_po_dir}/solid.pot")
+        set(_status_args "-DROOT=${PROJECT_SOURCE_DIR}"
+            "-DMSGMERGE=${SOLID_MSGMERGE}" "-DMSGFMT=${SOLID_MSGFMT}")
+        set(_status_script "${PROJECT_SOURCE_DIR}/cmake/TranslationStatus.cmake")
         set(_status_command
-            COMMAND ${CMAKE_COMMAND} "-DROOT=${PROJECT_SOURCE_DIR}"
-                "-DMSGMERGE=${SOLID_MSGMERGE}" "-DMSGFMT=${SOLID_MSGFMT}"
-                "-DWORK=${CMAKE_BINARY_DIR}/translation-status"
-                -P "${PROJECT_SOURCE_DIR}/cmake/TranslationStatus.cmake")
+            COMMAND ${CMAKE_COMMAND} ${_status_args}
+                "-DWORK=${CMAKE_BINARY_DIR}/translation-status/pot" -P "${_status_script}")
+        set(_pot_comment "Updating translations/solid.pot and translations/STATUS.md")
         if(NOT TARGET solid-translation-status)
-            add_custom_target(solid-translation-status ${_status_command}
+            add_custom_target(solid-translation-status
+                COMMAND ${CMAKE_COMMAND} ${_status_args}
+                    "-DWORK=${CMAKE_BINARY_DIR}/translation-status/status" -P "${_status_script}"
                 WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
                 COMMENT "Updating translations/STATUS.md"
                 VERBATIM)
@@ -58,7 +64,7 @@ function(solid_add_translations out_mo_files)
                 -P "${PROJECT_SOURCE_DIR}/cmake/UpdatePot.cmake"
             ${_status_command}
             WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
-            COMMENT "Updating translations/solid.pot and translations/STATUS.md"
+            COMMENT "${_pot_comment}"
             VERBATIM)
     endif()
     set(${out_mo_files} "${_mo_files}" PARENT_SCOPE)

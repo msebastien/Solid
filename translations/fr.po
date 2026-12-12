@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Solid 0.1.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-12 22:49+0100\n"
+"POT-Creation-Date: 2026-12-12 23:26+0100\n"
 "PO-Revision-Date: 2026-12-12 22:30+0100\n"
 "Last-Translator: Solid contributors\n"
 "Language-Team: French\n"
@@ -458,7 +458,6 @@ msgstr "_Ouvrir…"
 msgid "Loading…"
 msgstr "Chargement…"
 
-#. the dialog below runs its own event loop
 #: src/gtk/data/ui/window.ui:404 src/qt/qml/SolidWindow.qml:588
 #: src/qt/solid_qt/application.py:228
 msgid "OpenGL 3.2 Is Required"
