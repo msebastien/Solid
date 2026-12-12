@@ -171,8 +171,6 @@ Lifecycle rules (learned the hard way):
 - The file filter label of the open dialog shows the whole list of patterns (Qt prints it).
 - Kirigami prints "Calling closeDialog is deprecated" when Esc closes a dialog, and the About page
   prints an empty line from `libformcardplugin`; neither can be silenced from here.
-- The desktop file is not translated yet. The metainfo is, at build time (see
-  [translations/README.md](../../translations/README.md)).
 - Quitting during a load hides the windows, then waits for the load to finish.
 - NVIDIA driver: the first frame of a large new model can stall the interface for about a tenth
   of a second.

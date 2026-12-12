@@ -94,9 +94,16 @@ configure_file(data/solid-launcher.in "${SOLID_LAUNCHER}" @ONLY
 # configured one, for the desktop file of the build tree (which names its launcher), and the raw
 # one, which the install completes (solid_install_generated(), which fails on a placeholder that
 # nothing gives a value to, as configure_file would silently empty it) with the absolute path
-# of the installed launcher.
+# of the installed launcher. Both are first given the translations of translations/ (msgfmt
+# --desktop: the Name[fr]= lines), so that make_desktop.py only ever sees finished text.
 set(SOLID_MIME_TYPES "@SOLID_MIME_TYPES@")
 configure_file(data/app.desktop.in "${CMAKE_CURRENT_BINARY_DIR}/app.desktop.in" @ONLY)
+set(_desktop_l10n "${CMAKE_CURRENT_BINARY_DIR}/app.desktop.l10n.in")
+set(_desktop_install_l10n "${CMAKE_CURRENT_BINARY_DIR}/install.desktop.l10n.in")
+solid_translate_file(OUTPUT "${_desktop_l10n}"
+    TEMPLATE "${CMAKE_CURRENT_BINARY_DIR}/app.desktop.in" TYPE desktop)
+solid_translate_file(OUTPUT "${_desktop_install_l10n}"
+    TEMPLATE "${CMAKE_CURRENT_SOURCE_DIR}/data/app.desktop.in" TYPE desktop)
 set(SOLID_DESKTOP_INSTALL_TEMPLATE "${CMAKE_CURRENT_BINARY_DIR}/install.desktop.in")
 set(SOLID_DESKTOP_FILE "${CMAKE_BINARY_DIR}/share/applications/${SOLID_APP_ID}.desktop"
     CACHE INTERNAL "Generated desktop file")
@@ -105,10 +112,9 @@ add_custom_command(
     COMMAND ${CMAKE_COMMAND} -E env ${SOLID_PYTHON_ENVIRONMENT}
         "PYTHONPATH=${SOLID_PYTHON_STAGING}:${SOLID_COMMON_STAGING}:${SOLID_QT_STAGING}"
         "${SOLID_QT_PYTHON}" "${PROJECT_SOURCE_DIR}/src/common/tools/make_desktop.py"
-        "${CMAKE_CURRENT_BINARY_DIR}/app.desktop.in" "${SOLID_DESKTOP_FILE}"
-        "${CMAKE_CURRENT_SOURCE_DIR}/data/app.desktop.in" "${SOLID_DESKTOP_INSTALL_TEMPLATE}"
-    DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/app.desktop.in"
-        "${CMAKE_CURRENT_SOURCE_DIR}/data/app.desktop.in"
+        "${_desktop_l10n}" "${SOLID_DESKTOP_FILE}"
+        "${_desktop_install_l10n}" "${SOLID_DESKTOP_INSTALL_TEMPLATE}"
+    DEPENDS "${_desktop_l10n}" "${_desktop_install_l10n}"
         "${PROJECT_SOURCE_DIR}/src/common/tools/make_desktop.py"
         solid_python_package solid_common_package solid_qt_package
     COMMENT "Generating ${SOLID_APP_ID}.desktop"

@@ -42,7 +42,8 @@ metainfo needs a check on the CI image and a machine with the other packages.
 They are not read from a catalog at run time: at build time, `msgfmt` merges the translations of
 every language of `LINGUAS` into them (`Name[fr]=` lines for the desktop entry, `xml:lang="fr"`
 elements for the metainfo), once for the file of the build tree and once for the file that is
-installed. The rule is `solid_translate_file()` in `cmake/SolidTranslations.cmake`, and the work is
+installed. Only the GTK desktop entry is in `POTFILES.in`: the Qt one must have the same `Name`,
+`GenericName`, `Comment` and `Keywords` lines (the test `potfiles` checks it). The rule is `solid_translate_file()` in `cmake/SolidTranslations.cmake`, and the work is
 done by `cmake/TranslateFile.cmake`. msgfmt reads the `.po` files and `LINGUAS` of this directory
 itself, which is why a comment of `LINGUAS` must be a line of its own. Without `msgfmt`, or
 without a language, the files are copies of the templates, in English. A translation that holds

@@ -204,8 +204,8 @@ function(solid_check_frontend root prefix)
         message(STATUS "appstreamcli not found: the metainfo is not validated")
     endif()
 
-    # The metainfo carries the translation of every installed language that translates its
-    # summary (the same message as the Comment of the desktop entry).
+    # The metainfo and the desktop entry carry the translation of every installed language that
+    # translates the summary.
     set(_metainfo "${root}/${SOLID_DATAROOTDIR}/metainfo/${SOLID_APP_ID}.metainfo.xml")
     file(READ "${_metainfo}" _metainfo_text)
     file(GLOB _catalogs "${root}/${SOLID_DATAROOTDIR}/locale/*/LC_MESSAGES/solid.mo")
@@ -223,5 +223,8 @@ function(solid_check_frontend root prefix)
             message(FATAL_ERROR "${_metainfo} lacks the ${_language} summary '${_summary}'")
         endif()
         message(STATUS "the installed metainfo holds the ${_language} translation")
+        # The Comment of the desktop entry is that same message.
+        solid_check_line("${_desktop}" "Comment[${_language}]=${_summary}")
+        message(STATUS "the installed desktop entry holds the ${_language} translation")
     endforeach()
 endfunction()
