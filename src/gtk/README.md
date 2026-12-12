@@ -131,7 +131,7 @@ check the API of the display context.
 `translations/POTFILES.in` lists the files with translatable strings. `cmake --build build
 --target solid-pot` updates `translations/solid.pot`. A language is added with its
 `translations/<lang>.po` and one line in `translations/LINGUAS`; the build then compiles it
-into `build/share/locale`. No language is shipped yet. Strings of `.ui` files use the `solid`
+into `build/share/locale`. French is shipped. Strings of `.ui` files use the `solid`
 domain, which `i18n.py` binds in the C library as well as in Python.
 
 ## Tests
