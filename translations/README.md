@@ -10,6 +10,7 @@ One gettext catalog, `solid.pot`, is shared by the GTK and Qt frontends. Each la
 | `solid.pot` | The template, generated: do not edit it by hand. |
 | `LINGUAS` | The languages that are compiled and installed, one per line. |
 | `<lang>.po` | The translation into one language, for example `fr.po`. |
+| `STATUS.md` | The completion of each language, generated: see [STATUS.md](STATUS.md). |
 
 ## Update the template
 
@@ -19,7 +20,7 @@ cmake --build build --target solid-pot
 
 The template is committed, and the test `pot.uptodate` (`ctest -L i18n`) fails when it no longer
 matches the sources: run the command above and commit `solid.pot` with the change to the strings.
-A change of line numbers alone does not fail it.
+A change of line numbers alone does not fail it. The same command updates `STATUS.md`.
 
 ## Add a language
 
@@ -37,5 +38,7 @@ After the template changed:
 msgmerge --update translations/<lang>.po translations/solid.pot
 ```
 
-Then review the messages marked `fuzzy`. `msgfmt --check --statistics -o /dev/null
+Then review the messages marked `fuzzy`, and update `STATUS.md` with
+`cmake --build build --target solid-translation-status` (the test `translations.status` fails
+when it is out of date). `msgfmt --check --statistics -o /dev/null
 translations/<lang>.po` reports what is left to translate.

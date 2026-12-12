@@ -1,6 +1,7 @@
 # Translations shared by both frontends: one gettext catalog, translations/solid.pot.
 #
-# The catalog is updated by hand with the target solid-pot. Each language listed in
+# The catalog is updated by hand with the target solid-pot, and translations/STATUS.md (the
+# completion of each language) with solid-translation-status. Each language listed in
 # translations/LINGUAS is compiled to <build>/share/locale/<lang>/LC_MESSAGES/solid.mo.
 # GTK reads it through gettext (Python and GtkBuilder), Qt through KI18n (QML) and gettext
 # (Python): both look under XDG_DATA_DIRS or the directory bound by the frontend.
@@ -14,6 +15,7 @@ set(SOLID_LOCALE_DIR "${CMAKE_BINARY_DIR}/share/locale" CACHE INTERNAL
 function(solid_add_translations out_mo_files)
     find_program(SOLID_MSGFMT msgfmt)
     find_program(SOLID_XGETTEXT xgettext)
+    find_program(SOLID_MSGMERGE msgmerge)
     set(_po_dir "${PROJECT_SOURCE_DIR}/translations")
     set(_mo_files "")
     if(SOLID_MSGFMT AND EXISTS "${_po_dir}/LINGUAS")
@@ -32,13 +34,31 @@ function(solid_add_translations out_mo_files)
             list(APPEND _mo_files "${_mo}")
         endforeach()
     endif()
+    # translations/STATUS.md follows the template and the .po files: solid-translation-status
+    # updates it alone, and solid-pot updates it after the template (the completion changes
+    # whenever a message is added).
+    set(_status_command "")
+    if(SOLID_MSGFMT AND SOLID_MSGMERGE AND EXISTS "${_po_dir}/solid.pot")
+        set(_status_command
+            COMMAND ${CMAKE_COMMAND} "-DROOT=${PROJECT_SOURCE_DIR}"
+                "-DMSGMERGE=${SOLID_MSGMERGE}" "-DMSGFMT=${SOLID_MSGFMT}"
+                "-DWORK=${CMAKE_BINARY_DIR}/translation-status"
+                -P "${PROJECT_SOURCE_DIR}/cmake/TranslationStatus.cmake")
+        if(NOT TARGET solid-translation-status)
+            add_custom_target(solid-translation-status ${_status_command}
+                WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
+                COMMENT "Updating translations/STATUS.md"
+                VERBATIM)
+        endif()
+    endif()
     if(SOLID_XGETTEXT AND EXISTS "${_po_dir}/POTFILES.in" AND NOT TARGET solid-pot)
         add_custom_target(solid-pot
             COMMAND ${CMAKE_COMMAND} "-DXGETTEXT=${SOLID_XGETTEXT}"
                 "-DROOT=${PROJECT_SOURCE_DIR}" "-DVERSION=${PROJECT_VERSION}"
                 -P "${PROJECT_SOURCE_DIR}/cmake/UpdatePot.cmake"
+            ${_status_command}
             WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
-            COMMENT "Updating translations/solid.pot"
+            COMMENT "Updating translations/solid.pot and translations/STATUS.md"
             VERBATIM)
     endif()
     set(${out_mo_files} "${_mo_files}" PARENT_SCOPE)
