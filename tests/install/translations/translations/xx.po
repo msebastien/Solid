@@ -9,3 +9,13 @@ msgstr ""
 
 msgid "Open"
 msgstr "Ouvrir xx"
+
+msgid "Open a made-up model"
+msgstr "Ouvrir un modèle xx"
+
+msgid ""
+"This made-up component exists only to check that the translations of a language are merged "
+"into a metainfo file, next to the original text."
+msgstr ""
+"Ce composant xx n’existe que pour vérifier que les traductions d’une langue sont fusionnées "
+"dans un fichier metainfo, à côté du texte d’origine."

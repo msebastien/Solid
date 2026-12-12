@@ -114,10 +114,15 @@ add_custom_command(
     COMMENT "Generating ${SOLID_APP_ID}.desktop"
     VERBATIM)
 
+# The metainfo is translated at build time (msgfmt --xml, translations/): the placeholders are
+# filled in first, so no translation goes through configure_file, and the configured copy is named
+# *.metainfo.xml.in because msgfmt finds the rules of that format by the name of the file.
 set(SOLID_METAINFO_FILE "${CMAKE_BINARY_DIR}/share/metainfo/${SOLID_APP_ID}.metainfo.xml"
     CACHE INTERNAL "Generated AppStream metainfo")
 configure_file("${PROJECT_SOURCE_DIR}/src/common/data/app.metainfo.xml.in"
-    "${SOLID_METAINFO_FILE}" @ONLY)
+    "${CMAKE_CURRENT_BINARY_DIR}/${SOLID_APP_ID}.metainfo.xml.in" @ONLY)
+solid_translate_file(OUTPUT "${SOLID_METAINFO_FILE}"
+    TEMPLATE "${CMAKE_CURRENT_BINARY_DIR}/${SOLID_APP_ID}.metainfo.xml.in" TYPE xml)
 
 # -- Translations --------------------------------------------------------------------------
 # Shared with the GTK frontend: cmake/SolidTranslations.cmake. KI18n finds the catalogs under
@@ -125,7 +130,7 @@ configure_file("${PROJECT_SOURCE_DIR}/src/common/data/app.metainfo.xml.in"
 solid_add_translations(_mo_files)
 
 add_custom_target(solid_qt_data ALL
-    DEPENDS "${SOLID_DESKTOP_FILE}" "${SOLID_DESKTOP_INSTALL_TEMPLATE}"
+    DEPENDS "${SOLID_DESKTOP_FILE}" "${SOLID_DESKTOP_INSTALL_TEMPLATE}" "${SOLID_METAINFO_FILE}"
         "${SOLID_DEFAULT_SETTINGS_FILE}" ${_mo_files})
 add_dependencies(solid_qt_data solid_qt_package solid_common_package)
 
