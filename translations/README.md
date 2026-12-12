@@ -8,7 +8,7 @@ One gettext catalog, `solid.pot`, is shared by the GTK and Qt frontends. Each la
 | --- | --- |
 | `POTFILES.in` | The files with translatable strings, relative to the project root. |
 | `solid.pot` | The template, generated: do not edit it by hand. |
-| `LINGUAS` | The languages that are compiled and installed, one per line. |
+| `LINGUAS` | The languages that are compiled and installed, separated by whitespace. |
 | `<lang>.po` | The translation into one language, for example `fr.po`. |
 | `STATUS.md` | The completion of each language, generated: see [STATUS.md](STATUS.md). |
 
@@ -27,8 +27,10 @@ comparison is only reliable with the gettext of the CI image (`.github/ci/Docker
 snapshot 2026/12/09). When the snapshot moves to another gettext and the test fails without any
 change in the strings, regenerate the template with the new version.
 
-A comment that starts with `TRANSLATORS:`, right above a translatable string in the code, is copied
-to the template for the translators. No other comment is.
+A comment block that starts with `TRANSLATORS:`, right above a translatable string in the code, is
+copied whole to the template for the translators, up to the string: do not put a note for
+developers after it. No other comment of the code is. In a `.ui` file, the attribute
+`comments="..."` is always copied, so it is for translators only.
 
 ## Add a language
 
@@ -36,7 +38,10 @@ to the template for the translators. No other comment is.
 msginit --no-translator -i translations/solid.pot -l <lang> -o translations/<lang>.po
 ```
 
-Translate the messages, then add `<lang>` on a line of `LINGUAS`.
+Translate the messages, add `<lang>` on a line of `LINGUAS` (languages are separated by
+whitespace, `#` starts a comment), then update `STATUS.md` with
+`cmake --build build --target solid-translation-status` and commit it with the new language: the
+test `translations.status` fails otherwise.
 
 ## Update a language
 

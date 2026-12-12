@@ -292,21 +292,23 @@ was made from is no longer `SOLID_INSTALL_PYTHON`. pytest itself stays in the `.
   listed.
 - Qt (`qt.*`): the same `desktop_file`, `metainfo` and `potfiles`, and `qmllint` over the QML files
   (syntax and type errors; the check fails on a broken file).
-- Translations (`pot.uptodate`, label `i18n`, registered with either frontend): `translations/solid.pot`
-  is committed, so it must follow the sources. The test regenerates it into the build tree with the
-  code of `cmake --build <build> --target solid-pot` and compares the two. It compares what a
-  translator sees (messages, contexts, plural forms, flags, comments for translators), not the
-  source line numbers or the order: moving a string does not fail it, adding, removing or
-  rewording one does. The failure shows the difference and the command that fixes it. It does not
-  check the `.po` files: a language that lags behind the template is normal. The output of
-  xgettext depends a little on its version: the committed template is the one of the gettext of the
-  CI image, and a bump of `ARCH_SNAPSHOT` that changes it needs a new template.
-- Translations (`translations.status`, label `i18n`): `translations/STATUS.md` lists the completion of
-  every `translations/<lang>.po`. The test regenerates it into the build tree
-  (`cmake --build <build> --target solid-translation-status` updates the committed file; `solid-pot`
-  does it too) and compares the two. A language that lags behind is not a failure, a file that does
-  not say so is. Each `.po` is merged with `solid.pot` first, so a message that the template has and
-  the `.po` lacks counts as untranslated, and a fuzzy translation is not complete.
+- Translations (`pot.uptodate`, label `i18n`, registered when a frontend is configured, as the
+  commands that fix them belong to the frontends' build): `translations/solid.pot` is committed, so
+  it must follow the sources. The test regenerates it into the build tree with the code of `cmake
+  --build <build> --target solid-pot` and compares the two. It compares what a translator sees
+  (messages, contexts, plural forms, flags, comments for translators), not the source line numbers
+  or the order: moving a string does not fail it, adding, removing or rewording one does. The
+  failure shows the difference and the command that fixes it. It does not check the `.po` files: a
+  language that lags behind the template is normal. The output of xgettext depends a little on its
+  version: the committed template is the one of the gettext of the CI image, and a bump of
+  `ARCH_SNAPSHOT` that changes it needs a new template.
+- Translations (`translations.status`, label `i18n`, registered like `pot.uptodate`):
+  `translations/STATUS.md` lists the completion of every `translations/<lang>.po`. The test
+  regenerates it into the build tree (`cmake --build <build> --target solid-translation-status`
+  updates the committed file; `solid-pot` does it too) and compares the two. A language that lags
+  behind is not a failure, a file that does not say so is. Each `.po` is merged with `solid.pot`
+  first, so a message that the template has and the `.po` lacks counts as untranslated, and a fuzzy
+  translation is not complete.
 
 ## Install tests (`install`)
 

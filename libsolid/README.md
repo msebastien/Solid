@@ -238,7 +238,7 @@ Tests are registered with ctest labels:
 | `python` | pytest suites in `tests/python/` | `SOLID_BUILD_PYTHON=ON`, `Python_EXECUTABLE` in a virtual environment with numpy and pytest. Not registered under sanitizers. |
 | `window` | GTK4 and Qt Quick window tests in `tests/window/` | A graphical session (see below). |
 | `gtk` | Static checks of the GTK frontend's data files (`tests/gtk/`) | `SOLID_FRONTEND=gtk`. |
-| `i18n` | `pot.uptodate` (the committed `translations/solid.pot` follows the sources) and `translations.status` (`translations/STATUS.md` follows the `.po` files), in `tests/i18n/` | `xgettext`, `msgcat`, `msgmerge` and `msgfmt`. |
+| `i18n` | `pot.uptodate` (the committed `translations/solid.pot` follows the sources) and `translations.status` (`translations/STATUS.md` follows the `.po` files), in `tests/i18n/` | `SOLID_FRONTEND=gtk` or `qt`, and `xgettext`, `msgcat`, `msgmerge` and `msgfmt`. |
 
 ```sh
 ctest --test-dir build --no-tests=error --output-on-failure            # everything registered

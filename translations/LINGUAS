@@ -1,2 +1,2 @@
-# Languages with a translations/<lang>.po file, one per line.
+# Languages with a translations/<lang>.po file, separated by whitespace.
 fr

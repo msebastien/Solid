@@ -14,10 +14,8 @@ if(NOT DEFINED OUTPUT)
 endif()
 file(MAKE_DIRECTORY "${WORK}")
 
-set(_linguas "")
-if(EXISTS "${ROOT}/translations/LINGUAS")
-    file(STRINGS "${ROOT}/translations/LINGUAS" _linguas REGEX "^[^#]")
-endif()
+include("${CMAKE_CURRENT_LIST_DIR}/Linguas.cmake")
+solid_read_linguas(_linguas "${ROOT}/translations/LINGUAS")
 file(GLOB _po_files "${ROOT}/translations/*.po")
 list(SORT _po_files)
 

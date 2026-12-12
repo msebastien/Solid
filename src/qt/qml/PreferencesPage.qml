@@ -33,7 +33,8 @@ DialogPage {
                 backgroundColor.color = state.background;
             }
             skyboxCombo.currentIndex = state.skybox;
-            hdriRow.description = state.hdriName !== "" ? state.hdriName : Tr.i18nc("HDRI image", "None");
+            hdriRow.description = state.hdriName !== ""
+                ? state.hdriName : Tr.i18nc("HDRI image", "None");
             page.hdriPath = state.hdriPath;
             hdriAmbient.checked = state.hdriAmbient;
             // A stored intensity above the slider keeps its value until the slider is moved.
