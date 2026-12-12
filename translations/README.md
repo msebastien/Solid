@@ -17,6 +17,10 @@ One gettext catalog, `solid.pot`, is shared by the GTK and Qt frontends. Each la
 cmake --build build --target solid-pot
 ```
 
+The template is committed, and the test `pot.uptodate` (`ctest -L i18n`) fails when it no longer
+matches the sources: run the command above and commit `solid.pot` with the change to the strings.
+A change of line numbers alone does not fail it.
+
 ## Add a language
 
 ```sh
