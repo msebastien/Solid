@@ -157,8 +157,10 @@ solid_set_warnings(solid_internal)
 
 # Installation. In a wheel (scikit-build-core) the library goes next to the extension module.
 # Elsewhere: the library (component Runtime), and what building against it needs (component
-# Development): headers, CMake package and pkg-config file. Every destination is relative to the
-# prefix, which is only known at install time (see cmake/SolidInstallScope.cmake).
+# Development): headers, CMake package and pkg-config file. Development is for a program that
+# embeds libsolid: Solid's frontends link the in-tree target, and the Arch packages do not ship it.
+# Every destination is relative to the prefix, which is only known at install time (see
+# cmake/SolidInstallScope.cmake).
 if(SKBUILD)
     install(TARGETS solid LIBRARY DESTINATION libsolid NAMELINK_SKIP)
 else()

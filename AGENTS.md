@@ -24,7 +24,7 @@
 
 The application consists of three components:
 
-- The **Solid 3D visualization engine** core library (libsolid), written in C++, using libf3d 4.0 for loading and rendering 3D models (meshes, materials, textures). Source code path: `libsolid/`.
+- The **Solid 3D visualization engine** core library (libsolid), written in C++, using libf3d 4.0 for loading and rendering 3D models (meshes, materials, textures). Its purpose is to integrate libf3d with Solid's own frontends: no other program is meant to link against it, so its API and ABI carry no stability promise yet. Source code path: `libsolid/`.
 - The **"GTK4 + libadwaita" graphical user interface**, written in Python, is designed for the GNOME desktop environment. It leverages the features exposed by the C++ core engine. Source code path: `src/gtk/`.
 - The **"Qt6 + Kirigami" graphical user interface**, written in Python, is designed for the KDE desktop environment. It leverages the features exposed by the C++ core engine. Source code path: `src/qt/`.
 
