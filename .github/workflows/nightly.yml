@@ -157,7 +157,7 @@ jobs:
 
   # The AUR packages of packaging/arch/, built from this commit with makepkg, then checked,
   # installed, started and removed. The image already holds libglvnd and mesa, so this job cannot
-  # prove the makedepends complete: a clean chroot does (packaging/arch/README.md).
+  # prove the makedepends and checkdepends complete: a clean chroot does (packaging/arch/README.md).
   arch-package:
     name: Arch packages
     needs: image
@@ -200,7 +200,7 @@ jobs:
       - name: Install the dependencies
         shell: bash
         run: |
-          deps=$(sed -n 's/^\t\(make\)\{0,1\}depends = //p' packaging/arch/*/.SRCINFO \
+          deps=$(sed -n 's/^\t\(make\|check\)\{0,1\}depends = //p' packaging/arch/*/.SRCINFO \
             | sed 's/[<>=].*//' | sort -u)
           # shellcheck disable=SC2086 # one word per package
           pacman -S --noconfirm --needed --disable-download-timeout namcap $deps

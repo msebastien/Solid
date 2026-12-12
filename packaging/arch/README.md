@@ -58,9 +58,17 @@ comes before `/usr/bin/solid` in `PATH`.
 The sources are cloned from `https://github.com/msebastien/Solid.git`. `makepkg` rewrites the `pkgver=` line of the PKGBUILD that
 it runs in: `git restore PKGBUILD` before committing, or the `.SRCINFO` check fails.
 
+## Checks
+
+`makepkg` runs `check()` between `build()` and `package()`. It installs the application into a
+scratch directory and validates the desktop entry (`desktop-file-validate`) and the AppStream
+metainfo (`appstreamcli validate --no-net`), so a broken file stops the build. It does not run the
+test suites, which need a GPU and a display (see [CI.md](../../CI.md)). `makepkg --nocheck` skips
+it, and its tools (`checkdepends`) are then not installed.
+
 ## Clean build
 
-A clean chroot is the only proof that the `makedepends` are complete: the CI image holds more
+A clean chroot is the only proof that the `makedepends` and `checkdepends` are complete: the CI image holds more
 packages than a fresh Arch install. `clean-build.sh` does it in a throwaway Arch Linux container,
 with podman (or docker), and installs nothing on your machine:
 
