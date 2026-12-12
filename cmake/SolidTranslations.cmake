@@ -1,7 +1,7 @@
-# Translations shared by both frontends: one gettext catalog, translations/po/solid.pot.
+# Translations shared by both frontends: one gettext catalog, translations/solid.pot.
 #
 # The catalog is updated by hand with the target solid-pot. Each language listed in
-# translations/po/LINGUAS is compiled to <build>/share/locale/<lang>/LC_MESSAGES/solid.mo.
+# translations/LINGUAS is compiled to <build>/share/locale/<lang>/LC_MESSAGES/solid.mo.
 # GTK reads it through gettext (Python and GtkBuilder), Qt through KI18n (QML) and gettext
 # (Python): both look under XDG_DATA_DIRS or the directory bound by the frontend.
 
@@ -14,9 +14,11 @@ set(SOLID_LOCALE_DIR "${CMAKE_BINARY_DIR}/share/locale" CACHE INTERNAL
 function(solid_add_translations out_mo_files)
     find_program(SOLID_MSGFMT msgfmt)
     find_program(SOLID_XGETTEXT xgettext)
-    set(_po_dir "${PROJECT_SOURCE_DIR}/translations/po")
+    set(_po_dir "${PROJECT_SOURCE_DIR}/translations")
     set(_mo_files "")
     if(SOLID_MSGFMT AND EXISTS "${_po_dir}/LINGUAS")
+        # Adding a language only edits LINGUAS: an existing build tree must reconfigure.
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_po_dir}/LINGUAS")
         file(STRINGS "${_po_dir}/LINGUAS" _linguas REGEX "^[^#]")
         foreach(_lang IN LISTS _linguas)
             set(_mo "${SOLID_LOCALE_DIR}/${_lang}/LC_MESSAGES/solid.mo")
@@ -37,7 +39,7 @@ function(solid_add_translations out_mo_files)
                 "-DROOT=${PROJECT_SOURCE_DIR}" "-DVERSION=${PROJECT_VERSION}"
                 -P "${PROJECT_SOURCE_DIR}/cmake/UpdatePot.cmake"
             WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
-            COMMENT "Updating translations/po/solid.pot"
+            COMMENT "Updating translations/solid.pot"
             VERBATIM)
     endif()
     set(${out_mo_files} "${_mo_files}" PARENT_SCOPE)

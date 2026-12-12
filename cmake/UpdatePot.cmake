@@ -1,4 +1,4 @@
-# Regenerates translations/po/solid.pot from translations/po/POTFILES.in. Run by the target
+# Regenerates translations/solid.pot from translations/POTFILES.in. Run by the target
 # solid-pot (cmake -P): the QML files of the Qt frontend need another xgettext language than the
 # rest, so the list is split in two passes whose catalogs are merged. msgcat is run without
 # --use-first: it would keep one occurrence of the messages that both passes found and drop the
@@ -10,7 +10,7 @@
 #     Tr.i18np("one", "%1 many", n)
 #
 # Required: XGETTEXT, MSGCAT, ROOT, VERSION.
-file(STRINGS "${ROOT}/translations/po/POTFILES.in" _entries REGEX "^[^#]")
+file(STRINGS "${ROOT}/translations/POTFILES.in" _entries REGEX "^[^#]")
 set(_other "")
 set(_qml "")
 foreach(_entry IN LISTS _entries)
@@ -21,7 +21,7 @@ foreach(_entry IN LISTS _entries)
     endif()
 endforeach()
 
-set(_work "${ROOT}/translations/po")
+set(_work "${ROOT}/translations")
 set(_common --from-code=UTF-8 --add-comments --package-name=Solid "--package-version=${VERSION}")
 execute_process(
     COMMAND "${XGETTEXT}" ${_common}

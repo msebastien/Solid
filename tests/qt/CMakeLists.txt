@@ -59,7 +59,7 @@ if(TARGET solid_qt_package)
     add_test(NAME qt.potfiles
         COMMAND ${CMAKE_COMMAND}
             "-DROOT=${PROJECT_SOURCE_DIR}"
-            "-DPOTFILES=${PROJECT_SOURCE_DIR}/translations/po/POTFILES.in"
+            "-DPOTFILES=${PROJECT_SOURCE_DIR}/translations/POTFILES.in"
             -P "${PROJECT_SOURCE_DIR}/cmake/CheckPotfiles.cmake")
     set_tests_properties(qt.potfiles PROPERTIES LABELS qt)
 

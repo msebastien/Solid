@@ -37,6 +37,6 @@ endif()
 add_test(NAME gtk.potfiles
     COMMAND ${CMAKE_COMMAND}
         "-DROOT=${PROJECT_SOURCE_DIR}"
-        "-DPOTFILES=${PROJECT_SOURCE_DIR}/translations/po/POTFILES.in"
+        "-DPOTFILES=${PROJECT_SOURCE_DIR}/translations/POTFILES.in"
         -P "${PROJECT_SOURCE_DIR}/cmake/CheckPotfiles.cmake")
 set_tests_properties(gtk.potfiles PROPERTIES LABELS gtk)
