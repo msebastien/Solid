@@ -22,6 +22,9 @@ The template is committed, and the test `pot.uptodate` (`ctest -L i18n`) fails w
 matches the sources: run the command above and commit `solid.pot` with the change to the strings.
 A change of line numbers alone does not fail it. The same command updates `STATUS.md`.
 
+A comment that starts with `TRANSLATORS:`, right above a translatable string in the code, is copied
+to the template for the translators. No other comment is.
+
 ## Add a language
 
 ```sh

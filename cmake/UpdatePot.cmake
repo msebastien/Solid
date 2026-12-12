@@ -6,6 +6,8 @@
 #
 #   Python, GtkBuilder, metainfo: _("text"), translate("text"), ngettext("one", "many", n),
 #     pgettext("context", "text"), _mark("text") (a message that is translated later)
+#   A comment that starts with "TRANSLATORS:", right above a message, goes to the translators;
+#   no other comment does.
 #   QML (read as JavaScript):     Tr.i18n("text"), Tr.i18nc("context", "text"),
 #     Tr.i18np("one", "%1 many", n)
 #
@@ -29,7 +31,7 @@ cmake_path(GET OUTPUT PARENT_PATH _work)
 cmake_path(GET OUTPUT FILENAME _name)
 set(_tmp "${_work}/.${_name}")
 file(MAKE_DIRECTORY "${_work}")
-set(_common --from-code=UTF-8 --add-comments --sort-by-file --package-name=Solid
+set(_common --from-code=UTF-8 --add-comments=TRANSLATORS: --sort-by-file --package-name=Solid
     "--package-version=${VERSION}")
 execute_process(
     COMMAND "${XGETTEXT}" ${_common} --force-po

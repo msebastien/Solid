@@ -2,9 +2,11 @@
 # code of cmake/UpdatePot.cmake, into WORK) and compares it with the committed one.
 #
 # Only what a translator sees is compared: the messages, their contexts, plural forms, flags and
-# the comments for translators. The source references (#:) and the order are not: an edit that
-# only moves a string to another line, or above another string, does not need a new catalog. The
-# header lines that change by themselves (the creation date, the version) are left out too.
+# the comments for translators (those that start with "TRANSLATORS:", see UpdatePot.cmake). The
+# source references (#:) and the order are not: an edit that only moves a string to another line,
+# or above another string, does not need a new catalog. The header lines that change by
+# themselves (the creation date, the version) are left out too. Obsolete entries (#~) are an
+# error: a template has none.
 #
 # Required: ROOT, XGETTEXT, MSGCAT, VERSION, WORK (a directory for the temporary files).
 set(OUTPUT "${WORK}/fresh.pot")
@@ -22,6 +24,12 @@ function(_normalize input output)
     file(WRITE "${output}" "${_text}")
     file(REMOVE "${output}.tmp")
 endfunction()
+
+file(READ "${ROOT}/translations/solid.pot" _raw)
+if(_raw MATCHES "(^|\n)#~ ")
+    message(FATAL_ERROR "translations/solid.pot has obsolete entries (#~): a template has none, "
+        "run `cmake --build <build> --target solid-pot` and commit it.")
+endif()
 
 _normalize("${ROOT}/translations/solid.pot" "${WORK}/committed.norm.pot")
 _normalize("${OUTPUT}" "${WORK}/fresh.norm.pot")
