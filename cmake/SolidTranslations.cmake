@@ -48,8 +48,7 @@ endfunction()
 #   Installs the catalogs that solid_add_translations() compiled (or a subset) to
 #   <datarootdir>/locale/<lang>/LC_MESSAGES/solid.mo, each language directory with mode 755. The
 #   directories and rules are the ones of the install scope (SolidInstallScope.cmake), so the
-#   caller must have called solid_install_scope() before. Without a catalog (no language is
-#   shipped yet), nothing is installed. The wheel installs none.
+#   caller must have called solid_install_scope() before. Without a catalog, nothing is installed. The wheel installs none.
 function(solid_install_translations component)
     if(SKBUILD)
         return()

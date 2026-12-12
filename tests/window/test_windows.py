@@ -75,6 +75,7 @@ def _environment(extra: dict[str, str]) -> dict[str, str]:
         and name not in ("LD_PRELOAD", "PYTHONSTARTUP")
     }
     env.setdefault("GLIBC_TUNABLES", "glibc.rtld.optional_static_tls=4096")
+    env["LANGUAGE"] = "en"  # the checks read English texts, whatever the language of the session
     env["PYTHONDONTWRITEBYTECODE"] = "1"
     env["PYTHONNOUSERSITE"] = "1"  # the apps see the system packages, never ~/.local
     env["PYTHONUNBUFFERED"] = "1"

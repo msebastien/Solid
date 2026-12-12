@@ -1,6 +1,6 @@
 # The rule that installs the translations (solid_install_translations(), cmake/SolidTranslations.
-# cmake), with a catalog that tests/install/translations compiles: this repository ships no
-# language yet. A project of its own is configured, built and installed into DESTDIR under
+# cmake), with a catalog of a made-up language that tests/install/translations compiles, so the test
+# does not depend on the languages that are shipped. A project of its own is configured, built and installed into DESTDIR under
 # umask 077.
 include("${CMAKE_CURRENT_LIST_DIR}/install_common.cmake")
 

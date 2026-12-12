@@ -52,6 +52,7 @@ check_contents() {
             required=(usr/bin/solid "usr/share/$appid/default-settings.json"
                 "usr/share/applications/$appid.desktop" "usr/share/metainfo/$appid.metainfo.xml"
                 "usr/share/icons/hicolor/scalable/apps/$appid.svg"
+                "usr/share/locale/fr/LC_MESSAGES/solid.mo"
                 "usr/lib/$appid/python/libsolid/__init__.py")
             if [[ $name == solid-viewer-gtk-git ]]; then
                 required+=("usr/share/$appid/solid.gresource")

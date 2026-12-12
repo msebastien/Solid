@@ -1,0 +1,529 @@
+# French translation of Solid.
+# This file is distributed under the same license as the Solid package.
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: Solid 0.1.0\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2026-12-12 22:30+0100\n"
+"PO-Revision-Date: 2026-12-12 22:30+0100\n"
+"Last-Translator: Solid contributors\n"
+"Language-Team: French\n"
+"Language: fr\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n > 1);\n"
+
+#: src/common/data/app.metainfo.xml.in:4 src/gtk/data/app.desktop.in:3
+msgid "Solid"
+msgstr "Solid"
+
+#: src/common/data/app.metainfo.xml.in:5 src/gtk/data/app.desktop.in:5
+msgid "View 3D models"
+msgstr "Afficher des modèles 3D"
+
+#: src/common/data/app.metainfo.xml.in:12
+msgid ""
+"Solid is a native 3D model viewer. Open a model, turn around it with the "
+"mouse or with touch, and browse the other models of the same folder like the "
+"pictures of an image viewer."
+msgstr ""
+"Solid est une visionneuse de modèles 3D native. Ouvrez un modèle, tournez "
+"autour avec la souris ou avec le toucher, et parcourez les autres modèles du "
+"même dossier comme les images d’une visionneuse d’images."
+
+#: src/common/data/app.metainfo.xml.in:16
+msgid ""
+"Lighting, an HDRI environment and the rendering quality are set in the "
+"preferences."
+msgstr ""
+"L’éclairage, un environnement HDRI et la qualité du rendu se règlent dans "
+"les préférences."
+
+#: src/common/solid_common/load_errors.py:58
+#, python-brace-format
+msgid "“{name}” was not found."
+msgstr "« {name} » est introuvable."
+
+#: src/common/solid_common/load_errors.py:60
+#, python-brace-format
+msgid "“{name}” is not a supported 3D format."
+msgstr "« {name} » n’est pas un format 3D pris en charge."
+
+#: src/common/solid_common/load_errors.py:62
+#, python-brace-format
+msgid "“{name}” has no content that can be displayed."
+msgstr "« {name} » ne contient rien qui puisse être affiché."
+
+#: src/common/solid_common/load_errors.py:64
+#, python-brace-format
+msgid "“{name}” could not be read. The previous model is shown."
+msgstr "« {name} » n’a pas pu être lu. Le modèle précédent est affiché."
+
+#: src/common/solid_common/load_errors.py:66
+#, python-brace-format
+msgid "“{name}” could not be read and nothing could be restored."
+msgstr "« {name} » n’a pas pu être lu et rien n’a pu être restauré."
+
+#: src/common/solid_common/load_errors.py:68
+#, python-brace-format
+msgid "“{name}” could not be loaded."
+msgstr "« {name} » n’a pas pu être chargé."
+
+#: src/gtk/data/app.desktop.in:4
+msgid "3D Model Viewer"
+msgstr "Visionneuse de modèles 3D"
+
+#: src/gtk/data/app.desktop.in:11
+msgid "3D;model;mesh;viewer;glTF;OBJ;STL;"
+msgstr "3D;modèle;maillage;visionneuse;glTF;OBJ;STL;"
+
+#: src/gtk/data/ui/preferences.ui:8 src/gtk/data/ui/shortcuts-dialog.ui:30
+#: src/qt/qml/PreferencesPage.qml:26 src/qt/qml/SolidWindow.qml:504
+#: src/qt/solid_qt/shortcuts.py:55
+msgid "Preferences"
+msgstr "Préférences"
+
+#: src/gtk/data/ui/preferences.ui:11
+msgid "Appearance"
+msgstr "Apparence"
+
+#: src/gtk/data/ui/preferences.ui:15 src/qt/qml/PreferencesPage.qml:73
+msgid "Background"
+msgstr "Arrière-plan"
+
+#: src/gtk/data/ui/preferences.ui:18 src/qt/qml/PreferencesPage.qml:80
+msgid "Color"
+msgstr "Couleur"
+
+#: src/gtk/data/ui/preferences.ui:19 src/qt/qml/PreferencesPage.qml:90
+msgid "Shown behind the model when no HDRI is drawn"
+msgstr "Affichée derrière le modèle lorsqu’aucune image HDRI n’est dessinée"
+
+#: src/gtk/data/ui/preferences.ui:35 src/qt/qml/PreferencesPage.qml:96
+msgid "HDRI Background"
+msgstr "Arrière-plan HDRI"
+
+#: src/gtk/data/ui/preferences.ui:36 src/qt/qml/PreferencesPage.qml:97
+msgid "How the HDRI image is drawn behind the model"
+msgstr "Comment l’image HDRI est dessinée derrière le modèle"
+
+#: src/gtk/data/ui/preferences.ui:40 src/qt/qml/PreferencesPage.qml:98
+msgid "Hidden"
+msgstr "Masqué"
+
+#: src/gtk/data/ui/preferences.ui:41 src/qt/qml/PreferencesPage.qml:98
+msgid "Visible"
+msgstr "Visible"
+
+#: src/gtk/data/ui/preferences.ui:42 src/qt/qml/PreferencesPage.qml:98
+msgid "Blurred"
+msgstr "Flou"
+
+#: src/gtk/data/ui/preferences.ui:53 src/qt/qml/PreferencesPage.qml:104
+msgid "Environment"
+msgstr "Environnement"
+
+#: src/gtk/data/ui/preferences.ui:56 src/qt/qml/PreferencesPage.qml:111
+msgid "HDRI Image"
+msgstr "Image HDRI"
+
+#: src/gtk/data/ui/preferences.ui:57 src/gtk/data/ui/preferences.ui:124
+#: src/gtk/solid_gtk/preferences.py:131 src/qt/qml/PreferencesPage.qml:36
+#: src/qt/qml/PreferencesPage.qml:165
+msgid "None"
+msgstr "Aucune"
+
+#: src/gtk/data/ui/preferences.ui:62 src/qt/qml/PreferencesPage.qml:123
+msgid "Remove the HDRI image"
+msgstr "Retirer l’image HDRI"
+
+#: src/gtk/data/ui/preferences.ui:71
+msgid "Choose…"
+msgstr "Choisir…"
+
+#: src/gtk/data/ui/preferences.ui:80 src/qt/qml/PreferencesPage.qml:132
+msgid "Light the Model"
+msgstr "Éclairer le modèle"
+
+#: src/gtk/data/ui/preferences.ui:81 src/qt/qml/PreferencesPage.qml:133
+msgid "Use the HDRI image as ambient light"
+msgstr "Utiliser l’image HDRI comme lumière ambiante"
+
+#: src/gtk/data/ui/preferences.ui:91
+msgid "Rendering"
+msgstr "Rendu"
+
+#: src/gtk/data/ui/preferences.ui:95 src/qt/qml/PreferencesPage.qml:139
+msgid "Quality"
+msgstr "Qualité"
+
+#: src/gtk/data/ui/preferences.ui:98 src/qt/qml/PreferencesPage.qml:146
+msgid "Light Intensity"
+msgstr "Intensité lumineuse"
+
+#: src/gtk/data/ui/preferences.ui:114 src/qt/qml/PreferencesPage.qml:157
+msgid "Tone Mapping"
+msgstr "Mappage tonal"
+
+#: src/gtk/data/ui/preferences.ui:120 src/qt/qml/PreferencesPage.qml:164
+msgid "Anti-aliasing"
+msgstr "Anticrénelage"
+
+#: src/gtk/data/ui/preferences.ui:136 src/qt/qml/PreferencesPage.qml:172
+msgid "Ambient Occlusion"
+msgstr "Occlusion ambiante"
+
+#: src/gtk/data/ui/preferences.ui:137 src/qt/qml/PreferencesPage.qml:173
+msgid "Darkens creases and contact areas"
+msgstr "Assombrit les creux et les zones de contact"
+
+#: src/gtk/data/ui/preferences.ui:145 src/qt/qml/PreferencesPage.qml:179
+msgid "Scene"
+msgstr "Scène"
+
+#: src/gtk/data/ui/preferences.ui:148 src/qt/qml/PreferencesPage.qml:186
+msgid "Up Axis"
+msgstr "Axe vertical"
+
+#: src/gtk/data/ui/preferences.ui:149 src/qt/qml/PreferencesPage.qml:187
+msgid "The direction that points up in the model"
+msgstr "La direction qui pointe vers le haut dans le modèle"
+
+#: src/gtk/data/ui/preferences.ui:171 src/qt/qml/PreferencesPage.qml:198
+msgid "Restore Defaults"
+msgstr "Rétablir les valeurs par défaut"
+
+#: src/gtk/data/ui/shortcuts-dialog.ui:9 src/qt/solid_qt/shortcuts.py:46
+msgid "General"
+msgstr "Général"
+
+#: src/gtk/data/ui/shortcuts-dialog.ui:12 src/qt/solid_qt/shortcuts.py:52
+msgid "Open a Model"
+msgstr "Ouvrir un modèle"
+
+#: src/gtk/data/ui/shortcuts-dialog.ui:18 src/qt/solid_qt/shortcuts.py:53
+msgid "New Window"
+msgstr "Nouvelle fenêtre"
+
+#: src/gtk/data/ui/shortcuts-dialog.ui:24 src/qt/solid_qt/shortcuts.py:54
+msgid "Close Window"
+msgstr "Fermer la fenêtre"
+
+#: src/gtk/data/ui/shortcuts-dialog.ui:36 src/qt/qml/ShortcutsPage.qml:16
+#: src/qt/qml/SolidWindow.qml:505 src/qt/solid_qt/shortcuts.py:56
+msgid "Keyboard Shortcuts"
+msgstr "Raccourcis clavier"
+
+#: src/gtk/data/ui/shortcuts-dialog.ui:42 src/qt/qml/SolidWindow.qml:458
+#: src/qt/solid_qt/shortcuts.py:57
+msgid "Quit"
+msgstr "Quitter"
+
+#: src/gtk/data/ui/shortcuts-dialog.ui:50 src/qt/solid_qt/shortcuts.py:47
+msgid "Browsing"
+msgstr "Navigation"
+
+#: src/gtk/data/ui/shortcuts-dialog.ui:53 src/gtk/data/ui/window.ui:366
+#: src/qt/qml/SolidWindow.qml:259 src/qt/qml/ViewArea.qml:201
+#: src/qt/solid_qt/shortcuts.py:58
+msgid "Previous Model"
+msgstr "Modèle précédent"
+
+#: src/gtk/data/ui/shortcuts-dialog.ui:59 src/gtk/data/ui/window.ui:385
+#: src/qt/qml/SolidWindow.qml:269 src/qt/qml/ViewArea.qml:210
+#: src/qt/solid_qt/shortcuts.py:59
+msgid "Next Model"
+msgstr "Modèle suivant"
+
+#: src/gtk/data/ui/shortcuts-dialog.ui:65 src/gtk/data/ui/window.ui:224
+#: src/qt/qml/ModelInfoDialog.qml:17 src/qt/qml/SolidWindow.qml:249
+#: src/qt/solid_qt/shortcuts.py:60
+msgid "Model Information"
+msgstr "Informations sur le modèle"
+
+#: src/gtk/data/ui/shortcuts-dialog.ui:71 src/qt/solid_qt/shortcuts.py:61
+msgid "Fullscreen"
+msgstr "Plein écran"
+
+#: src/gtk/data/ui/shortcuts-dialog.ui:79 src/qt/solid_qt/shortcuts.py:48
+msgid "View"
+msgstr "Vue"
+
+#: src/gtk/data/ui/shortcuts-dialog.ui:82
+#: src/gtk/data/ui/shortcuts-dialog.ui:159 src/qt/solid_qt/shortcuts.py:63
+#: src/qt/solid_qt/shortcuts.py:111
+msgid "Reset View"
+msgstr "Réinitialiser la vue"
+
+#: src/gtk/data/ui/shortcuts-dialog.ui:88 src/qt/solid_qt/shortcuts.py:64
+#: src/qt/solid_qt/shortcuts.py:66
+msgid "Front / Back View"
+msgstr "Vue avant / arrière"
+
+#: src/gtk/data/ui/shortcuts-dialog.ui:94 src/qt/solid_qt/shortcuts.py:68
+#: src/qt/solid_qt/shortcuts.py:70
+msgid "Right / Left View"
+msgstr "Vue de droite / de gauche"
+
+#: src/gtk/data/ui/shortcuts-dialog.ui:100 src/qt/solid_qt/shortcuts.py:72
+#: src/qt/solid_qt/shortcuts.py:78
+msgid "Top / Bottom View"
+msgstr "Vue de dessus / de dessous"
+
+#: src/gtk/data/ui/shortcuts-dialog.ui:106 src/qt/solid_qt/shortcuts.py:80
+msgid "Isometric View"
+msgstr "Vue isométrique"
+
+#: src/gtk/data/ui/shortcuts-dialog.ui:112 src/qt/solid_qt/shortcuts.py:81
+msgid "Orthographic Projection"
+msgstr "Projection orthographique"
+
+#: src/gtk/data/ui/shortcuts-dialog.ui:118 src/qt/solid_qt/shortcuts.py:82
+msgid "Show Grid"
+msgstr "Afficher la grille"
+
+#: src/gtk/data/ui/shortcuts-dialog.ui:124 src/qt/solid_qt/shortcuts.py:83
+msgid "Show Edges"
+msgstr "Afficher les arêtes"
+
+#: src/gtk/data/ui/shortcuts-dialog.ui:132 src/qt/solid_qt/shortcuts.py:49
+msgid "Mouse and Touch"
+msgstr "Souris et écran tactile"
+
+#: src/gtk/data/ui/shortcuts-dialog.ui:135 src/qt/solid_qt/shortcuts.py:87
+msgid "Orbit"
+msgstr "Orbite"
+
+#: src/gtk/data/ui/shortcuts-dialog.ui:136 src/qt/solid_qt/shortcuts.py:88
+msgid "Drag with the left button or one finger"
+msgstr "Glisser avec le bouton gauche ou un doigt"
+
+#: src/gtk/data/ui/shortcuts-dialog.ui:141 src/qt/solid_qt/shortcuts.py:93
+msgid "Pan"
+msgstr "Déplacement"
+
+#: src/gtk/data/ui/shortcuts-dialog.ui:142 src/qt/solid_qt/shortcuts.py:94
+msgid "Drag with the middle button, or Shift and the left button"
+msgstr "Glisser avec le bouton du milieu, ou Maj et le bouton gauche"
+
+#: src/gtk/data/ui/shortcuts-dialog.ui:147 src/qt/solid_qt/shortcuts.py:99
+msgid "Zoom"
+msgstr "Zoom"
+
+#: src/gtk/data/ui/shortcuts-dialog.ui:148 src/qt/solid_qt/shortcuts.py:100
+msgid "Scroll, drag with the right button, or pinch"
+msgstr "Faire défiler, glisser avec le bouton droit, ou pincer"
+
+#: src/gtk/data/ui/shortcuts-dialog.ui:153 src/qt/solid_qt/shortcuts.py:105
+msgid "Turn Around the Vertical Axis"
+msgstr "Tourner autour de l’axe vertical"
+
+#: src/gtk/data/ui/shortcuts-dialog.ui:154 src/qt/solid_qt/shortcuts.py:106
+msgid "Twist two fingers"
+msgstr "Tourner deux doigts"
+
+#: src/gtk/data/ui/shortcuts-dialog.ui:160 src/qt/solid_qt/shortcuts.py:112
+msgid "Double-click"
+msgstr "Double-clic"
+
+#: src/gtk/data/ui/window.ui:11 src/qt/qml/SolidWindow.qml:426
+msgid "_New Window"
+msgstr "_Nouvelle fenêtre"
+
+#: src/gtk/data/ui/window.ui:17 src/qt/qml/SolidWindow.qml:434
+msgid "_Preferences"
+msgstr "_Préférences"
+
+#: src/gtk/data/ui/window.ui:21 src/qt/qml/SolidWindow.qml:442
+msgid "_Keyboard Shortcuts"
+msgstr "Raccourcis _clavier"
+
+#: src/gtk/data/ui/window.ui:25 src/qt/qml/SolidWindow.qml:451
+msgid "_About Solid"
+msgstr "À propos de _Solid"
+
+#: src/gtk/data/ui/window.ui:34 src/qt/qml/SolidWindow.qml:330
+msgid "Standard _Views"
+msgstr "Vues _standard"
+
+#: src/gtk/data/ui/window.ui:36 src/qt/qml/SolidWindow.qml:287
+msgid "_Front"
+msgstr "_Avant"
+
+#: src/gtk/data/ui/window.ui:41 src/qt/qml/SolidWindow.qml:293
+msgid "_Back"
+msgstr "A_rrière"
+
+#: src/gtk/data/ui/window.ui:46 src/qt/qml/SolidWindow.qml:299
+msgid "_Left"
+msgstr "_Gauche"
+
+#: src/gtk/data/ui/window.ui:51 src/qt/qml/SolidWindow.qml:305
+msgid "_Right"
+msgstr "_Droite"
+
+#: src/gtk/data/ui/window.ui:56 src/qt/qml/SolidWindow.qml:311
+msgid "_Top"
+msgstr "D_essus"
+
+#: src/gtk/data/ui/window.ui:61 src/qt/qml/SolidWindow.qml:317
+msgid "_Bottom"
+msgstr "Dess_ous"
+
+#: src/gtk/data/ui/window.ui:66 src/qt/qml/SolidWindow.qml:323
+msgid "_Isometric"
+msgstr "_Isométrique"
+
+#: src/gtk/data/ui/window.ui:72 src/qt/qml/SolidWindow.qml:337
+msgid "_Reset View"
+msgstr "_Réinitialiser la vue"
+
+#: src/gtk/data/ui/window.ui:78 src/qt/qml/SolidWindow.qml:347
+msgid "_Orthographic Projection"
+msgstr "Projection _orthographique"
+
+#: src/gtk/data/ui/window.ui:82 src/qt/qml/SolidWindow.qml:362
+msgid "Show _Grid"
+msgstr "Afficher la _grille"
+
+#: src/gtk/data/ui/window.ui:86 src/qt/qml/SolidWindow.qml:377
+msgid "Show _Edges"
+msgstr "Afficher les _arêtes"
+
+#: src/gtk/data/ui/window.ui:92 src/qt/qml/SolidWindow.qml:392
+msgid "_Fullscreen"
+msgstr "_Plein écran"
+
+#: src/gtk/data/ui/window.ui:199 src/qt/qml/SolidWindow.qml:231
+msgid "_Open"
+msgstr "_Ouvrir"
+
+#: src/gtk/data/ui/window.ui:202 src/qt/qml/SolidWindow.qml:232
+msgid "Open a 3D model"
+msgstr "Ouvrir un modèle 3D"
+
+#: src/gtk/data/ui/window.ui:210
+msgid "Main Menu"
+msgstr "Menu principal"
+
+#: src/gtk/data/ui/window.ui:217 src/qt/qml/SolidWindow.qml:408
+msgid "View Options"
+msgstr "Options d’affichage"
+
+#: src/gtk/data/ui/window.ui:236 src/qt/qml/ModelInfoDialog.qml:23
+msgid "File"
+msgstr "Fichier"
+
+#: src/gtk/data/ui/window.ui:245 src/qt/qml/ModelInfoDialog.qml:30
+msgid "Folder"
+msgstr "Dossier"
+
+#: src/gtk/data/ui/window.ui:254 src/qt/qml/ModelInfoDialog.qml:37
+msgid "Points"
+msgstr "Points"
+
+#: src/gtk/data/ui/window.ui:262 src/qt/qml/ModelInfoDialog.qml:41
+msgid "Cells"
+msgstr "Cellules"
+
+#: src/gtk/data/ui/window.ui:270 src/qt/qml/ModelInfoDialog.qml:45
+msgid "Objects"
+msgstr "Objets"
+
+#: src/gtk/data/ui/window.ui:278 src/qt/qml/ModelInfoDialog.qml:49
+msgid "Files"
+msgstr "Fichiers"
+
+#: src/gtk/data/ui/window.ui:301 src/qt/qml/SolidWindow.qml:578
+msgid "Open a 3D Model"
+msgstr "Ouvrir un modèle 3D"
+
+#: src/gtk/data/ui/window.ui:302 src/qt/qml/SolidWindow.qml:579
+msgid "Drop a file here or choose one to view it."
+msgstr "Déposez un fichier ici ou choisissez-en un pour l’afficher."
+
+#: src/gtk/data/ui/window.ui:305 src/qt/qml/SolidWindow.qml:241
+msgid "_Open…"
+msgstr "_Ouvrir…"
+
+#: src/gtk/data/ui/window.ui:350 src/gtk/solid_gtk/window.py:445
+#: src/qt/qml/SolidWindow.qml:54 src/qt/qml/ViewArea.qml:75
+msgid "Loading…"
+msgstr "Chargement…"
+
+#. the dialog below runs its own event loop
+#: src/gtk/data/ui/window.ui:404 src/qt/qml/SolidWindow.qml:588
+#: src/qt/solid_qt/application.py:228
+msgid "OpenGL 3.2 Is Required"
+msgstr "OpenGL 3.2 est nécessaire"
+
+#: src/gtk/solid_gtk/application.py:129 src/qt/solid_qt/backend.py:263
+#, python-brace-format
+msgid "Preferences could not be saved: {error}"
+msgstr "Les préférences n’ont pas pu être enregistrées : {error}"
+
+#: src/gtk/solid_gtk/application.py:246 src/qt/solid_qt/backend.py:280
+msgid "A native 3D model viewer"
+msgstr "Une visionneuse de modèles 3D native"
+
+#: src/gtk/solid_gtk/preferences.py:212 src/qt/qml/PreferencesPage.qml:66
+msgid "Choose an HDRI Image"
+msgstr "Choisir une image HDRI"
+
+#: src/gtk/solid_gtk/preferences.py:214
+msgid "HDRI Images"
+msgstr "Images HDRI"
+
+#: src/gtk/solid_gtk/window.py:220 src/qt/qml/SolidWindow.qml:482
+msgid "Open 3D Model"
+msgstr "Ouvrir un modèle 3D"
+
+#: src/gtk/solid_gtk/window.py:224
+msgid "3D Models"
+msgstr "Modèles 3D"
+
+#: src/gtk/solid_gtk/window.py:228
+msgid "All Files"
+msgstr "Tous les fichiers"
+
+#: src/gtk/solid_gtk/window.py:256 src/qt/qml/SolidWindow.qml:115
+msgid "Only files on this computer can be opened."
+msgstr "Seuls les fichiers de cet ordinateur peuvent être ouverts."
+
+#: src/qt/qml/AboutSolidPage.qml:20 src/qt/qml/SolidWindow.qml:506
+msgid "About Solid"
+msgstr "À propos de Solid"
+
+#: src/qt/qml/AboutSolidPage.qml:66
+msgid "Debug Information"
+msgstr "Informations de débogage"
+
+#: src/qt/solid_qt/shortcuts.py:62
+msgid "Leave Fullscreen"
+msgstr "Quitter le plein écran"
+
+#: src/qt/solid_qt/shortcuts.py:64
+msgid "Front View"
+msgstr "Vue avant"
+
+#: src/qt/solid_qt/shortcuts.py:66
+msgid "Back View"
+msgstr "Vue arrière"
+
+#: src/qt/solid_qt/shortcuts.py:68
+msgid "Right View"
+msgstr "Vue de droite"
+
+#: src/qt/solid_qt/shortcuts.py:70
+msgid "Left View"
+msgstr "Vue de gauche"
+
+#: src/qt/solid_qt/shortcuts.py:72
+msgid "Top View"
+msgstr "Vue de dessus"
+
+#: src/qt/solid_qt/shortcuts.py:76
+msgid "Bottom View"
+msgstr "Vue de dessous"

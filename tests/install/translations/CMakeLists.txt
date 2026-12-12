@@ -1,7 +1,7 @@
-# A project of its own to test the installation of translations: this repository ships no
-# language yet, so none of its rules would run. It uses the real modules, with a catalog of a
-# made-up language (translations), and is configured, built and installed by
-# ../test_translations.cmake. SOLID_REPOSITORY is the root of the repository.
+# A project of its own to test the installation of translations apart from the languages that
+# are shipped. It uses the real modules, with a catalog of a made-up language (translations),
+# and is configured, built and installed by ../test_translations.cmake. SOLID_REPOSITORY is the
+# root of the repository.
 cmake_minimum_required(VERSION 3.28)
 project(SolidTranslationsTest LANGUAGES NONE)
 

@@ -23,8 +23,8 @@ Both frontends offer the same features:
 - Model information, keyboard shortcuts and About pages.
 - Several windows. Preferences and window state are kept between sessions, and are shared by the
   two frontends.
-- Translations through one gettext catalog, `translations/solid.pot` (no language is shipped
-  yet).
+- Translations through one gettext catalog, `translations/solid.pot`. French is the first
+  language shipped.
 
 ## Repository layout
 
@@ -409,7 +409,7 @@ The prefix is decided when `cmake --install` runs, not at configure time:
 | Desktop entry | `share/applications/<app ID>.desktop` |
 | Metainfo | `share/metainfo/<app ID>.metainfo.xml` |
 | Icons | `share/icons/hicolor/scalable/apps/<app ID>.svg`, `share/icons/hicolor/symbolic/apps/<app ID>-symbolic.svg` |
-| Translations (none shipped yet) | `share/locale/<lang>/LC_MESSAGES/solid.mo` |
+| Translations | `share/locale/<lang>/LC_MESSAGES/solid.mo` |
 
 The launcher, `_config.py` and the desktop entry are generated when `cmake --install` runs, with
 the absolute paths of the prefix chosen then. The desktop entry starts the installed launcher.
