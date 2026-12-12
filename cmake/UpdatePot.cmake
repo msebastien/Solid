@@ -9,7 +9,11 @@
 #   QML (read as JavaScript):     Tr.i18n("text"), Tr.i18nc("context", "text"),
 #     Tr.i18np("one", "%1 many", n)
 #
-# Required: XGETTEXT, ROOT, VERSION.
+# Required: XGETTEXT, ROOT, VERSION. Optional: OUTPUT, the catalog to write (default
+# translations/solid.pot); cmake/CheckPotUpToDate.cmake sets it to compare with the committed one.
+if(NOT DEFINED OUTPUT)
+    set(OUTPUT "${ROOT}/translations/solid.pot")
+endif()
 file(STRINGS "${ROOT}/translations/POTFILES.in" _entries REGEX "^[^#]")
 set(_other "")
 set(_qml "")
@@ -21,8 +25,10 @@ foreach(_entry IN LISTS _entries)
     endif()
 endforeach()
 
-set(_work "${ROOT}/translations")
-set(_tmp "${_work}/.solid.pot")
+cmake_path(GET OUTPUT PARENT_PATH _work)
+cmake_path(GET OUTPUT FILENAME _name)
+set(_tmp "${_work}/.${_name}")
+file(MAKE_DIRECTORY "${_work}")
 set(_common --from-code=UTF-8 --add-comments --sort-by-file --package-name=Solid
     "--package-version=${VERSION}")
 execute_process(
@@ -47,4 +53,4 @@ if(_qml)
         message(FATAL_ERROR "xgettext failed on the QML files")
     endif()
 endif()
-file(RENAME "${_tmp}" "${_work}/solid.pot")
+file(RENAME "${_tmp}" "${OUTPUT}")
