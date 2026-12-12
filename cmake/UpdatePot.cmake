@@ -1,15 +1,15 @@
 # Regenerates translations/solid.pot from translations/POTFILES.in. Run by the target
 # solid-pot (cmake -P): the QML files of the Qt frontend need another xgettext language than the
-# rest, so the list is split in two passes whose catalogs are merged. msgcat is run without
-# --use-first: it would keep one occurrence of the messages that both passes found and drop the
-# source references of the other (there are no translations whose text could conflict).
+# rest, so the list is split in two passes. The second one adds to the catalog of the first
+# (--join-existing), which keeps a single header and the source references of both passes. The
+# result is written to a temporary file and moved over solid.pot only when both passes succeed.
 #
 #   Python, GtkBuilder, metainfo: _("text"), translate("text"), ngettext("one", "many", n),
 #     _mark("text") (a message that is translated later)
 #   QML (read as JavaScript):     Tr.i18n("text"), Tr.i18nc("context", "text"),
 #     Tr.i18np("one", "%1 many", n)
 #
-# Required: XGETTEXT, MSGCAT, ROOT, VERSION.
+# Required: XGETTEXT, ROOT, VERSION.
 file(STRINGS "${ROOT}/translations/POTFILES.in" _entries REGEX "^[^#]")
 set(_other "")
 set(_qml "")
@@ -22,34 +22,28 @@ foreach(_entry IN LISTS _entries)
 endforeach()
 
 set(_work "${ROOT}/translations")
-set(_common --from-code=UTF-8 --add-comments --package-name=Solid "--package-version=${VERSION}")
+set(_tmp "${_work}/.solid.pot")
+set(_common --from-code=UTF-8 --add-comments --sort-by-file --package-name=Solid
+    "--package-version=${VERSION}")
 execute_process(
-    COMMAND "${XGETTEXT}" ${_common}
+    COMMAND "${XGETTEXT}" ${_common} --force-po
         --keyword=_ --keyword=_mark --keyword=translate --keyword=ngettext:1,2
-        -o "${_work}/.solid-main.pot" ${_other}
+        -o "${_tmp}" ${_other}
     WORKING_DIRECTORY "${ROOT}" RESULT_VARIABLE _result)
 if(NOT _result EQUAL 0)
+    file(REMOVE "${_tmp}")
     message(FATAL_ERROR "xgettext failed on the Python and UI files")
 endif()
 
 if(_qml)
     execute_process(
-        COMMAND "${XGETTEXT}" ${_common} -L JavaScript --keyword=
+        COMMAND "${XGETTEXT}" ${_common} --join-existing -L JavaScript --keyword=
             --keyword=i18n:1 --keyword=i18nc:1c,2 --keyword=i18np:1,2
-            -o "${_work}/.solid-qml.pot" ${_qml}
+            -o "${_tmp}" ${_qml}
         WORKING_DIRECTORY "${ROOT}" RESULT_VARIABLE _result)
     if(NOT _result EQUAL 0)
+        file(REMOVE "${_tmp}")
         message(FATAL_ERROR "xgettext failed on the QML files")
     endif()
-    execute_process(
-        COMMAND "${MSGCAT}" --sort-by-file
-            -o "${_work}/solid.pot" "${_work}/.solid-main.pot" "${_work}/.solid-qml.pot"
-        WORKING_DIRECTORY "${ROOT}" RESULT_VARIABLE _result)
-    file(REMOVE "${_work}/.solid-main.pot" "${_work}/.solid-qml.pot")
-else()
-    file(RENAME "${_work}/.solid-main.pot" "${_work}/solid.pot")
-    set(_result 0)
 endif()
-if(NOT _result EQUAL 0)
-    message(FATAL_ERROR "msgcat failed")
-endif()
+file(RENAME "${_tmp}" "${_work}/solid.pot")
