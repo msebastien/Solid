@@ -164,6 +164,29 @@ file(READ "${_work}/po/xx.po" _po)
 string(REPLACE "\nmsgid \"Fish &\\n  chips\"\nmsgstr \"Poisson & frites\"\n" "" _po "${_po}")
 file(WRITE "${_work}/po/xx.po" "${_po}")
 
+# Only what msgfmt merges counts: a language that LINGUAS does not list, and a fuzzy entry, may
+# hold a "&" in a message of the template (README.md of translations/ says they are not merged).
+file(READ "${_work}/po/xx.po" _po)
+string(REPLACE "msgstr \"Ouvrir un modèle xx\"" "msgstr \"A & B\"" _unlisted "${_po}")
+file(WRITE "${_work}/po/de.po" "${_unlisted}")
+_translate_file("${SOLID_MSGFMT}" xml "${_template}" "${_work}/unlisted/out.xml")
+file(REMOVE "${_work}/po/de.po")
+if(NOT _result EQUAL 0)
+    message(FATAL_ERROR "a language that LINGUAS does not list was refused: ${_output}")
+endif()
+string(REPLACE "msgid \"Open a made-up model\"" "#, fuzzy\nmsgid \"Open a made-up model\"" _fuzzy "${_po}")
+string(REPLACE "msgstr \"Ouvrir un modèle xx\"" "msgstr \"A & B\"" _fuzzy "${_fuzzy}")
+file(WRITE "${_work}/po/xx.po" "${_fuzzy}")
+_translate_file("${SOLID_MSGFMT}" xml "${_template}" "${_work}/fuzzy/out.xml")
+file(WRITE "${_work}/po/xx.po" "${_po}")
+if(NOT _result EQUAL 0)
+    message(FATAL_ERROR "a fuzzy entry was refused: ${_output}")
+endif()
+file(READ "${_work}/fuzzy/out.xml" _merged)
+if(_merged MATCHES "A &" OR _merged MATCHES "A  B")
+    message(FATAL_ERROR "msgfmt merged a fuzzy entry: ${_merged}")
+endif()
+
 # A message that is not in the template may have one (the windows do: Qt mnemonics), as may a
 # desktop entry.
 file(APPEND "${_work}/po/xx.po" "\nmsgid \"Save & close\"\nmsgstr \"Fermer & sauver\"\n")

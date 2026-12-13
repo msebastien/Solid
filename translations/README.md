@@ -53,7 +53,8 @@ a `@PLACEHOLDER@` that the template does not have as many times is refused: the 
 in. A `&` in the translation of a text of the metainfo is refused too, before msgfmt runs: `msgfmt
 --xml` deletes it without a word (`R&D` becomes `RD`) or leaves it unescaped, and an entity
 (`&amp;`) would show as it is in the desktop entry, which shares most of these messages. Write the
-text without it. A message that is only in the windows may have one. Only the strings that a `.po` file
+text without it. A message that is only in the windows may have one, and so may a fuzzy entry or
+a language that `LINGUAS` does not list: none of them is merged. Only the strings that a `.po` file
 translates are merged (not a fuzzy or an empty one). The metainfo template is configured first,
 and its copy is named `*.metainfo.xml.in` because msgfmt finds the rules by the name of the file.
 
