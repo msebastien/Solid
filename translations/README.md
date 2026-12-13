@@ -41,13 +41,17 @@ metainfo needs a check on the CI image and a machine with the other packages.
 
 They are not read from a catalog at run time: at build time, `msgfmt` merges the translations of
 every language of `LINGUAS` into them (`Name[fr]=` lines for the desktop entry, `xml:lang="fr"`
-elements for the metainfo), once for the file of the build tree and once for the file that is
-installed. Only the GTK desktop entry is in `POTFILES.in`: the Qt one must have the same `Name`,
+elements for the metainfo). The desktop entry is built twice, for the build tree and for the file
+that the install completes; the metainfo once. Only the GTK desktop entry is in `POTFILES.in`: the Qt one must have the same `Name`,
 `GenericName`, `Comment` and `Keywords` lines (the test `potfiles` checks it). The rule is `solid_translate_file()` in `cmake/SolidTranslations.cmake`, and the work is
 done by `cmake/TranslateFile.cmake`. msgfmt reads the `.po` files and `LINGUAS` of this directory
 itself, which is why a comment of `LINGUAS` must be a line of its own. Without `msgfmt`, or
-without a language, the files are copies of the templates, in English. A translation that holds
-a `@PLACEHOLDER@` is refused: the build fills those in. Only the strings that a `.po` file
+without a language, the files are copies of the templates, in English. With `msgfmt` but without
+any ITS rule for `*.metainfo.xml` (neither `appstream` nor gettext ships one), the build fails with
+"cannot locate ITS rules": install `appstream`. A translation that holds
+a `@PLACEHOLDER@` that the template does not have as many times is refused: the build fills those
+in. A bare `&` is refused too in the metainfo, because msgfmt does not escape it: leave it out of the
+messages that the desktop entry and the metainfo share (or write the text without it). Only the strings that a `.po` file
 translates are merged (not a fuzzy or an empty one). The metainfo template is configured first,
 and its copy is named `*.metainfo.xml.in` because msgfmt finds the rules by the name of the file.
 
