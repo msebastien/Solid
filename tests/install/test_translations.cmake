@@ -144,6 +144,26 @@ _expect_refused(xml "${_template}" "Ouvrir un modèle xx" "Ouvrir & voir <3D>" "
 _expect_refused(xml "${_template}" "Ouvrir un modèle xx" "Ouvrir &amp; voir" "${_ampersand}")
 _expect_refused(xml "${_template}" "n’existe que pour" "n’existe que &#38; pour" "${_ampersand}")
 
+# The text of the template may write the "&" as an entity, and the message may be wrapped or hold
+# escapes of the .po format: it is still the text of the template.
+file(WRITE "${_work}/entity.metainfo.xml.in" "<component>\n  <summary>Fish &amp;\n    chips</summary>\n</component>\n")
+file(APPEND "${_work}/po/xx.po" "\nmsgid \"\"\n\"Fish & \"\n\"chips\"\nmsgstr \"\"\n\"Poisson & \"\n\"frites\"\n")
+_translate_file("${SOLID_MSGFMT}" xml "${_work}/entity.metainfo.xml.in" "${_work}/entity/out.xml")
+if(_result EQUAL 0 OR NOT _output MATCHES "${_ampersand}")
+    message(FATAL_ERROR "a \"&\" in a wrapped message of an entity was not refused (${_result}): ${_output}")
+endif()
+file(READ "${_work}/po/xx.po" _po)
+string(REPLACE "\nmsgid \"\"\n\"Fish & \"\n\"chips\"\nmsgstr \"\"\n\"Poisson & \"\n\"frites\"\n" "" _po "${_po}")
+file(WRITE "${_work}/po/xx.po" "${_po}")
+file(APPEND "${_work}/po/xx.po" "\nmsgid \"Fish &\\n  chips\"\nmsgstr \"Poisson & frites\"\n")
+_translate_file("${SOLID_MSGFMT}" xml "${_work}/entity.metainfo.xml.in" "${_work}/entity/out.xml")
+if(_result EQUAL 0 OR NOT _output MATCHES "${_ampersand}")
+    message(FATAL_ERROR "a \"&\" in a message with an escape was not refused (${_result}): ${_output}")
+endif()
+file(READ "${_work}/po/xx.po" _po)
+string(REPLACE "\nmsgid \"Fish &\\n  chips\"\nmsgstr \"Poisson & frites\"\n" "" _po "${_po}")
+file(WRITE "${_work}/po/xx.po" "${_po}")
+
 # A message that is not in the template may have one (the windows do: Qt mnemonics), as may a
 # desktop entry.
 file(APPEND "${_work}/po/xx.po" "\nmsgid \"Save & close\"\nmsgstr \"Fermer & sauver\"\n")
