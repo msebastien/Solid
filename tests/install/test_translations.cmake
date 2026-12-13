@@ -96,6 +96,9 @@ function(_translate_file msgfmt type template output)
             "-DPO_DIR=${_work}/po" "-DOUTPUT=${output}"
             -P "${SOLID_SOURCE_DIR}/cmake/TranslateFile.cmake"
         RESULT_VARIABLE _result OUTPUT_VARIABLE _output ERROR_VARIABLE _output)
+    # CMake wraps a long message at a column that depends on the paths in it: the checks below
+    # look for words, whatever line they ended up on.
+    string(REGEX REPLACE "[ \t\r\n]+" " " _output "${_output}")
     set(_result "${_result}" PARENT_SCOPE)
     set(_output "${_output}" PARENT_SCOPE)
 endfunction()
@@ -213,6 +216,7 @@ function(_read_linguas content out_result out_text)
     execute_process(COMMAND "${CMAKE_COMMAND}" "-DLINGUAS_FILE=${SOLID_SCRATCH}/LINGUAS"
             -P "${_linguas_script}"
         RESULT_VARIABLE _result OUTPUT_VARIABLE _output ERROR_VARIABLE _output)
+    string(REGEX REPLACE "[ \t\r\n]+" " " _output "${_output}")
     set(${out_result} "${_result}" PARENT_SCOPE)
     set(${out_text} "${_output}" PARENT_SCOPE)
 endfunction()
