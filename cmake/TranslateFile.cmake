@@ -14,10 +14,11 @@
 # translated line, and no validator notices, so such a result is refused here.
 #
 # For an XML file, a "&" in the translation of a text of the template is refused as well, before
-# msgfmt runs: it deletes a bare "&" without a word ("R&D" gives "RD", "A & B" gives "A  B"), and
+# msgfmt runs, in the languages of LINGUAS and in the entries that msgfmt merges (not a fuzzy one): it deletes a bare "&" without a word ("R&D" gives "RD", "A & B" gives "A  B"), and
 # writes it unescaped when something follows that it cannot parse, which is not XML. An entity
 # written by hand does not help: the message is shared with the desktop entry, which has no
 # entities, and shows "&amp;" as it is. So no form of "&" is right in these messages.
+include("${CMAKE_CURRENT_LIST_DIR}/Linguas.cmake")
 unset(ENV{LINGUAS}) # it would replace the file for msgfmt, and give no translation, without a word
 cmake_path(GET OUTPUT PARENT_PATH _directory)
 file(MAKE_DIRECTORY "${_directory}")
@@ -31,7 +32,8 @@ if(MSGFMT STREQUAL "")
 else()
     if(TYPE STREQUAL "xml")
         # The text of the template, as one line with no space around a tag: a message of the
-        # template is then found as ">msgid<", whatever the layout of its paragraph.
+        # template is then found as ">msgid<", whatever the layout of its paragraph. A message
+        # that has inline markup (<em>) around its text is not found: the metainfo has none.
         string(REGEX REPLACE "[ \t\r\n]+" " " _flat "${_template}")
         string(REPLACE "> " ">" _flat "${_flat}")
         string(REPLACE " <" "<" _flat "${_flat}")
@@ -41,8 +43,9 @@ else()
         string(REPLACE "&quot;" "\"" _flat "${_flat}")
         string(REPLACE "&apos;" "'" _flat "${_flat}")
         string(REPLACE "&amp;" "&" _flat "${_flat}")
-        file(GLOB _po_files "${PO_DIR}/*.po")
-        foreach(_po IN LISTS _po_files)
+        solid_read_linguas(_languages "${PO_DIR}/LINGUAS")
+        foreach(_language IN LISTS _languages)
+            set(_po "${PO_DIR}/${_language}.po")
             file(READ "${_po}" _catalog)
             string(REPLACE "\r" "" _catalog "${_catalog}")
             string(APPEND _catalog "\n")
@@ -53,8 +56,15 @@ else()
                 string(FIND "${_catalog}" "${CMAKE_MATCH_0}" _at)
                 string(LENGTH "${CMAKE_MATCH_0}" _length)
                 math(EXPR _after "${_at} + ${_length}")
+                string(SUBSTRING "${_catalog}" 0 ${_at} _before)
                 string(SUBSTRING "${_catalog}" ${_after} -1 _catalog)
                 if(NOT _msgstr MATCHES "&")
+                    continue()
+                endif()
+                # The comments of the entry are the last paragraph before it: msgfmt does not
+                # merge a fuzzy one, so a "&" in it does no harm.
+                string(REGEX REPLACE "^.*\n\n" "" _comments "${_before}")
+                if(_comments MATCHES "(^|\n)#,[^\n]*fuzzy")
                     continue()
                 endif()
                 string(REGEX REPLACE "\"\n\"" "" _msgid "${_msgid}")
