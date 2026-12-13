@@ -3,9 +3,9 @@
 # nightly.yml). It can be run by hand on a package file:
 #
 #   check_arch_packages.sh contents <package file> [<build path that must not leak>...]
-#   check_arch_packages.sh translations <package file>   # only the translated desktop entry
-#                                                          # and metainfo (part of `contents`)
-#   check_arch_packages.sh paths <package file>    # the installed files, one per line
+#   check_arch_packages.sh translations <package file>  # only the translated desktop entry
+#                                                         # and metainfo (part of `contents`)
+#   check_arch_packages.sh paths <package file>          # the installed files, one per line
 #
 # `contents` fails unless the package holds only the files that it is meant to hold (the layout
 # table of packaging/arch/README.md), holds the ones that make it work, installs nothing under
@@ -37,11 +37,17 @@ package_name() {
 # The desktop entry and the metainfo carry the translations of the language that the package ships
 # (msgfmt --desktop and --xml at build time).
 check_translations() {
-    local package=$1 name
+    local package=$1 name desktop metainfo
     name=$(package_name "$package")
-    bsdtar -xOf "$package" "usr/share/applications/$appid.desktop" | grep -q '^Comment\[fr\]=' \
+    # Read whole first: grep -q stops at its first match, and under pipefail a bsdtar that is
+    # still writing would then fail the pipeline (SIGPIPE) for a correct package.
+    desktop=$(bsdtar -xOf "$package" "usr/share/applications/$appid.desktop") \
+        || die "$name holds no desktop entry"
+    metainfo=$(bsdtar -xOf "$package" "usr/share/metainfo/$appid.metainfo.xml") \
+        || die "$name holds no metainfo"
+    grep -q '^Comment\[fr\]=' <<< "$desktop" \
         || die "$name: the desktop entry holds no French translation"
-    bsdtar -xOf "$package" "usr/share/metainfo/$appid.metainfo.xml" | grep -q 'xml:lang="fr"' \
+    grep -q 'xml:lang="fr"' <<< "$metainfo" \
         || die "$name: the metainfo holds no French translation"
     echo "$name: the desktop entry and the metainfo hold the French translation"
 }

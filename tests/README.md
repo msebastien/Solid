@@ -381,9 +381,14 @@ ctest --test-dir build -L install --no-tests=error --output-on-failure
   `share/locale/<lang>/LC_MESSAGES` with the right modes and manifest. The same project translates
   a metainfo file and a desktop entry with `solid_translate_file()`: the installed files must hold
   the made-up language next to the original text, and `appstreamcli` and `desktop-file-validate`
-  must accept them. Two runs of
-  `cmake/TranslateFile.cmake` by hand check that a translation holding a `@PLACEHOLDER@` is refused
-  and leaves no file, and that without `msgfmt` the output is a copy of the template. Needs `msgfmt`.
+  must accept them. Runs of `cmake/TranslateFile.cmake` by hand check that without `msgfmt` the
+  output is a copy of the template, and that a translation is refused (and leaves no file) when it
+  has a `@PLACEHOLDER@` that the template does not have as many times (also in a desktop entry that
+  holds one itself), or a `&` in a text of the metainfo (`R&D`, `A & B`, an entity, a wrapped or
+  escaped message, an entity in the template). A `&` in a language that `LINGUAS` does not list, in
+  a fuzzy entry or in a message of the windows is accepted. `Linguas.cmake` is read the way msgfmt
+  reads `LINGUAS` (comments that hold `[` or `;`, CRLF, tabs) and refuses a comment that is not on
+  a line of its own. Needs `msgfmt`.
 - `install.consumer`: a separate project builds against the installed tree with
   `find_package(Solid)` and with `pkg-config`, and runs. The frontends do not use the `Development`
   component: this keeps it working for a program that embeds libsolid. It checks that the package reports the
