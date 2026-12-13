@@ -90,9 +90,9 @@ file(MAKE_DIRECTORY "${_work}/po")
 set(_template "${CMAKE_CURRENT_LIST_DIR}/translations/data/test.metainfo.xml.in")
 file(COPY "${CMAKE_CURRENT_LIST_DIR}/translations/translations/LINGUAS"
     "${CMAKE_CURRENT_LIST_DIR}/translations/translations/xx.po" DESTINATION "${_work}/po")
-function(_translate_file msgfmt output)
+function(_translate_file msgfmt type template output)
     execute_process(
-        COMMAND "${CMAKE_COMMAND}" "-DMSGFMT=${msgfmt}" -DTYPE=xml "-DTEMPLATE=${_template}"
+        COMMAND "${CMAKE_COMMAND}" "-DMSGFMT=${msgfmt}" "-DTYPE=${type}" "-DTEMPLATE=${template}"
             "-DPO_DIR=${_work}/po" "-DOUTPUT=${output}"
             -P "${SOLID_SOURCE_DIR}/cmake/TranslateFile.cmake"
         RESULT_VARIABLE _result OUTPUT_VARIABLE _output ERROR_VARIABLE _output)
@@ -101,23 +101,45 @@ function(_translate_file msgfmt output)
 endfunction()
 
 # Without msgfmt (or without a language) the output is a copy of the template.
-_translate_file("" "${_work}/copy/out.xml")
+_translate_file("" xml "${_template}" "${_work}/copy/out.xml")
 file(READ "${_template}" _original)
 file(READ "${_work}/copy/out.xml" _copy)
 if(NOT _result EQUAL 0 OR NOT _copy STREQUAL _original)
     message(FATAL_ERROR "the fallback is not a copy of the template: ${_output}")
 endif()
 
-# A translation that holds a placeholder is refused, and leaves no file: configure_file would
-# empty it and the install would fail on it, and no validator notices.
+# A translation that makes a placeholder appear where the template has fewer of it is refused,
+# and leaves no file: configure_file would empty it, or the build would fill it in in the middle of
+# a translated line, and no validator notices. The desktop template holds @LAUNCHER@ itself (the
+# real ones hold @SOLID_MIME_TYPES@ and, for the install, @SOLID_LAUNCHER@): a name check alone
+# would let a translation copy it.
+file(WRITE "${_work}/desktop.in" "[Desktop Entry]\nName=Open\nComment=Open a made-up model\nExec=@LAUNCHER@ %F\n")
+function(_expect_refused type template current translation pattern)
+    file(READ "${_work}/po/xx.po" _po)
+    string(REPLACE "msgstr \"${current}\"" "msgstr \"${translation}\"" _po "${_po}")
+    file(WRITE "${_work}/po/xx.po" "${_po}")
+    file(REMOVE_RECURSE "${_work}/guard")
+    _translate_file("${SOLID_MSGFMT}" "${type}" "${template}" "${_work}/guard/out")
+    if(_result EQUAL 0 OR NOT _output MATCHES "${pattern}")
+        message(FATAL_ERROR "'${translation}' was not refused (${_result}): ${_output}")
+    endif()
+    if(EXISTS "${_work}/guard/out" OR EXISTS "${_work}/guard/out.tmp")
+        message(FATAL_ERROR "a refused translation left a file behind")
+    endif()
+    file(READ "${_work}/po/xx.po" _po)
+    string(REPLACE "msgstr \"${translation}\"" "msgstr \"${current}\"" _po "${_po}")
+    file(WRITE "${_work}/po/xx.po" "${_po}")
+endfunction()
+_expect_refused(xml "${_template}" "Ouvrir xx" "Ouvrir @SOLID_APP_ID@" "a translation holds @SOLID_APP_ID@")
+_expect_refused(desktop "${_work}/desktop.in" "Ouvrir xx" "Ouvrir @LAUNCHER@" "a translation holds @LAUNCHER@")
+# msgfmt --xml escapes < and > but writes a bare & as it is (in a summary: in a name it drops it).
+_expect_refused(xml "${_template}" "Ouvrir un modèle xx" "Ouvrir & voir <3D>" "not an XML entity")
+# An entity that the translator wrote is fine, and so is a template without any translation.
 file(READ "${_work}/po/xx.po" _po)
-string(REPLACE "msgstr \"Ouvrir xx\"" "msgstr \"Ouvrir @SOLID_APP_ID@\"" _po "${_po}")
+string(REPLACE "msgstr \"Ouvrir un modèle xx\"" "msgstr \"Ouvrir &amp; voir\"" _po "${_po}")
 file(WRITE "${_work}/po/xx.po" "${_po}")
-_translate_file("${SOLID_MSGFMT}" "${_work}/guard/out.xml")
-if(_result EQUAL 0 OR NOT _output MATCHES "a translation holds @SOLID_APP_ID@")
-    message(FATAL_ERROR "a placeholder in a translation was not refused (${_result}): ${_output}")
+_translate_file("${SOLID_MSGFMT}" xml "${_template}" "${_work}/entity/out.xml")
+if(NOT _result EQUAL 0)
+    message(FATAL_ERROR "an XML entity in a translation was refused: ${_output}")
 endif()
-if(EXISTS "${_work}/guard/out.xml" OR EXISTS "${_work}/guard/out.xml.tmp")
-    message(FATAL_ERROR "a refused translation left a file behind")
-endif()
-message(STATUS "TranslateFile.cmake copies without msgfmt and refuses a placeholder")
+message(STATUS "TranslateFile.cmake copies without msgfmt and refuses a placeholder and a bare &")
