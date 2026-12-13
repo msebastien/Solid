@@ -50,8 +50,10 @@ without a language, the files are copies of the templates, in English. gettext 1
 `*.metainfo.xml` itself, so `appstream` is not needed to build; with a gettext that has none and
 without `appstream`, the build fails with "cannot locate ITS rules". A translation that holds
 a `@PLACEHOLDER@` that the template does not have as many times is refused: the build fills those
-in. A bare `&` is refused too in the metainfo, because msgfmt does not escape it: leave it out of the
-messages that the desktop entry and the metainfo share (or write the text without it). Only the strings that a `.po` file
+in. A `&` in the translation of a text of the metainfo is refused too, before msgfmt runs: `msgfmt
+--xml` deletes it without a word (`R&D` becomes `RD`) or leaves it unescaped, and an entity
+(`&amp;`) would show as it is in the desktop entry, which shares most of these messages. Write the
+text without it. A message that is only in the windows may have one. Only the strings that a `.po` file
 translates are merged (not a fuzzy or an empty one). The metainfo template is configured first,
 and its copy is named `*.metainfo.xml.in` because msgfmt finds the rules by the name of the file.
 
