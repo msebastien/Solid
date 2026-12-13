@@ -71,9 +71,14 @@ function(solid_installed_translation catalog msgid out_text)
     if(NOT _result EQUAL 0)
         message(FATAL_ERROR "msgunfmt cannot read ${catalog}: ${_errors}")
     endif()
-    # A one-line message with no escape: what the desktop entry and the metainfo need.
+    # A one-line message with no escape: what the desktop entry and the metainfo need. A message
+    # that msgunfmt wraps or escapes cannot be compared as it is: fail rather than skip it.
     if(_output MATCHES "\nmsgid \"${msgid}\"\nmsgstr \"([^\"\\]+)\"\n")
         set(${out_text} "${CMAKE_MATCH_1}" PARENT_SCOPE)
+    elseif(_output MATCHES "\nmsgid \"${msgid}\"\nmsgstr \"\"\n\"" OR
+            _output MATCHES "\nmsgid \"${msgid}\"\nmsgstr \"[^\n]*\\\\")
+        message(FATAL_ERROR "${catalog}: the translation of '${msgid}' is wrapped or escaped, "
+            "which solid_installed_translation() cannot compare")
     endif()
 endfunction()
 

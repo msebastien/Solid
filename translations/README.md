@@ -46,9 +46,9 @@ that the install completes; the metainfo once. Only the GTK desktop entry is in 
 `GenericName`, `Comment` and `Keywords` lines (the test `potfiles` checks it). The rule is `solid_translate_file()` in `cmake/SolidTranslations.cmake`, and the work is
 done by `cmake/TranslateFile.cmake`. msgfmt reads the `.po` files and `LINGUAS` of this directory
 itself, which is why a comment of `LINGUAS` must be a line of its own. Without `msgfmt`, or
-without a language, the files are copies of the templates, in English. With `msgfmt` but without
-any ITS rule for `*.metainfo.xml` (neither `appstream` nor gettext ships one), the build fails with
-"cannot locate ITS rules": install `appstream`. A translation that holds
+without a language, the files are copies of the templates, in English. gettext 1.0 ships a rule for
+`*.metainfo.xml` itself, so `appstream` is not needed to build; with a gettext that has none and
+without `appstream`, the build fails with "cannot locate ITS rules". A translation that holds
 a `@PLACEHOLDER@` that the template does not have as many times is refused: the build fills those
 in. A bare `&` is refused too in the metainfo, because msgfmt does not escape it: leave it out of the
 messages that the desktop entry and the metainfo share (or write the text without it). Only the strings that a `.po` file
