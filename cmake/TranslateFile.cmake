@@ -11,8 +11,13 @@
 # The output keeps the @NAME@ placeholders of the template, each as many times as the template
 # has it (msgfmt copies the lines that it does not translate as they are). A translation that
 # holds one more would be emptied by configure_file, or filled in by the build in the middle of a
-# translated line, and no validator notices, so such a result is refused here. For an XML file,
-# a bare "&" is refused as well: msgfmt --xml escapes < and > in a translation, not &.
+# translated line, and no validator notices, so such a result is refused here.
+#
+# For an XML file, a "&" in the translation of a text of the template is refused as well, before
+# msgfmt runs: it deletes a bare "&" without a word ("R&D" gives "RD", "A & B" gives "A  B"), and
+# writes it unescaped when something follows that it cannot parse, which is not XML. An entity
+# written by hand does not help: the message is shared with the desktop entry, which has no
+# entities, and shows "&amp;" as it is. So no form of "&" is right in these messages.
 unset(ENV{LINGUAS}) # it would replace the file for msgfmt, and give no translation, without a word
 cmake_path(GET OUTPUT PARENT_PATH _directory)
 file(MAKE_DIRECTORY "${_directory}")
@@ -24,6 +29,45 @@ if(MSGFMT STREQUAL "")
     # Not file(COPY): it keeps the timestamp of the source, and the rule would run at every build.
     file(WRITE "${_tmp}" "${_template}")
 else()
+    if(TYPE STREQUAL "xml")
+        # The text of the template, as one line with no space around a tag: a message of the
+        # template is then found as ">msgid<", whatever the layout of its paragraph.
+        string(REGEX REPLACE "[ \t\r\n]+" " " _flat "${_template}")
+        string(REPLACE "> " ">" _flat "${_flat}")
+        string(REPLACE " <" "<" _flat "${_flat}")
+        file(GLOB _po_files "${PO_DIR}/*.po")
+        foreach(_po IN LISTS _po_files)
+            file(READ "${_po}" _catalog)
+            string(REPLACE "\r" "" _catalog "${_catalog}")
+            string(APPEND _catalog "\n")
+            # The entries one after the other: msgid and msgstr, each of one or several lines.
+            while(_catalog MATCHES "msgid ((\"[^\n]*\"\n)+)msgstr ((\"[^\n]*\"\n)+)")
+                set(_msgid "${CMAKE_MATCH_1}")
+                set(_msgstr "${CMAKE_MATCH_3}")
+                string(FIND "${_catalog}" "${CMAKE_MATCH_0}" _at)
+                string(LENGTH "${CMAKE_MATCH_0}" _length)
+                math(EXPR _after "${_at} + ${_length}")
+                string(SUBSTRING "${_catalog}" ${_after} -1 _catalog)
+                if(NOT _msgstr MATCHES "&")
+                    continue()
+                endif()
+                string(REGEX REPLACE "\"\n\"" "" _msgid "${_msgid}")
+                string(REGEX REPLACE "^\"|\"\n$" "" _msgid "${_msgid}")
+                string(REPLACE "\\\"" "\"" _msgid "${_msgid}")
+                string(REGEX REPLACE "[ \t]+" " " _msgid "${_msgid}")
+                string(STRIP "${_msgid}" _msgid)
+                if(NOT _msgid STREQUAL "")
+                    string(FIND "${_flat}" ">${_msgid}<" _used)
+                    if(NOT _used EQUAL -1)
+                        file(RELATIVE_PATH _shown "${PO_DIR}/.." "${_po}")
+                        message(FATAL_ERROR "${_shown}: the translation of \"${_msgid}\" holds a "
+                            "\"&\", which msgfmt --xml drops or leaves unescaped in the metainfo, "
+                            "and which the desktop entry shows as it is. Write it without one")
+                    endif()
+                endif()
+            endwhile()
+        endforeach()
+    endif()
     execute_process(
         COMMAND "${MSGFMT}" "--${TYPE}" "--template=${TEMPLATE}" -d "${PO_DIR}" -o "${_tmp}"
         RESULT_VARIABLE _result OUTPUT_VARIABLE _messages ERROR_VARIABLE _messages)
@@ -56,8 +100,7 @@ else()
         if(_bare MATCHES "&")
             file(REMOVE "${_tmp}")
             message(FATAL_ERROR "a translation holds a \"&\" that is not an XML entity: msgfmt "
-                "does not escape it, so ${OUTPUT} would not be XML. Leave it out of the message, "
-                "which the desktop entry shares with the metainfo")
+                "does not escape it, so ${OUTPUT} would not be XML")
         endif()
     endif()
 endif()

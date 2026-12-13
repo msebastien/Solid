@@ -73,10 +73,11 @@ function(solid_installed_translation catalog msgid out_text)
     endif()
     # A one-line message with no escape: what the desktop entry and the metainfo need. A message
     # that msgunfmt wraps or escapes cannot be compared as it is: fail rather than skip it.
-    if(_output MATCHES "\nmsgid \"${msgid}\"\nmsgstr \"([^\"\\]+)\"\n")
+    string(REGEX REPLACE "([][+.*()^$?|\\])" "\\\\\\1" _pattern "${msgid}")
+    if(_output MATCHES "\nmsgid \"${_pattern}\"\nmsgstr \"([^\"\\]+)\"\n")
         set(${out_text} "${CMAKE_MATCH_1}" PARENT_SCOPE)
-    elseif(_output MATCHES "\nmsgid \"${msgid}\"\nmsgstr \"\"\n\"" OR
-            _output MATCHES "\nmsgid \"${msgid}\"\nmsgstr \"[^\n]*\\\\")
+    elseif(_output MATCHES "\nmsgid \"${_pattern}\"\nmsgstr \"\"\n\"" OR
+            _output MATCHES "\nmsgid \"${_pattern}\"\nmsgstr \"[^\n]*\\\\")
         message(FATAL_ERROR "${catalog}: the translation of '${msgid}' is wrapped or escaped, "
             "which solid_installed_translation() cannot compare")
     endif()
@@ -214,15 +215,23 @@ function(solid_check_frontend root prefix)
     # translates the summary.
     set(_metainfo "${root}/${SOLID_DATAROOTDIR}/metainfo/${SOLID_APP_ID}.metainfo.xml")
     file(READ "${_metainfo}" _metainfo_text)
+    # The message is the (untranslated) summary of the metainfo, which is also the Comment of the
+    # desktop entry: reworded, the check follows it.
+    if(NOT _metainfo_text MATCHES "<summary>([^<]+)</summary>")
+        message(FATAL_ERROR "${_metainfo} has no <summary>")
+    endif()
+    set(_summary_msgid "${CMAKE_MATCH_1}")
+    set(_checked 0)
     file(GLOB _catalogs "${root}/${SOLID_DATAROOTDIR}/locale/*/LC_MESSAGES/solid.mo")
     foreach(_catalog IN LISTS _catalogs)
         cmake_path(GET _catalog PARENT_PATH _messages)
         cmake_path(GET _messages PARENT_PATH _language_directory)
         cmake_path(GET _language_directory FILENAME _language)
-        solid_installed_translation("${_catalog}" "View 3D models" _summary)
+        solid_installed_translation("${_catalog}" "${_summary_msgid}" _summary)
         if(_summary STREQUAL "")
             continue()
         endif()
+        math(EXPR _checked "${_checked} + 1")
         # msgfmt --xml writes the summary as XML text.
         string(REPLACE "<" "&lt;" _xml_summary "${_summary}")
         string(REPLACE ">" "&gt;" _xml_summary "${_xml_summary}")
@@ -236,4 +245,10 @@ function(solid_check_frontend root prefix)
         solid_check_line("${_desktop}" "Comment[${_language}]=${_summary}")
         message(STATUS "the installed desktop entry holds the ${_language} translation")
     endforeach()
+    # The installed catalogs are those of translations/LINGUAS, and the summary is translated in
+    # them: a check that looked at nothing would pass for the wrong reason.
+    if(SOLID_MSGUNFMT AND _catalogs AND _checked EQUAL 0)
+        message(FATAL_ERROR "no installed catalog translates '${_summary_msgid}': the translations "
+            "of the desktop entry and of the metainfo were not checked")
+    endif()
 endfunction()
