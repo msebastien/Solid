@@ -3,6 +3,8 @@
 # nightly.yml). It can be run by hand on a package file:
 #
 #   check_arch_packages.sh contents <package file> [<build path that must not leak>...]
+#   check_arch_packages.sh translations <package file>   # only the translated desktop entry
+#                                                          # and metainfo (part of `contents`)
 #   check_arch_packages.sh paths <package file>    # the installed files, one per line
 #
 # `contents` fails unless the package holds only the files that it is meant to hold (the layout
@@ -30,6 +32,18 @@ package_files() {
 
 package_name() {
     bsdtar -xOf "$1" .PKGINFO | sed -n 's/^pkgname = //p'
+}
+
+# The desktop entry and the metainfo carry the translations of the language that the package ships
+# (msgfmt --desktop and --xml at build time).
+check_translations() {
+    local package=$1 name
+    name=$(package_name "$package")
+    bsdtar -xOf "$package" "usr/share/applications/$appid.desktop" | grep -q '^Comment\[fr\]=' \
+        || die "$name: the desktop entry holds no French translation"
+    bsdtar -xOf "$package" "usr/share/metainfo/$appid.metainfo.xml" | grep -q 'xml:lang="fr"' \
+        || die "$name: the metainfo holds no French translation"
+    echo "$name: the desktop entry and the metainfo hold the French translation"
 }
 
 check_contents() {
@@ -83,13 +97,7 @@ check_contents() {
         grep -qxF "$file" <<< "$files" || die "$name lacks $file"
     done
     echo "$name: $(wc -l <<< "$files") files, all expected"
-
-    # The desktop entry and the metainfo carry the translations of the language that the package
-    # ships (msgfmt --desktop and --xml at build time).
-    bsdtar -xOf "$package" "usr/share/applications/$appid.desktop" | grep -q '^Comment\[fr\]=' \
-        || die "$name: the desktop entry holds no French translation"
-    bsdtar -xOf "$package" "usr/share/metainfo/$appid.metainfo.xml" | grep -q 'xml:lang="fr"' \
-        || die "$name: the metainfo holds no French translation"
+    check_translations "$package"
 
     # libsolid is in the package: exactly one SONAME link, and no dependency on a package or a
     # soname for it (makepkg would add libsolid.so=<N>-64 for a library that it finds elsewhere).
@@ -163,9 +171,14 @@ case ${1:-} in
         shift
         check_contents "$@"
         ;;
+    translations)
+        [[ $# -eq 2 ]] || die "usage: $0 translations <package file>"
+        [[ -f $2 ]] || die "no such package: $2"
+        check_translations "$2"
+        ;;
     paths)
         [[ $# -eq 2 ]] || die "usage: $0 paths <package file>"
         package_files "$2"
         ;;
-    *) die "usage: $0 contents|paths <package file> ..." ;;
+    *) die "usage: $0 contents|translations|paths <package file> ..." ;;
 esac
