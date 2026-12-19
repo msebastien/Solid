@@ -47,7 +47,7 @@ Kirigami.ApplicationWindow {
     readonly property bool graphicsFailed: window.view.graphicsError !== ""
     readonly property bool modelActionsEnabled: window.hasModel && !window.graphicsFailed
     readonly property bool fullscreen: window.visibility === Window.FullScreen
-    readonly property bool blocked: window.modalOpen || fileDialog.visible || infoDialog.opened || pageStack.layers.depth > 1
+    readonly property bool blocked: window.modalOpen || filePortal.busy || fileDialog.visible || infoDialog.opened || pageStack.layers.depth > 1
     readonly property bool several: window.view.navigatorCount > 1
     readonly property string subtitle: {
         if (window.loading) {
@@ -127,9 +127,10 @@ Kirigami.ApplicationWindow {
     function chooseFile() {
         const folder = Backend.startFolder();
         if (folder.toString() !== "") {
+            filePortal.currentFolder = folder;
             fileDialog.currentFolder = folder;
         }
-        fileDialog.open();
+        filePortal.open(window);
     }
 
     function navigate(forward) {
@@ -476,6 +477,17 @@ Kirigami.ApplicationWindow {
     }
 
     // -- dialogs --------------------------------------------------------------------------
+
+    // The desktop's own dialog (KDE's with xdg-desktop-portal-kde), through the FileChooser portal.
+    FileChooserPortal {
+        id: filePortal
+        objectName: "filePortal"
+        title: Tr.i18n("Open 3D Model")
+        filters: Backend.filePortalFilters
+        onAccepted: url => window.openUrl(url)
+        // No portal service: Qt's own dialog, which is native only if the platform theme says so.
+        onUnavailable: fileDialog.open()
+    }
 
     FileDialog {
         id: fileDialog
