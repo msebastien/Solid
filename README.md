@@ -50,7 +50,7 @@ Both frontends offer the same features:
 | Python 3.12+ development files, nanobind 3.1+ | The Python binding. Use the distribution's nanobind package (on Arch Linux, `nanobind`), which provides its CMake config. |
 | uv | Development only: it creates the project `.venv` (`uv sync --no-install-project`). |
 | GTK 4.19.4+, libadwaita 1.8+, PyGObject | The GTK frontend (introspection data only, no `-dev` packages). |
-| Qt 6.8+, PySide6, Kirigami, Kirigami Addons, KI18n, KCoreAddons | The Qt frontend. `qqc2-desktop-style` is recommended for the Breeze look. |
+| Qt 6.8+ (with QtDBus), PySide6, Kirigami, Kirigami Addons, KI18n, KCoreAddons, KWindowSystem 6.28+ | The Qt frontend. `qqc2-desktop-style` is recommended for the Breeze look, and `xdg-desktop-portal-kde` for KDE's own file dialog (the dialogs go through the FileChooser portal). |
 
 The project `.venv` has neither PyGObject nor PySide6: they are system packages. Without
 `Python_EXECUTABLE`, CMake picks the first interpreter that provides what a frontend needs:

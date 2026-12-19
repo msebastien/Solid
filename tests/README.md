@@ -8,7 +8,7 @@ are in [libsolid/README.md](../libsolid/README.md#running-the-tests).
 | `unit` | `tests/cpp/` (40 tests) | none | The engine logic is right on headless engines: camera math, model information, errors, the navigator, option handling, the locale guard, the runtime tables. |
 | `viewer` | `tests/cpp/viewer_test.cpp` (37 tests) | none | The thread-safe `Viewer` facade queues, coalesces, reports and locks correctly. This is the suite run under ThreadSanitizer. |
 | `gpu` | `tests/cpp/gpu_*.cpp`, `viewer_gpu_test.cpp`, `frame_ring_test.cpp`, `shared_gl_context_test.cpp` (113 tests) | EGL | What is drawn is right: pixels of snapshots, camera behaviour, lights, restore, threads. **Skipped when offscreen EGL is unavailable, and a skip is not a pass.** |
-| `qt` | `tests/qt/` (47 tests, plus 4 static checks) | offscreen Qt | The QML plugin converts values and behaves as a QML item without any OpenGL. |
+| `qt` | `tests/qt/` (47 tests, plus 4 static checks) | offscreen Qt | The QML plugin converts values, behaves as a QML item without any OpenGL, and talks to the FileChooser portal correctly (a mock portal on a private `dbus-daemon`). |
 | `python` | `tests/python/` | none | The Python binding, the toolkit-free frontend code and the shared `solid_common` package. |
 | `gtk` | `tests/gtk/` (4 checks) | none | The GTK data files are valid and complete. |
 | `i18n` | `tests/i18n/` (2 checks) | none | The committed translation template and the status of the languages follow the sources. |
@@ -506,6 +506,7 @@ does not register the cells of that toolkit: no app falls back to a system inter
     change made elsewhere reloading the open dialog, Restore Defaults keeping grid and edges, the
     saved `settings.json`, and the flush at quit (the delayed save is held back for ten minutes, the
     file is still old, and quitting writes it);
+  - the file portals of the open and HDRI dialogs name their filters (a step of the preferences);
   - the shortcuts and About pages, Ctrl+W, quitting with Ctrl+Q, status 0, and stderr free of
     anything outside one named allow-list.
 - `window.qt_app_close.wayland`: a window closed before its view attached graphics, a window with a
