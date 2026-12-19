@@ -95,6 +95,24 @@ def test_name_filters_without_a_format_accept_everything() -> None:
     assert files.name_filters([])[0] == "3D Models (*)"
 
 
+def test_portal_filters_name_the_models_apart_from_their_patterns() -> None:
+    models, everything = files.portal_filters(["obj", "glb"], lambda text: text.upper())
+    assert models == {"name": "3D MODELS", "patterns": ["*.[oO][bB][jJ]", "*.[gG][lL][bB]"]}
+    assert everything == {"name": "ALL FILES", "patterns": ["*"]}
+
+
+def test_portal_filters_without_a_format_accept_everything() -> None:
+    assert files.portal_filters([])[0]["patterns"] == ["*"]
+
+
+def test_hdri_portal_filter_lists_the_image_suffixes() -> None:
+    (only,) = files.hdri_portal_filters(preferences.HDRI_SUFFIXES, lambda text: text.upper())
+    assert only["name"] == "HDRI IMAGES"
+    assert only["patterns"] == [
+        files.case_insensitive_glob(suffix) for suffix in preferences.HDRI_SUFFIXES
+    ]
+
+
 def test_hdri_filter_lists_the_image_suffixes() -> None:
     (only,) = files.hdri_name_filters(preferences.HDRI_SUFFIXES)
     assert only.startswith("HDRI Images (")

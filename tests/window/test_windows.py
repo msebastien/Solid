@@ -843,6 +843,7 @@ QT_APP_STEPS = frozenset(
         "windows.second_frame",
         "windows.first_survives_closing_the_second",
         "settings.dialog_opens_and_blocks",
+        "settings.file_portals_name_their_filters",
         "settings.background_color_is_visible.host",
         "settings.background_color_is_visible.other",
         "settings.saved",

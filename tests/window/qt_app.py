@@ -995,12 +995,26 @@ class QtAppTest:
             bool(host.property("blocked")) and not other.property("blocked"),
             dialog=dialog.title(),
         )
+        self.file_portals_name_their_filters(host)
         yield from self.preference_background(host, other)
         yield from self.preference_controls(host, other, dialog)
         yield from self.preference_reload(host)
         yield from self.preference_restore(host, other, dialog)
         ok = yield from self.close_page(host, dialog)
         self.report.step("settings.dialog_closes", ok)
+
+    def file_portals_name_their_filters(self, host: Any) -> None:
+        """The open dialogs go through the FileChooser portal, which shows each filter's name."""
+        models = host.findChild(QObject, "filePortal")
+        images = self.control(host, "hdriPortal")
+        model_names = [entry["name"] for entry in models.property("filters")] if models else []
+        image_names = [entry["name"] for entry in images.property("filters")]
+        self.report.step(
+            "settings.file_portals_name_their_filters",
+            model_names == ["3D Models", "All Files"] and image_names == ["HDRI Images"],
+            models=model_names,
+            images=image_names,
+        )
 
     def preference_background(self, host: Any, other: Any) -> Generator[Wait, None, None]:
         """The background color reaches both windows and, after the delay, the saved file."""

@@ -116,13 +116,23 @@ class Backend(QObject):
 
     @Property("QStringList", constant=True)  # type: ignore[misc]
     def fileNameFilters(self) -> list[str]:
-        """The ``FileDialog.nameFilters``: the models (case-insensitive), then every file."""
+        """The ``FileDialog.nameFilters`` (fallback dialog): the models, then every file."""
         return files.name_filters(self._file_filter.extensions, _)
 
     @Property("QStringList", constant=True)  # type: ignore[misc]
     def hdriNameFilters(self) -> list[str]:
-        """The ``FileDialog.nameFilters`` of the HDRI image dialog (case-insensitive globs)."""
+        """The ``FileDialog.nameFilters`` of the HDRI image dialog (fallback dialog)."""
         return files.hdri_name_filters(preferences.HDRI_SUFFIXES, _)
+
+    @Property("QVariantList", constant=True)  # type: ignore[misc]
+    def filePortalFilters(self) -> list[dict[str, object]]:
+        """The ``FileChooserPortal.filters`` of the open dialog: the models, then every file."""
+        return files.portal_filters(self._file_filter.extensions, _)
+
+    @Property("QVariantList", constant=True)  # type: ignore[misc]
+    def hdriPortalFilters(self) -> list[dict[str, object]]:
+        """The ``FileChooserPortal.filters`` of the HDRI image dialog."""
+        return files.hdri_portal_filters(preferences.HDRI_SUFFIXES, _)
 
     @Slot(str, result="QStringList")  # type: ignore[misc]
     def sequences(self, entry_id: str) -> list[str]:

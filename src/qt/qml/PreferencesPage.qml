@@ -14,6 +14,7 @@ import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import org.kde.kirigamiaddons.formcard as FormCard
 import Solid.Backend
+import Solid.Viewer
 import "."
 
 DialogPage {
@@ -59,6 +60,16 @@ DialogPage {
         function onSettingsChanged() {
             page.reload();
         }
+    }
+
+    // The desktop's own dialog through the FileChooser portal; hdriDialog is the fallback.
+    FileChooserPortal {
+        id: hdriPortal
+        objectName: "hdriPortal"
+        title: Tr.i18n("Choose an HDRI Image")
+        filters: Backend.hdriPortalFilters
+        onAccepted: url => Backend.setHdri(url)
+        onUnavailable: hdriDialog.open()
     }
 
     FileDialog {
@@ -111,7 +122,7 @@ DialogPage {
             objectName: "hdriRow"
             text: Tr.i18n("HDRI Image")
             icon.name: "document-open"
-            onClicked: hdriDialog.open()
+            onClicked: hdriPortal.open(Window.window)
 
             Controls.ToolTip.text: page.hdriPath
             Controls.ToolTip.visible: hdriRow.hovered && page.hdriPath !== ""

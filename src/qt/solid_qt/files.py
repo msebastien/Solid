@@ -7,6 +7,10 @@ through symbolic links, and ``file:`` URIs are accepted.
 The file dialog of a desktop portal matches globs with case, so ``*.glb`` would hide
 ``MODEL.GLB``. Every letter of an extension is written as a character class (``[gG][lL][bB]``),
 which every dialog (portal, KDE, Qt's own) understands.
+
+Two shapes of the same filters exist. The portal (``FileChooserPortal``) takes the name apart
+from the patterns, and its backends show the name alone. The fallback, Qt Quick's own
+``FileDialog``, takes one string per filter and shows it whole, patterns included.
 """
 
 from __future__ import annotations
@@ -24,7 +28,9 @@ __all__ = [
     "command_line_files",
     "command_line_path",
     "hdri_name_filters",
+    "hdri_portal_filters",
     "name_filters",
+    "portal_filters",
 ]
 
 LOCAL_HOSTS = ("", "localhost")
@@ -148,3 +154,43 @@ def hdri_name_filters(
     """
     globs = " ".join(case_insensitive_glob(suffix) for suffix in suffixes)
     return [f"{translate('HDRI Images')} ({globs})"]
+
+
+def portal_filters(
+    extensions: Iterable[str], translate: Callable[[str], str] = lambda text: text
+) -> list[dict[str, object]]:
+    """Return the filters of the open dialog, in the shape ``FileChooserPortal.filters`` takes.
+
+    Args:
+        extensions: Extensions of the supported models, without the dot.
+        translate: The gettext function; it is applied to the fixed texts only.
+
+    Returns:
+        ``[{"name": "3D Models", "patterns": ["*.[gG]..."]}, {"name": "All Files", "patterns":
+        ["*"]}]``. The first one is the default. The name is all that the user sees.
+    """
+    globs = [case_insensitive_glob(extension) for extension in extensions] or ["*"]
+    return [
+        {"name": translate("3D Models"), "patterns": globs},
+        {"name": translate("All Files"), "patterns": ["*"]},
+    ]
+
+
+def hdri_portal_filters(
+    suffixes: Iterable[str], translate: Callable[[str], str] = lambda text: text
+) -> list[dict[str, object]]:
+    """Return the filters of the dialog that picks an HDRI image, for ``FileChooserPortal``.
+
+    Args:
+        suffixes: Extensions of the images, without the dot.
+        translate: The gettext function; it is applied to the fixed text only.
+
+    Returns:
+        One filter, ``{"name": "HDRI Images", "patterns": ["*.[hH][dD][rR]", ...]}``.
+    """
+    return [
+        {
+            "name": translate("HDRI Images"),
+            "patterns": [case_insensitive_glob(suffix) for suffix in suffixes],
+        }
+    ]
