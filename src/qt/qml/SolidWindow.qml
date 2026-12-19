@@ -8,9 +8,9 @@
 //    replaces a binding, and the other windows would then go stale.
 import QtQuick
 import QtQuick.Controls as Controls
-import QtQuick.Dialogs
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
+import Qt.labs.platform as Platform
 import Solid.Viewer
 import Solid.Backend
 import "."
@@ -128,7 +128,7 @@ Kirigami.ApplicationWindow {
         const folder = Backend.startFolder();
         if (folder.toString() !== "") {
             filePortal.currentFolder = folder;
-            fileDialog.currentFolder = folder;
+            fileDialog.folder = folder;
         }
         filePortal.open(window);
     }
@@ -485,16 +485,21 @@ Kirigami.ApplicationWindow {
         title: Tr.i18n("Open 3D Model")
         filters: Backend.filePortalFilters
         onAccepted: url => window.openUrl(url)
-        // No portal service: Qt's own dialog, which is native only if the platform theme says so.
+        // No portal service: the platform theme's dialog, or else Qt Widgets' QFileDialog.
         onUnavailable: fileDialog.open()
     }
 
-    FileDialog {
+    // The fallback. Not QtQuick.Dialogs: its own dialog shows every filter string as it is, patterns
+    // included. This one is the theme's native dialog if there is one, else QFileDialog, which with
+    // HideNameFilterDetails shows the name alone and matches names without regard to case.
+    Platform.FileDialog {
         id: fileDialog
+        objectName: "fileDialog"
         title: Tr.i18n("Open 3D Model")
-        fileMode: FileDialog.OpenFile
+        fileMode: Platform.FileDialog.OpenFile
+        options: Platform.FileDialog.HideNameFilterDetails
         nameFilters: Backend.fileNameFilters
-        onAccepted: window.openUrl(fileDialog.selectedFile)
+        onAccepted: window.openUrl(fileDialog.file)
     }
 
     ModelInfoDialog {

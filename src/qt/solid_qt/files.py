@@ -9,8 +9,10 @@ The file dialog of a desktop portal matches globs with case, so ``*.glb`` would 
 which every dialog (portal, KDE, Qt's own) understands.
 
 Two shapes of the same filters exist. The portal (``FileChooserPortal``) takes the name apart
-from the patterns, and its backends show the name alone. The fallback, Qt Quick's own
-``FileDialog``, takes one string per filter and shows it whole, patterns included.
+from the patterns, and its backends show the name alone. The fallback (``Qt.labs.platform``'s
+``FileDialog``) takes one string per filter, and shows its name alone because the QML sets
+``HideNameFilterDetails``. Qt Quick's own ``FileDialog`` shows that string whole, patterns
+included, which is why it is not used.
 """
 
 from __future__ import annotations

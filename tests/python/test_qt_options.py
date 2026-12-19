@@ -410,3 +410,24 @@ def test_the_view_keys_share_the_rows_of_the_gtk_page() -> None:
     assert rows["Right / Left View"] == ("3", "Ctrl+3")
     assert rows["Top / Bottom View"] == ("7", "Ctrl+7")
     assert "Front View" not in rows and rows["Isometric View"] == ("9",)
+
+
+# -- the fallback dialogs -------------------------------------------------------------------
+
+
+def test_every_fallback_file_dialog_hides_the_details_of_its_filters() -> None:
+    """Qt Quick's own FileDialog shows each filter string whole, patterns included.
+
+    The fallback dialogs are Qt.labs.platform's, which is the platform theme's dialog or else
+    QFileDialog. Only with HideNameFilterDetails do they show the name of a filter alone. The flag
+    cannot be read back from Python, so the QML sources are checked.
+    """
+    qml_dir = Path(__file__).resolve().parents[2] / "src" / "qt" / "qml"
+    dialogs = 0
+    for path in sorted(qml_dir.glob("*.qml")):
+        text = path.read_text(encoding="utf-8")
+        assert "import QtQuick.Dialogs" not in text, f"{path.name} uses Qt Quick's own dialog"
+        for match in re.finditer(r"Platform\.FileDialog \{(.*?)\n    \}", text, re.DOTALL):
+            dialogs += 1
+            assert "options: Platform.FileDialog.HideNameFilterDetails" in match.group(1), path
+    assert dialogs == 2

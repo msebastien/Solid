@@ -9,10 +9,10 @@
 // keeps the handlers of a control from reporting a change that came from Backend.
 import QtQuick
 import QtQuick.Controls as Controls
-import QtQuick.Dialogs
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import org.kde.kirigamiaddons.formcard as FormCard
+import Qt.labs.platform as Platform
 import Solid.Backend
 import Solid.Viewer
 import "."
@@ -72,13 +72,15 @@ DialogPage {
         onUnavailable: hdriDialog.open()
     }
 
-    FileDialog {
+    // The fallback, as in SolidWindow.qml: it shows the name of the filter alone.
+    Platform.FileDialog {
         id: hdriDialog
         objectName: "hdriDialog"
         title: Tr.i18n("Choose an HDRI Image")
-        fileMode: FileDialog.OpenFile
+        fileMode: Platform.FileDialog.OpenFile
+        options: Platform.FileDialog.HideNameFilterDetails
         nameFilters: Backend.hdriNameFilters
-        onAccepted: Backend.setHdri(hdriDialog.selectedFile)
+        onAccepted: Backend.setHdri(hdriDialog.file)
     }
 
     FormCard.FormHeader {
