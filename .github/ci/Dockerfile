@@ -85,7 +85,7 @@ FROM base AS qt
 # Arch installs the Qt 6 tools outside PATH. Without the link, find_program() does not see qmllint
 # and qt.qmllint is not registered. A link rather than ENV PATH, which runuser may reset.
 RUN pacman -S --noconfirm --needed --disable-download-timeout \
-        qt6-base qt6-declarative qt6-tools pyside6 kirigami kirigami-addons ki18n kcoreaddons \
+        dbus qt6-base qt6-declarative qt6-tools pyside6 kirigami kirigami-addons ki18n kcoreaddons kwindowsystem \
         qqc2-desktop-style \
     && ln -s /usr/lib/qt6/bin/qmllint /usr/local/bin/qmllint \
     && rm -rf /var/cache/pacman/pkg/*

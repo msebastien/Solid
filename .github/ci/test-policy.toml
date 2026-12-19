@@ -76,7 +76,7 @@ required = [
 "viewer." = 37
 "gpu." = 113
 "python." = 14  # 12 shared and 2 of the frontend
-"qt." = 37      # 33 GoogleTest cases in tests/qt and 4 static checks
+"qt." = 51      # 47 GoogleTest cases in tests/qt (14 of the file portal) and 4 static checks
 
 # -- ASan + UBSan: no frontend, no Python ---------------------------------------------------------
 # Without the Python binding there is no venv_refused or generated, and with -fsanitize no

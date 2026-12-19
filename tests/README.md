@@ -8,7 +8,7 @@ are in [libsolid/README.md](../libsolid/README.md#running-the-tests).
 | `unit` | `tests/cpp/` (40 tests) | none | The engine logic is right on headless engines: camera math, model information, errors, the navigator, option handling, the locale guard, the runtime tables. |
 | `viewer` | `tests/cpp/viewer_test.cpp` (37 tests) | none | The thread-safe `Viewer` facade queues, coalesces, reports and locks correctly. This is the suite run under ThreadSanitizer. |
 | `gpu` | `tests/cpp/gpu_*.cpp`, `viewer_gpu_test.cpp`, `frame_ring_test.cpp`, `shared_gl_context_test.cpp` (113 tests) | EGL | What is drawn is right: pixels of snapshots, camera behaviour, lights, restore, threads. **Skipped when offscreen EGL is unavailable, and a skip is not a pass.** |
-| `qt` | `tests/qt/` (33 tests, plus 4 static checks) | offscreen Qt | The QML plugin converts values and behaves as a QML item without any OpenGL. |
+| `qt` | `tests/qt/` (47 tests, plus 4 static checks) | offscreen Qt | The QML plugin converts values and behaves as a QML item without any OpenGL. |
 | `python` | `tests/python/` | none | The Python binding, the toolkit-free frontend code and the shared `solid_common` package. |
 | `gtk` | `tests/gtk/` (4 checks) | none | The GTK data files are valid and complete. |
 | `i18n` | `tests/i18n/` (2 checks) | none | The committed translation template and the status of the languages follow the sources. |
@@ -210,6 +210,17 @@ window tests do that).
   strings and URLs, lists are integer lists only if every element is an integer, unsupported types
   are errors, JavaScript values arrive converted), `LightConversion` (defaults for missing keys, all
   keys, invalid maps), `PathConversion` (file URLs and plain paths), `ModelInfoConversion`.
+- `file_chooser_portal_test.cpp`: `PortalWire` (the filters marshal as `a(sa(us))` and `(sa(us))`;
+  QML objects without a name or a pattern are dropped; the request path of a unique name; the `x11:`
+  and `wayland:` parent identifiers; the `current_folder` bytes end with a NUL; the response codes)
+  and `PortalExchange`, which runs `FileChooserPortal` against a mock of
+  `org.freedesktop.portal.Desktop` on a private `dbus-daemon` (the user's session bus is never
+  touched; the test needs the `dbus` package): an accepted file with its parent, title, modality
+  and folder; the default filter is exactly the first one (Nautilus compares whole values, and
+  xdg-desktop-portal-gtk compares names); a dismissed dialog (no file reported even if the answer lists one); no portal service
+  (`unavailable`); the portal vanishing while its dialog is open (`unavailable`, the window is not
+  left blocked); an older portal that replies with another request path; a second `open()` while
+  one is on screen is ignored; `cancel()` closes the request in flight and a late answer is ignored.
 - `view_test.cpp`: the QML type and its enums and invokables exist; the initial state; `modelLoaded`
   reaches the GUI thread as signals and properties; `open()` returns whether the request was queued;
   a graphics failure is one typed event, delivered once, with no `operationFailed`, and a handler may

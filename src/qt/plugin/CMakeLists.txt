@@ -1,4 +1,5 @@
-# Qt Quick plugin of the Qt frontend: the QML module Solid.Viewer (SolidView, SolidGraphics).
+# Qt Quick plugin of the Qt frontend: the QML module Solid.Viewer (SolidView, SolidGraphics,
+# FileChooserPortal).
 # Only configured when SOLID_FRONTEND=qt; nothing else in the project depends on Qt.
 #
 # Build tree layout (the QML import path, see SOLID_QML_IMPORT_PATH):
@@ -6,7 +7,10 @@
 # The plugin links to libsolid.so, the very file the Python module links to: one process,
 # one copy of libsolid.
 
-find_package(Qt6 6.8 REQUIRED COMPONENTS Core Gui Qml Quick OpenGL)
+find_package(Qt6 6.8 REQUIRED COMPONENTS Core Gui Qml Quick OpenGL DBus)
+# FileChooserPortal gives the portal the window to attach its dialog to: KWaylandExtras::exportToplevel
+# (xdg-foreign) needs KWindowSystem 6.28.
+find_package(KF6WindowSystem 6.28 REQUIRED)
 
 set(CMAKE_AUTOMOC ON)
 qt_policy(SET QTP0001 NEW) # resources of the module under :/qt/qml/
@@ -25,6 +29,10 @@ qt_add_qml_module(solid_qt_viewer
     SOURCES
         conversions.cpp
         conversions.hpp
+        file_chooser_portal.cpp
+        file_chooser_portal.hpp
+        portal_wire.cpp
+        portal_wire.hpp
         solid_graphics.cpp
         solid_graphics.hpp
         solid_view.cpp
@@ -33,7 +41,8 @@ qt_add_qml_module(solid_qt_viewer
         viewer_link.hpp)
 
 target_link_libraries(solid_qt_viewer
-    PUBLIC Solid::solid Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::OpenGL)
+    PUBLIC Solid::solid Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::OpenGL Qt6::DBus
+            KF6::WindowSystem)
 # libsolid has a member called emit(): Qt keyword macros must stay off.
 target_compile_definitions(solid_qt_viewer PUBLIC QT_NO_KEYWORDS)
 target_include_directories(solid_qt_viewer PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
