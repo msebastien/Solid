@@ -57,7 +57,11 @@ environment.
 
 - Open a model: file dialog (Ctrl+O), command line, drag and drop. "Open With" is handled
   (`HANDLES_OPEN`) but needs the installed desktop entry (see [Installing](#installing)). The file filter
-  lists the navigable formats of libsolid (raster images are left out).
+  lists the navigable formats of libsolid (raster images are left out). The dialogs are
+  `Gtk.FileDialog`: GTK sends them to the FileChooser portal whenever one runs (and always in a
+  sandbox), so a KDE desktop shows KDE's own dialog, with the filter names and case-insensitive
+  globs (`add_suffix`). `GDK_DEBUG=no-portals` forces GTK's own dialog. The links of the About
+  dialog and the dropped files go through their portals the same way: no portal code in Solid.
 - Previous and next model of the same folder (arrow buttons over the view, Left/Right, Page
   Up/Down), with the position `3 / 12` in the header bar.
 - Mouse: left drag orbits, middle drag or Shift+left pans, right drag or Ctrl+left dollies, wheel
