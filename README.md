@@ -165,7 +165,7 @@ sudo pacman -S --needed cmake base-devel f3d libglvnd nanobind python-numpy pyth
 # GTK frontend
 sudo pacman -S --needed python-gobject libadwaita
 # Qt frontend (instead of the GTK packages)
-sudo pacman -S --needed qt6-base qt6-declarative pyside6 kirigami kirigami-addons ki18n kcoreaddons qqc2-desktop-style
+sudo pacman -S --needed qt6-base qt6-declarative pyside6 kirigami kirigami-addons ki18n kcoreaddons kwindowsystem qqc2-desktop-style
 ```
 
 > **Warning: the distributions do not ship new enough versions yet.** Solid needs libf3d 4.0+ and
@@ -187,6 +187,7 @@ the table for what is not available there yet):
 | numpy, pydantic | `python3-numpy python3-pydantic` | `python3-numpy python3-pydantic` |
 | GTK frontend | `python3-gi gir1.2-gtk-4.0 gir1.2-adw-1` | `python3-gobject gtk4 libadwaita` |
 | Qt frontend: Qt development files | `qt6-base-dev qt6-declarative-dev` | `qt6-qtbase-devel qt6-qtdeclarative-devel` |
+| Qt frontend: KWindowSystem development files | `libkf6windowsystem-dev` (the exact name was not confirmed) | `kf6-kwindowsystem-devel` (the exact name was not confirmed) |
 | Qt frontend: PySide6 | `python3-pyside6.*` (the exact names were not confirmed) | `python3-pyside6` |
 | Qt frontend: KDE modules | `qml6-module-org-kde-kirigami qml6-module-org-kde-kirigamiaddons-formcard qml6-module-org-kde-kirigamiaddons-components` and the KI18n and KCoreAddons QML modules | `kf6-kirigami kf6-kirigami-addons kf6-ki18n kf6-kcoreaddons` |
 
