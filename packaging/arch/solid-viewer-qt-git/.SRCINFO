@@ -23,6 +23,7 @@ pkgbase = solid-viewer-qt-git
 	depends = kirigami-addons
 	depends = ki18n
 	depends = kcoreaddons
+	depends = kwindowsystem
 	depends = hicolor-icon-theme
 	depends = glibc
 	depends = libgcc
@@ -31,6 +32,7 @@ pkgbase = solid-viewer-qt-git
 	depends = libglvnd
 	depends = libx11
 	optdepends = qqc2-desktop-style: native KDE look
+	optdepends = xdg-desktop-portal-kde: KDE file dialog (without a portal, Qt Quick draws its own)
 	provides = solid-viewer-qt=0.0.0.r126.g0000000
 	provides = solid-viewer=0.0.0.r126.g0000000
 	conflicts = solid-viewer-qt

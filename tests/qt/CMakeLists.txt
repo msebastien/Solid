@@ -7,7 +7,7 @@ set(_cache_dir "${CMAKE_BINARY_DIR}/test-cache")
 set(_tmp_dir "${CMAKE_BINARY_DIR}/test-tmp")
 file(MAKE_DIRECTORY "${_cache_dir}" "${_tmp_dir}")
 
-add_executable(solid_qt_tests main.cpp conversions_test.cpp view_test.cpp
+add_executable(solid_qt_tests main.cpp conversions_test.cpp file_chooser_portal_test.cpp view_test.cpp
     ../cpp/sanitizer_options.cpp)
 target_link_libraries(solid_qt_tests PRIVATE solid_qt_viewer GTest::gtest)
 target_compile_definitions(solid_qt_tests PRIVATE
