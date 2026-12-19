@@ -1,5 +1,7 @@
 # TODO.md: Features to implement
 
+- GTK frontend: open files through the FileChooser portal. `Gtk.FileDialog` uses it by itself only in a sandbox (or with `GDK_DEBUG=portals`), so outside one it shows GTK's own dialog; ask for it explicitly, as the Qt frontend does (`FileChooserPortal`, `src/qt/plugin/`), and look at other portals (OpenURI, Settings for the color scheme).
+- Flatpak packaging (see `ROADMAP.md`): inside the sandbox both frontends must reach the desktop through portals only; check that nothing else (a direct file dialog, `~/.config` paths) is used.
 - Animation playback (play, pause, speed, time slider).
 - Scene hierarchy panel with per-node visibility.
 - Desktop thumbnailer built on `Engine::createOffscreen`.

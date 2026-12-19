@@ -136,7 +136,7 @@ Never hardcode user interface definitions and layouts directly into the python s
 
 - For `GTK4` with `libadwaita`, always define the graphical interface using `.ui` declarative files (a format that can be opened and edited with Glade).
 - For `Qt6` with `Kirigami`, always define the interface using the QML language within `.qml` declarative files, as is standard for all Qt Quick applications.
-- **Exception (Qt frontend only):** it may contain one C++ QML plugin, `src/qt/plugin/` (QML module `Solid.Viewer`), that hosts the OpenGL rendering item (`SolidView`). It is the only C++ GUI code allowed; UI layouts remain in `.qml` files and application logic remains in Python.
+- **Exception (Qt frontend only):** it may contain one C++ QML plugin, `src/qt/plugin/` (QML module `Solid.Viewer`), that hosts the OpenGL rendering item (`SolidView`) and the platform-integration helpers that Python cannot provide (`FileChooserPortal`: the client of the FileChooser desktop portal, which needs C++ QtDBus and KWindowSystem). It is the only C++ GUI code allowed; UI layouts remain in `.qml` files and application logic remains in Python.
 
 **The GTK4 and Qt graphical interfaces must offer the same functionality. Any new feature must be added to both graphical interfaces, while taking into account the implementation requirements specific to each technology.**
 

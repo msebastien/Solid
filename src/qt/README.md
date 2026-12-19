@@ -28,9 +28,11 @@ build/bin/solid [MODEL...]
 
 | Requirement | Notes |
 | --- | --- |
-| Qt 6.8+ | Core, Gui, Qml, Quick, QuickControls2, OpenGL, Widgets, Network. |
+| Qt 6.8+ | Core, Gui, Qml, Quick, QuickControls2, OpenGL, Widgets, Network, DBus. |
 | PySide6, numpy, pydantic | For the interpreter that runs the app. The project `.venv` has no PySide6 (a system package), so CMake uses the first interpreter that has everything: `-DSOLID_QT_PYTHON`, then `Python_EXECUTABLE`, then `/usr/bin/python3`. An install always uses `SOLID_INSTALL_PYTHON` (`/usr/bin/python3` by default). |
 | Kirigami, Kirigami Addons (FormCard), KI18n, KCoreAddons | QML modules, checked at configure time (Arch: `kirigami`, `kirigami-addons`, `ki18n`, `kcoreaddons`). |
+| KWindowSystem 6.28+ | Linked by the QML plugin, to hand the window to the file dialog's portal (`kwindowsystem`). |
+| `xdg-desktop-portal-kde` | Recommended on Plasma: the file dialogs are the desktop's own, asked of the `org.freedesktop.portal.FileChooser` portal (`FileChooserPortal`, whatever the Qt platform theme). Any other backend (GTK, GNOME) draws its own dialog. With no portal service, Qt Quick's `FileDialog` is the fallback: its look depends on the platform theme, and it shows the patterns of the filters. |
 | `qqc2-desktop-style` | Recommended. It gives the Breeze look (`org.kde.desktop`). Without it the app runs with the Fusion style, and only the look differs. `QT_QUICK_CONTROLS_STYLE` overrides the choice. |
 | `qmllint` (`qt6-tools`) | Only for the `qt.qmllint` check. |
 
