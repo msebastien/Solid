@@ -48,7 +48,7 @@ makedepends=(git cmake clang 'nanobind>=3.1')
 checkdepends=(appstream desktop-file-utils)
 optdepends=(
     'qqc2-desktop-style: native KDE look'
-    'xdg-desktop-portal-kde: KDE file dialog (without a portal, Qt Quick draws its own)'
+    'xdg-desktop-portal-kde: KDE file dialogs, through the desktop portal'
 )
 provides=("solid-viewer-qt=$pkgver" "solid-viewer=$pkgver")
 conflicts=(solid-viewer-qt solid-viewer)
