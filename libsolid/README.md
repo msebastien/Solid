@@ -116,7 +116,7 @@ engines.
 | clang++ | The presets set `CMAKE_CXX_COMPILER=clang++`. Code is C++23. |
 | libf3d 4.0+ | **Install your distribution's `f3d` package first.** It provides the headers and the CMake config (`find_package(f3d 4.0 COMPONENTS library)`). Without it, configuration stops with `libf3d >= 4.0 was not found`. Verified with f3d 4.0.1. |
 | EGL development files (`EGL/egl.h`, `EGL/eglext.h`) | **Required to build libsolid** (the context probe includes `<EGL/egl.h>`); libEGL itself is only loaded at run time. Configuration stops with a clear error if the headers are missing. |
-| Qt 6.8+ | Only for `SOLID_FRONTEND=qt` (Core, Gui, Qml, Quick, OpenGL). |
+| Qt 6.8+, KWindowSystem 6.28+ | Only for `SOLID_FRONTEND=qt` (Qt: Core, Gui, Qml, Quick, OpenGL, DBus; KWindowSystem for the portal's parent window). |
 | PySide6, Kirigami, Kirigami Addons, KI18n, KCoreAddons | Only for the Qt application (`SOLID_FRONTEND=qt` with the Python binding; see [src/qt/README.md](../src/qt/README.md)). `qqc2-desktop-style` is recommended for the Breeze look. |
 | GTK 4.19.4+, libadwaita 1.8+, PyGObject | Only for `SOLID_FRONTEND=gtk` (introspection data; see [src/gtk/README.md](../src/gtk/README.md)). |
 | uv, Python 3.12+ | Only for the Python binding and its tests. The project develops on Python 3.14. |
@@ -234,7 +234,7 @@ Tests are registered with ctest labels:
 | `unit` | `solid_unit_tests` (camera math, navigator, settings, runtime, engine open, locale) | Nothing graphical. |
 | `viewer` | `solid_viewer_tests` (viewer requests, events, two-thread test) | Headless engines only. This is the suite run under TSan. |
 | `gpu` | `solid_gpu_tests` (offscreen engine; external context; engines on several threads) | EGL. |
-| `qt` | `solid_qt_tests` (conversions, `SolidView` headless) | `SOLID_FRONTEND=qt`, offscreen Qt platform. |
+| `qt` | `solid_qt_tests` (conversions, `SolidView` headless, `FileChooserPortal` against a mock portal on a private `dbus-daemon`) | `SOLID_FRONTEND=qt`, offscreen Qt platform. |
 | `python` | pytest suites in `tests/python/` | `SOLID_BUILD_PYTHON=ON`, `Python_EXECUTABLE` in a virtual environment with numpy and pytest. Not registered under sanitizers. |
 | `window` | GTK4 and Qt Quick window tests in `tests/window/` | A graphical session (see below). |
 | `gtk` | Static checks of the GTK frontend's data files (`tests/gtk/`) | `SOLID_FRONTEND=gtk`. |

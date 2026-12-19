@@ -2,7 +2,7 @@
 
 The KDE frontend of Solid. Logic is written in Python (PySide6) on top of the `libsolid` Python
 binding. Every layout is QML, never Python source. The only C++ is the QML plugin `Solid.Viewer`
-(the 3D view). The GTK frontend and the Qt frontend must offer the same features.
+(the 3D view, and the client of the FileChooser desktop portal). The GTK frontend and the Qt frontend must offer the same features.
 
 ## Building and running
 
@@ -70,8 +70,10 @@ then there is no application.
 
 The same as the GTK frontend:
 
-- Open a model: file dialog (Ctrl+O), command line, drag and drop. The file filter lists the
-  navigable formats of libsolid.
+- Open a model: file dialog (Ctrl+O), command line, drag and drop. The dialog is the desktop's own,
+  asked of the FileChooser portal (see the requirements), and its file filter lists the navigable
+  formats of libsolid under the name "3D Models" (raster images are left out: they are textures and
+  HDRIs); "All Files" is the other one. The HDRI picker of the preferences works the same way.
 - Previous and next model of the same folder (buttons over the view, Left/Right, Page Up/Down),
   with the position `3 / 12`.
 - Mouse: left drag orbits, middle drag or Shift+left pans, right drag or Ctrl+left dollies, wheel
@@ -117,7 +119,7 @@ The same as the GTK frontend:
 | `solid_qt/shortcuts.py`, `shortcut_labels.py` | The one table of keys and gestures; native key text. |
 | `solid_qt/options.py`, `preferences.py`, `files.py`, `input.py`, `about.py` | Toolkit-free logic, unit-tested without Qt: engine options, preference edits, file filters, drag and wheel arithmetic, About texts. |
 | `qml/*.qml` | Every layout: `Main` (window manager), `SolidWindow`, `ViewArea`, preferences, shortcuts, About, model information. |
-| `plugin/` | The C++ QML plugin `Solid.Viewer` (`SolidView`, `SolidGraphics`). |
+| `plugin/` | The C++ QML plugin `Solid.Viewer`: `SolidView`, `SolidGraphics`, and `FileChooserPortal` (the portal client; `portal_wire.*` holds its data formats and pure functions). |
 | `../common/solid_common/` | Code shared with the GTK frontend: settings files, app state with delayed saving, file filters, load error messages, i18n. |
 
 Each key sequence is declared once, in `shortcuts.py`; the actions and the shortcuts page read it
@@ -170,7 +172,8 @@ Lifecycle rules (learned the hard way):
 - The touch gestures and the sign of the twist are not verified on real touch hardware.
 - A second launch passes `XDG_ACTIVATION_TOKEN`, but Qt has no public API to use it on an already
   shown window, so the compositor may not raise the window.
-- The file filter label of the open dialog shows the whole list of patterns (Qt prints it).
+- Without a portal service and without a native dialog from the platform theme, the open dialogs are Qt Widgets' `QFileDialog` (through `Qt.labs.platform`): it shows the name of each filter alone, but it looks like a Qt Widgets dialog rather than a Kirigami one.
+- The Wayland and X11 paths that attach the portal's dialog to the window are not covered by automated tests.
 - Kirigami prints "Calling closeDialog is deprecated" when Esc closes a dialog, and the About page
   prints an empty line from `libformcardplugin`; neither can be silenced from here.
 - Quitting during a load hides the windows, then waits for the load to finish.
