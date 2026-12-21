@@ -4,6 +4,7 @@ shortcuts as the QML files use it."""
 
 from __future__ import annotations
 
+import errno
 import json
 import os
 import re
@@ -190,6 +191,33 @@ def test_command_line_files_open_the_first_argument_only_if_it_is_local() -> Non
     assert local == files.CommandLineFiles((Path("/w/a.glb"), Path("/b.glb")))
     remote = files.command_line_files(["http://h/c.glb", "a.glb"], "/w")
     assert remote == files.CommandLineFiles((), not_local=True)  # a.glb is not shown instead
+
+
+def test_command_line_files_give_the_host_path_of_the_document_portal_files(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    host = b"/home/user/T\xc3\xa9l\xc3\xa9chargements/a.glb"
+
+    def getxattr(path: str, attribute: str) -> bytes:
+        assert attribute == "user.document-portal.host-path"
+        if path.endswith("/AbC123/a.glb"):
+            return host
+        raise OSError(errno.ENODATA, "no attribute")
+
+    monkeypatch.setenv("XDG_RUNTIME_DIR", "/run/user/1000")
+    monkeypatch.setattr(os, "getxattr", getxattr)
+    monkeypatch.setattr(os, "access", lambda path, mode: True)
+    monkeypatch.setattr(
+        os, "stat", lambda path: os.stat_result((0o100644,) + (0,) * 5 + (1, 0, 0, 0))
+    )
+    arguments = ["/run/user/1000/doc/AbC123/a.glb", "file:///run/flatpak/doc/AbC123/a.glb", "b.glb"]
+    assert files.command_line_files(arguments, "/w").paths == (
+        Path(os.fsdecode(host)),
+        Path(os.fsdecode(host)),
+        Path("/w/b.glb"),
+    )
+    # The lexical conversion of the argument itself is untouched.
+    assert files.command_line_path(arguments[0]) == Path(arguments[0])
 
 
 # -- second launch ------------------------------------------------------------------------

@@ -10,6 +10,7 @@ from .app_state import AppState, Scheduler
 from .formats import FileFilter, build_file_filter
 from .load_errors import describe_kind, describe_load_failure, kind_from_int
 from .paths import config_dir, settings_file, state_dir, state_file
+from .portal_paths import host_path
 from .settings_store import (
     Loaded,
     UiState,
@@ -30,6 +31,7 @@ __all__ = [
     "config_dir",
     "describe_kind",
     "describe_load_failure",
+    "host_path",
     "kind_from_int",
     "load_default_settings",
     "load_settings",

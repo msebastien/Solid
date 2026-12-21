@@ -97,15 +97,23 @@ def _file_uri_path(uri: str) -> Path | None:
 def command_line_files(arguments: Sequence[str], cwd: str | None = None) -> CommandLineFiles:
     """Return what the command line asks to open.
 
+    A file of the document portal (a sandboxed Solid) is replaced by its real path, whose folder
+    holds the neighbouring models: ``command_line_path`` stays purely lexical, the conversion is
+    applied to its result. The paths of a second launch are converted here too, before they are
+    sent to the running Solid.
+
     Args:
         arguments: The ``FILE`` arguments, in order. Only the first one is shown, as in the GTK
             frontend; the others are carried along.
         cwd: The working directory; the current one by default.
     """
+    # Imported here: the package loads libsolid, and `--help` needs neither it nor a display.
+    from solid_common import host_path
+
     converted = [command_line_path(argument, cwd) for argument in arguments]
     if converted and converted[0] is None:
         return CommandLineFiles(not_local=True)
-    return CommandLineFiles(tuple(path for path in converted if path is not None))
+    return CommandLineFiles(tuple(host_path(path) for path in converted if path is not None))
 
 
 def case_insensitive_glob(extension: str) -> str:
