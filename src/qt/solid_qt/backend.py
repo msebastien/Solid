@@ -28,7 +28,7 @@ from PySide6.QtCore import Property, QObject, Qt, QUrl, Signal, Slot
 from PySide6.QtGui import QColor
 from PySide6.QtGui import Qt as GuiQt
 from PySide6.QtQml import qmlRegisterSingletonInstance
-from solid_common import AppState, FileFilter, describe_kind, kind_from_int
+from solid_common import AppState, FileFilter, describe_kind, host_path, kind_from_int
 from solid_common.i18n import dgettext as _
 
 from . import _config, about, files, input as pointer, options, preferences, shortcut_labels
@@ -184,13 +184,20 @@ class Backend(QObject):
         """Return the local path of a ``file:`` URL, or an empty string if it is not local.
 
         Args:
-            url: A URL given by a file dialog or a drop.
+            url: A URL given by a file dialog or a drop. A file of the document portal (a
+                sandboxed Solid) is replaced by its real path, whose folder holds the
+                neighbouring models.
         """
         if not url.isLocalFile() or url.host() not in LOCAL_HOSTS:
             return ""
         local = QUrl(url)
         local.setHost("")  # file://localhost/tmp/x is /tmp/x, not a network path
-        return local.toLocalFile()
+        path = local.toLocalFile()
+        if not path:
+            return ""
+        given = Path(path)
+        real = host_path(given)
+        return path if real is given else str(real)  # an ordinary path comes back as it came
 
     @Slot(result=QUrl)  # type: ignore[misc]
     def startFolder(self) -> QUrl:

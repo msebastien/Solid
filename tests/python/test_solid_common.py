@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import errno
 import importlib
 import json
 import os
 import runpy
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -17,6 +20,7 @@ from solid_common import (
     build_file_filter,
     config_dir,
     describe_load_failure,
+    host_path,
     load_default_settings,
     load_settings,
     load_ui_state,
@@ -26,6 +30,7 @@ from solid_common import (
     state_file,
 )
 from solid_common.paths import APP_DIRECTORY
+from solid_common.portal_paths import HOST_PATH_ATTRIBUTE
 
 SOURCE_CONFIG = Path(__file__).resolve().parents[2] / "src/common/solid_common/_config.py"
 TOOLS_DIR = Path(__file__).resolve().parents[2] / "src/common/tools"
@@ -373,3 +378,190 @@ def test_load_error_messages_go_through_the_translator() -> None:
     error = libsolid.LoadError("x", libsolid.LoadErrorKind.NOT_FOUND)
     message = describe_load_failure(Path("a.obj"), error, lambda text: f"[{text}]")
     assert message == "[“{name}” was not found.]".replace("{name}", "a.obj")
+
+
+# -- document portal ----------------------------------------------------------------------
+
+RUNTIME_DIR = "/run/user/1000"
+HOST_FILE = "/home/user/Models/a.glb"
+_REAL_STAT = os.stat
+
+
+class FakePortal:
+    """Stand-ins for ``os.getxattr`` and ``os.access``: the portal file has a host path.
+
+    Attributes:
+        attribute_reads: The paths whose extended attribute was read.
+        readable: The host paths that ``os.access`` accepts.
+    """
+
+    def __init__(self, value: bytes | OSError) -> None:
+        self.value = value
+        self.attribute_reads: list[str] = []
+        self.readable: set[str] = {HOST_FILE}
+        self.sizes: dict[str, int] = {}
+
+    def getxattr(self, path: str, attribute: str) -> bytes:
+        assert attribute == HOST_PATH_ATTRIBUTE
+        self.attribute_reads.append(path)
+        if isinstance(self.value, OSError):
+            raise self.value
+        return self.value
+
+    def access(self, path: str, mode: int) -> bool:
+        assert mode == os.R_OK
+        return path in self.readable
+
+    def stat(self, path: str | Path, **kwargs: Any) -> os.stat_result:
+        """Give the portal file and the host file the same size, unless ``sizes`` says otherwise.
+
+        Every other path (pytest's own) is looked up for real.
+        """
+        name = os.fspath(path)
+        if not name.startswith("/home/user/") and "/doc/" not in name:
+            return _REAL_STAT(name, **kwargs)
+        size = self.sizes.get(name, 100)
+        return os.stat_result((0o100644, 0, 0, 1, 0, 0, size, 0, 0, 0))
+
+
+@pytest.fixture
+def portal(monkeypatch: pytest.MonkeyPatch) -> Callable[[bytes | OSError], FakePortal]:
+    """Return a factory that installs a fake document portal (``XDG_RUNTIME_DIR`` is set)."""
+
+    def install(value: bytes | OSError) -> FakePortal:
+        fake = FakePortal(value)
+        monkeypatch.setenv("XDG_RUNTIME_DIR", RUNTIME_DIR)
+        monkeypatch.setattr(os, "getxattr", fake.getxattr)
+        monkeypatch.setattr(os, "access", fake.access)
+        monkeypatch.setattr(os, "stat", fake.stat)
+        return fake
+
+    return install
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        f"{RUNTIME_DIR}/doc/AbC123/a.glb",
+        "/run/flatpak/doc/AbC123/a.glb",
+        f"{RUNTIME_DIR}/doc//AbC123/./a.glb",
+        f"{RUNTIME_DIR}/doc/AbC123/sub/../a.glb",
+    ],
+)
+def test_a_document_portal_file_becomes_its_host_path(
+    portal: Callable[[bytes | OSError], FakePortal], path: str
+) -> None:
+    fake = portal(HOST_FILE.encode())
+    assert host_path(Path(path)) == Path(HOST_FILE)
+    assert len(fake.attribute_reads) == 1 and fake.attribute_reads[0].endswith("/AbC123/a.glb")
+
+
+def test_the_host_path_may_be_non_ascii_and_end_with_nul_bytes(
+    portal: Callable[[bytes | OSError], FakePortal],
+) -> None:
+    fake = portal("/home/user/Téléchargements/a.glb".encode() + b"\0\0")
+    fake.readable = {"/home/user/Téléchargements/a.glb"}
+    assert host_path(Path(f"{RUNTIME_DIR}/doc/AbC123/a.glb")) == Path(
+        "/home/user/Téléchargements/a.glb"
+    )
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/home/user/Models/a.glb",
+        "relative/doc/AbC123/a.glb",
+        f"{RUNTIME_DIR}/doc",  # the mount itself
+        f"{RUNTIME_DIR}/docs/AbC123/a.glb",  # a sibling that only shares the prefix
+        f"{RUNTIME_DIR}/other/doc/AbC123/a.glb",
+        "/run/flatpak/docs/AbC123/a.glb",
+        f"{RUNTIME_DIR}/doc/../a.glb",  # leaves the mount once normalised
+        "/run/flatpak/doc/../../etc/a.glb",
+    ],
+)
+def test_a_path_outside_the_document_portal_is_left_alone_and_never_read(
+    portal: Callable[[bytes | OSError], FakePortal], path: str
+) -> None:
+    fake = portal(HOST_FILE.encode())
+    given = Path(path)
+    assert host_path(given) is given
+    assert fake.attribute_reads == []
+
+
+def test_only_the_flatpak_mount_counts_without_a_runtime_dir(
+    portal: Callable[[bytes | OSError], FakePortal], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake = portal(HOST_FILE.encode())
+    monkeypatch.delenv("XDG_RUNTIME_DIR")
+    other = Path(f"{RUNTIME_DIR}/doc/AbC123/a.glb")
+    assert host_path(other) is other and fake.attribute_reads == []
+    assert host_path(Path("/run/flatpak/doc/AbC123/a.glb")) == Path(HOST_FILE)
+
+
+def test_a_relative_runtime_dir_is_not_a_document_mount(
+    portal: Callable[[bytes | OSError], FakePortal], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake = portal(HOST_FILE.encode())
+    monkeypatch.setenv("XDG_RUNTIME_DIR", "run/user")
+    other = Path("run/user/doc/AbC123/a.glb")
+    assert host_path(other) is other and fake.attribute_reads == []
+
+
+@pytest.mark.parametrize("code", [errno.ENODATA, errno.ENOTSUP, errno.ENOENT, errno.EACCES])
+def test_a_file_without_the_attribute_is_left_alone(
+    portal: Callable[[bytes | OSError], FakePortal], code: int
+) -> None:
+    portal(OSError(code, os.strerror(code)))
+    given = Path(f"{RUNTIME_DIR}/doc/AbC123/a.glb")
+    assert host_path(given) is given
+
+
+@pytest.mark.parametrize(
+    "value",
+    [b"", b"\0", b"a.glb", b"Models/a.glb", b"./a.glb", b"/home/user/a\0b.glb", b"/missing.glb"],
+)
+def test_an_unusable_host_path_is_ignored(
+    portal: Callable[[bytes | OSError], FakePortal], value: bytes
+) -> None:
+    portal(value)
+    given = Path(f"{RUNTIME_DIR}/doc/AbC123/a.glb")
+    assert host_path(given) is given
+
+
+def test_an_unreadable_host_file_is_ignored(
+    portal: Callable[[bytes | OSError], FakePortal],
+) -> None:
+    fake = portal(HOST_FILE.encode())
+    fake.readable = set()
+    given = Path(f"{RUNTIME_DIR}/doc/AbC123/a.glb")
+    assert host_path(given) is given
+
+
+def test_the_host_path_is_normalised(portal: Callable[[bytes | OSError], FakePortal]) -> None:
+    portal(b"/home/user//Models/../Models/a.glb")
+    given = Path(f"{RUNTIME_DIR}/doc/AbC123/a.glb")
+    assert host_path(given) == Path(HOST_FILE)
+
+
+def test_another_file_at_the_host_path_is_ignored(
+    portal: Callable[[bytes | OSError], FakePortal],
+) -> None:
+    """The sandbox shows only part of the host: the path may name a file of the runtime."""
+    fake = portal(HOST_FILE.encode())
+    given = Path(f"{RUNTIME_DIR}/doc/AbC123/a.glb")
+    fake.sizes[HOST_FILE] = 7
+    assert host_path(given) is given
+
+
+def test_a_system_without_extended_attributes_is_left_alone(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delattr(os, "getxattr")
+    given = Path("/run/flatpak/doc/AbC123/a.glb")
+    assert host_path(given) is given
+
+
+def test_a_real_file_outside_the_portal_is_left_alone(tmp_path: Path) -> None:
+    model = tmp_path / "a.glb"
+    model.write_bytes(b"")
+    assert host_path(model) is model
