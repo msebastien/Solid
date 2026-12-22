@@ -151,6 +151,36 @@ install first (step 5 below): `/usr/local/bin/solid` comes before `/usr/bin/soli
 [packaging/arch/README.md](packaging/arch/README.md) for the details. Other distributions: the
 packages for `.deb` and `.rpm` come later (see [ROADMAP.md](ROADMAP.md)); until then, use the install below.
 
+### Flatpak
+
+Two Flatpaks, one per frontend: `io.github.msebastien.Solid` (GTK4 + libadwaita, for GNOME) and
+`io.github.msebastien.Solid.Qt` (Qt6 + Kirigami, for KDE). They are separate applications, so both
+can be installed, and both appear as "Solid" in a software centre. They are not on Flathub, which
+refuses one application built with two toolkits: they come from a Flatpak repository of this
+project, signed and served by GitHub Pages, and update with `flatpak update`.
+
+The repository goes online when `v0.1.0` is published; until then, build the Flatpaks yourself
+(see [packaging/flatpak/README.md](packaging/flatpak/README.md)). Then, once:
+
+```sh
+flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+flatpak remote-add --user --if-not-exists solid https://msebastien.github.io/Solid/solid.flatpakrepo
+flatpak install --user solid io.github.msebastien.Solid       # or io.github.msebastien.Solid.Qt
+```
+
+Flathub is only the source of the runtime (GNOME or KDE): a `.flatpakrepo` file cannot name it. A
+`.flatpakref` file does, so `flatpak install --user --from
+https://msebastien.github.io/Solid/io.github.msebastien.Solid.flatpakref` works without the first
+line.
+
+Each release also carries the two `.flatpak` bundles, which install with `flatpak install --user
+FILE.flatpak`; `flatpak-SHA256SUMS` lists their checksums.
+
+The applications ask for read access to your files (`--filesystem=host:ro`), so that the arrow keys
+move between the models of a folder and a model finds its textures and `.mtl` file: the file
+chooser of the sandbox gives one file only, and no portal gives the others. They write nothing
+outside their own settings, and have no network access.
+
 ### Quick install
 
 Pick **one** frontend, GTK (GNOME) or Qt (KDE). Run the commands from the root of the repository.
