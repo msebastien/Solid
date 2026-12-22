@@ -96,12 +96,25 @@ jobs:
       # build.sh exports the checkout as the source of the manifest, and keeps the state and the
       # repository in build-flatpak/.
       # Shorter than the job, so that the steps that save the state still run after a timeout.
+      - name: Show the machine
+        run: |
+          nproc
+          free -h
+          swapon --show || true
+
       - name: Build
         id: build
         timeout-minutes: 320
         run: |
           packaging/flatpak/build.sh "$FRONTEND" --user --install-deps-from=flathub \
             --default-branch=devel
+
+      # A compiler killed by "signal 15" is usually the machine running out of memory.
+      - name: Why did the build stop
+        if: ${{ !cancelled() && steps.build.outcome == 'failure' }}
+        run: |
+          free -h
+          sudo dmesg 2>/dev/null | grep -iE "out of memory|oom-kill|killed process" | tail -n 20 || true
 
       - name: Save the build state
         if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.cache.outputs.cache-hit != 'true' }}
