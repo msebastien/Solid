@@ -1,4 +1,31 @@
-# TODO.md: Features to implement
+# TODO.md: What is left to do
+
+## TODO before 0.1.0
+
+### Flatpak
+
+The branch `ci/flatpak-publish` (signed bundles in the release, the repository on GitHub Pages) has never run on GitHub. Its signing key is committed (public half only) and its secrets and Pages are set up. In this order:
+
+- [ ] Open the pull request of `ci/flatpak-publish`, have it reviewed (`@code-reviewer`), merge it.
+- [ ] Build both Flatpaks as a release, on the `stable` branch: `gh workflow run flatpak.yml --ref main -f release=true`. Hours when the cache is cold. Note the bundle sizes (97 MiB GTK and 150 MiB Qt in the first run) and whether the run reused the state cached by the nightly builds: whether `--default-branch=stable` changes the cache keys is unverified.
+- [ ] Dry-run the publication with the id of that run: `gh workflow run flatpak-publish.yml --ref main -f run-id=ID -f branch=stable`. It signs with a throwaway key, builds the site, installs both apps from it, reports the size (377 MB measured locally, the guard is 900 MB) and deploys nothing. It is the first run of the scripts on the runner's Flatpak 1.14 and ostree 2024.5 (tested in a container only).
+- [ ] Decide which of the open Flatpak items of the list below block `v0.1.0`: the metainfo screenshots, the Qt frontend's other portals (OpenURI for the About link), the GTK toast when no file chooser answers.
+- [ ] Tag `v0.1.0`. Approve the environment `flatpak-publish` three times (`signing-key` at the start: it signs for real, so a key that has a passphrase fails there, within minutes; `sign-flatpaks` after the build; `site` when the release is published). Review the draft, then publish it: `flatpak-publish.yml` deploys the site.
+- [ ] Watch what only the first publication shows: the deployment inside the 10 minutes that Pages allows (thousands of small objects, no static deltas), and whether the `version.txt?t=` request of the version guard bypasses the CDN cache. If the deployment times out, publish the bundles only and fix the repository afterwards.
+- [ ] On a clean machine, install both apps from the published `.flatpakref` files with Flathub as the only other remote (the runtime then comes from `RuntimeRepo`, which no check has covered: all self-checks use `--no-deps`), and open a model in each. After the next release, check that `flatpak update` picks it up.
+- [ ] Update the wording "the repository goes online when `v0.1.0` is published" in `README.md` and `packaging/flatpak/README.md`.
+- [ ] Delete the stale partial `flatpak-builder` states that the failed runs left in the cache of the repository (about 4.7 GiB of the 10 GiB quota): `gh cache list --repo msebastien/Solid`, then `gh cache delete ID`.
+
+### Arch packages in the GitHub release
+
+Today only the `-git` PKGBUILDs exist (`packaging/arch/`); the nightly job `arch-package` builds, checks, installs, starts and removes them. A release should also carry ready-made packages, next to the source archive and the Flatpak bundles. A prebuilt package is not the AUR package: it is linked against the libraries of the image that built it.
+
+- [ ] Add release PKGBUILDs `solid-viewer-gtk` and `solid-viewer-qt` (from the tagged archive `solid-$version.tar.gz` that `release.yml` already attaches, with its checksum in `SHA256SUMS`; the same two frontends conflict), and publish them to the AUR with the `-git` ones. This replaces the old item "Release AUR packages once `v0.1.0` is tagged".
+- [ ] Add a job `arch-packages` to `release.yml`, in the CI image like `arch-package` of `nightly.yml`: build both packages with `.github/ci/build_arch_package.sh` (it knows the `-git` directories and a `git+` source today; the release packages build from the local archive), run its `--check` (namcap, contents, install, start, remove), upload the `solid-viewer-{gtk,qt}-<version>-1-x86_64.pkg.tar.zst` files, and have the `release` job download them into `dist` with their checksums, as it does for `signed-flatpaks`.
+- [ ] Decide what to promise. The image is pinned to a dated Arch snapshot (`ARCH_SNAPSHOT` in `.github/ci/Dockerfile`, 2026/12/13), and Arch is a rolling release: the package installs on a system whose f3d, Qt and USD libraries have the same sonames, and not after a bump. State "built against the Arch snapshot of DATE" in the release notes and in `README.md`, bump the snapshot before the tag, or attach nothing and point to the AUR. Whichever is chosen, `README.md` documents `sudo pacman -U` for the file (an unsigned local file installs: Arch's `pacman.conf` sets `LocalFileSigLevel = Optional`).
+- [ ] Decide whether to sign the packages (`makepkg --sign`, a detached `.sig` per file). A key dedicated to Arch, not the Flatpak one, and in the same environment as the Flatpak key if it is added; without it, the checksums in the release are the only check.
+
+## Features and later work
 
 - File dialogs: offer a few category filters besides "3D Models" and "All Files" (meshes, CAD, scientific data...), built once in `solid_common` for both frontends from the formats libf3d reports. One filter per format was rejected: libf3d reports about 50 readers, and some formats have several (glTF, GLB), so the list would be too long.
 - Flatpak (`packaging/flatpak/`, published with each release): what is left.
@@ -16,7 +43,6 @@
 - Verify the touch gestures (pinch, twist direction) on real touch hardware, and fractional scaling.
 - Offscreen rendering with readback on a second GPU (AMD display, NVIDIA rendering) showed no stall on a hybrid laptop; it crashed on Qt X11/GLX with NVIDIA.
 - Fix: ThreadSanitizer race on Mesa when offscreen engines are created concurrently: `offscreenEglAvailable()` (`Engine::createOffscreen`) probes EGL without the f3d lock while VTK reads the display's extension string. Likely fix, untried: take the lock before the probe.
-- Release AUR packages (`solid-viewer-*`, from a tagged tarball) once `v0.1.0` is tagged, and publish the `-git` ones.
 - Try LTO with clang (lld) in the PKGBUILDs of `packaging/arch/` (`options=(!lto)` today).
 - Install libsolid in a private directory in the Arch frontend packages, so that no generic `libsolid.so.<N>` lands in `/usr/lib`: another package shipping that name would conflict (none does in the official repositories; the AUR was not checked). Add a CMake option (off by default, so that a normal `cmake --install` keeps `libsolid.so` in `CMAKE_INSTALL_LIBDIR` for `find_package(Solid)` and pkg-config) that sends the `Runtime` component (`install(TARGETS solid ...)` in `libsolid/CMakeLists.txt`) to `<libdir>/<app ID>/`, next to the `python/` and `qml/` directories, and has `solid_install_rpath()` (`cmake/SolidInstallDirs.cmake`, used by `libsolid/python/CMakeLists.txt` and `src/qt/plugin/CMakeLists.txt`) point the binding (`_core`) and the Qt plugin there with a `$ORIGIN`-relative run path. Then turn it on in the PKGBUILDs of `packaging/arch/solid-viewer-{gtk,qt}-git` (they run `cmake --install` with the `Runtime` component) and update `.github/ci/check_arch_packages.sh`, which today requires exactly one `usr/lib/libsolid.so.<N>`. Cover it in `tests/install` (`check_install.cmake` checks run paths; add the option to a test configuration) and the install manifest/removal lists, and document it in `README.md`, `libsolid/README.md` and `packaging/arch/README.md`. A side effect: `ldconfig` no longer sees libsolid, which also avoids a stale `libsolid.so.0.1.0` of an old install being preferred. Moving the library later is not an ABI change: it only changes the package contents.
 - At `v0.1.0`, decide whether the `Development` component of libsolid (headers, CMake package, `solid.pc`, the `install.consumer` test and the README sections "Using libsolid from another program" and `libsolid/README.md` "Installing libsolid") stays or is removed: libsolid is only the integration of libf3d with Solid's frontends, and nothing in the repository uses the installed copies. Keep the in-tree `Solid::solid` target, `SOLID_EXPORT` and the headers of `libsolid/include/`.
