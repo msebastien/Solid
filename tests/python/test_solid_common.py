@@ -383,7 +383,7 @@ def test_load_error_messages_go_through_the_translator() -> None:
 # -- document portal ----------------------------------------------------------------------
 
 RUNTIME_DIR = "/run/user/1000"
-HOST_FILE = "/home/user/Models/a.glb"
+HOST_FILE = "/nonexistent-host/Models/a.glb"
 _REAL_STAT = os.stat
 
 
@@ -391,8 +391,10 @@ class FakePortal:
     """Stand-ins for ``os.getxattr`` and ``os.access``: the portal file has a host path.
 
     Attributes:
+        value: What the attribute holds, or the error that reading it raises.
         attribute_reads: The paths whose extended attribute was read.
         readable: The host paths that ``os.access`` accepts.
+        sizes: The size that ``os.stat`` reports for a path (100 when it is not listed).
     """
 
     def __init__(self, value: bytes | OSError) -> None:
@@ -418,7 +420,7 @@ class FakePortal:
         Every other path (pytest's own) is looked up for real.
         """
         name = os.fspath(path)
-        if not name.startswith("/home/user/") and "/doc/" not in name:
+        if not name.startswith("/nonexistent-host/") and "/doc/" not in name:
             return _REAL_STAT(name, **kwargs)
         size = self.sizes.get(name, 100)
         return os.stat_result((0o100644, 0, 0, 1, 0, 0, size, 0, 0, 0))
@@ -459,17 +461,17 @@ def test_a_document_portal_file_becomes_its_host_path(
 def test_the_host_path_may_be_non_ascii_and_end_with_nul_bytes(
     portal: Callable[[bytes | OSError], FakePortal],
 ) -> None:
-    fake = portal("/home/user/Téléchargements/a.glb".encode() + b"\0\0")
-    fake.readable = {"/home/user/Téléchargements/a.glb"}
+    fake = portal("/nonexistent-host/Téléchargements/a.glb".encode() + b"\0\0")
+    fake.readable = {"/nonexistent-host/Téléchargements/a.glb"}
     assert host_path(Path(f"{RUNTIME_DIR}/doc/AbC123/a.glb")) == Path(
-        "/home/user/Téléchargements/a.glb"
+        "/nonexistent-host/Téléchargements/a.glb"
     )
 
 
 @pytest.mark.parametrize(
     "path",
     [
-        "/home/user/Models/a.glb",
+        "/nonexistent-host/Models/a.glb",
         "relative/doc/AbC123/a.glb",
         f"{RUNTIME_DIR}/doc",  # the mount itself
         f"{RUNTIME_DIR}/docs/AbC123/a.glb",  # a sibling that only shares the prefix
@@ -518,7 +520,15 @@ def test_a_file_without_the_attribute_is_left_alone(
 
 @pytest.mark.parametrize(
     "value",
-    [b"", b"\0", b"a.glb", b"Models/a.glb", b"./a.glb", b"/home/user/a\0b.glb", b"/missing.glb"],
+    [
+        b"",
+        b"\0",
+        b"a.glb",
+        b"Models/a.glb",
+        b"./a.glb",
+        b"/nonexistent-host/a\0b.glb",
+        b"/missing.glb",
+    ],
 )
 def test_an_unusable_host_path_is_ignored(
     portal: Callable[[bytes | OSError], FakePortal], value: bytes
@@ -538,7 +548,7 @@ def test_an_unreadable_host_file_is_ignored(
 
 
 def test_the_host_path_is_normalised(portal: Callable[[bytes | OSError], FakePortal]) -> None:
-    portal(b"/home/user//Models/../Models/a.glb")
+    portal(b"/nonexistent-host//Models/../Models/a.glb")
     given = Path(f"{RUNTIME_DIR}/doc/AbC123/a.glb")
     assert host_path(given) == Path(HOST_FILE)
 
