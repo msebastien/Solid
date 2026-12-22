@@ -130,6 +130,11 @@ add_custom_command(
 # *.metainfo.xml.in because msgfmt finds the rules of that format by the name of the file.
 set(SOLID_METAINFO_FILE "${CMAKE_BINARY_DIR}/share/metainfo/${SOLID_APP_ID}.metainfo.xml"
     CACHE INTERNAL "Generated AppStream metainfo")
+# The screenshots differ between the frontends: data/screenshots.xml is inserted in the template
+# as it is (indented for its place there, and without a final newline, which would add a blank line).
+# Their images are in screenshots/ and are served from the repository, which no build reads.
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/data/screenshots.xml")
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/data/screenshots.xml" SOLID_SCREENSHOTS)
 configure_file("${PROJECT_SOURCE_DIR}/src/common/data/app.metainfo.xml.in"
     "${CMAKE_CURRENT_BINARY_DIR}/${SOLID_APP_ID}.metainfo.xml.in" @ONLY)
 solid_translate_file(OUTPUT "${SOLID_METAINFO_FILE}"
