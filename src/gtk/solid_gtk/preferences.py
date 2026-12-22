@@ -20,6 +20,7 @@ from gi.repository import Adw, Gdk, Gio, GLib, Gtk  # noqa: E402
 from pydantic import ValidationError  # noqa: E402
 
 import libsolid  # noqa: E402
+from solid_common import host_path  # noqa: E402
 
 from ._config import RESOURCE_PREFIX  # noqa: E402
 from .i18n import _, pgettext  # noqa: E402
@@ -229,7 +230,7 @@ class SolidPreferencesDialog(Adw.PreferencesDialog):  # type: ignore[misc]
             return  # dismissed, or cancelled because the dialog is gone
         path = file.get_path()
         if path is not None:
-            self._show_hdri(Path(path))
+            self._show_hdri(host_path(Path(path)))
             self.on_changed()
 
     @Gtk.Template.Callback()

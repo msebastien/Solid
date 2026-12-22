@@ -29,7 +29,7 @@ gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, Gio, GLib, Gtk  # noqa: E402
 
 import libsolid  # noqa: E402
-from solid_common import FileFilter, describe_load_failure  # noqa: E402
+from solid_common import FileFilter, describe_load_failure, host_path  # noqa: E402
 
 from ._config import RESOURCE_PREFIX  # noqa: E402
 from .i18n import _  # noqa: E402
@@ -201,10 +201,13 @@ class SolidWindow(Adw.ApplicationWindow):  # type: ignore[misc]
         """Show a model. The result comes back as a ``ModelLoaded`` or ``LoadFailed`` event.
 
         Args:
-            path: The model file. Its folder becomes the browsed folder.
+            path: The model file. Its folder becomes the browsed folder. A file given by the
+                document portal (a sandboxed Solid) is replaced by its real path, whose folder
+                holds the neighbouring models.
         """
         if self._closing or self._graphics_failed:
             return
+        path = host_path(path)
         self.stack.set_visible_child_name("view")
         try:
             self._viewer.request_open(path)
