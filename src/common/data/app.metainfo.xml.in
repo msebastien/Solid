@@ -18,6 +18,7 @@
     </p>
   </description>
   <launchable type="desktop-id">@SOLID_APP_ID@.desktop</launchable>
+  @SOLID_SCREENSHOTS@
   <url type="homepage">https://github.com/msebastien/Solid</url>
   <url type="bugtracker">https://github.com/msebastien/Solid/issues</url>
   <content_rating type="oars-1.1"/>
