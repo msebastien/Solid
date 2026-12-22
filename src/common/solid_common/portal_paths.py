@@ -48,6 +48,10 @@ def host_path(path: Path) -> Path:
     is looked at. It is normalised without following symbolic links, and nothing on the file
     system is consulted to decide whether it is a portal path.
 
+    A portal path costs a few system calls (the attribute, ``access`` and two ``stat`` calls),
+    answered by the document portal and by the file system of the real file: a hung network mount
+    blocks the caller, as opening the file would. Other paths cost none.
+
     Never raises. ``path`` is returned unchanged whenever the real path cannot be used: ``path``
     is not under the document portal, the file has no ``user.document-portal.host-path``
     attribute (an unsupported file system, a file that is not a portal document), the attribute

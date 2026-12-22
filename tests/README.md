@@ -280,7 +280,9 @@ was made from is no longer `SOLID_INSTALL_PYTHON`. pytest itself stays in the `.
   It does not check that the stub is right, only that it is current.
 - `test_solid_common.py`: XDG directories, settings and state files (defaults, corrupt, invalid,
   unknown keys, a failed save leaves the old file), the file filter (merging, MIME types, no images),
-  and the load error messages (naming the file, going through the translator).
+  the load error messages (naming the file, going through the translator), and `host_path`, the real
+  path of a file that the document portal of a Flatpak hands over (fake `getxattr`, `access` and
+  `stat`: only portal paths are looked at, and every unusable attribute leaves the path unchanged).
 - `test_app_state.py`: the delayed saving of `AppState` with a fake scheduler: written once after the
   delay, flushed at shutdown, a failed save is reported and retried, the last folder, window size
   rules (kept while maximized, ignored in fullscreen or when absurd), the Qt error kinds follow the
@@ -292,7 +294,8 @@ was made from is no longer `SOLID_INSTALL_PYTHON`. pytest itself stays in the `.
 - `test_qt_input.py` and `test_qt_options.py` (Qt only): the Qt frontend's input arithmetic
   (same drag rules as GTK, Shift over Ctrl), the shortcut table (no key declared twice), the
   preference edits, the options adapter, the file filter and command-line path rules (symlinks are not
-  followed, `file:` URIs), the single-instance message (encoding, validation of about twenty malformed
+  followed, `file:` URIs, the document-portal path of a file is replaced by its real path), the
+  single-instance message (encoding, validation of about twenty malformed
   messages, the server name, the confirmation step) and the About texts.
 
 ## Static checks

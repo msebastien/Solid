@@ -208,7 +208,7 @@ def test_command_line_files_give_the_host_path_of_the_document_portal_files(
     monkeypatch.setattr(os, "getxattr", getxattr)
     monkeypatch.setattr(os, "access", lambda path, mode: True)
     monkeypatch.setattr(
-        os, "stat", lambda path: os.stat_result((0o100644,) + (0,) * 5 + (1, 0, 0, 0))
+        os, "stat", lambda path, **kwargs: os.stat_result((0o100644, *[0] * 5, 1, 0, 0, 0))
     )
     arguments = ["/run/user/1000/doc/AbC123/a.glb", "file:///run/flatpak/doc/AbC123/a.glb", "b.glb"]
     assert files.command_line_files(arguments, "/w").paths == (
