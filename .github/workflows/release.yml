@@ -79,6 +79,9 @@ jobs:
     permissions:
       contents: read
       packages: write
+    with:
+      # The Flatpaks take hours to build and are not part of what a release publishes yet.
+      skip-flatpak: true
     uses: ./.github/workflows/nightly.yml # zizmor: ignore[self-repository] actionlint rejects $/
 
   release:

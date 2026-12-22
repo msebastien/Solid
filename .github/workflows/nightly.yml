@@ -1,5 +1,6 @@
 # The checks that are too slow for every pull request: the install built with the system Python,
-# the Arch packages, AddressSanitizer + UndefinedBehaviorSanitizer, and Doxygen. A release runs them too.
+# the Arch packages, the Flatpaks, AddressSanitizer + UndefinedBehaviorSanitizer, and Doxygen. A
+# release runs them too.
 name: Nightly
 
 on:
@@ -7,6 +8,12 @@ on:
     - cron: '0 3 * * *'
   workflow_dispatch:
   workflow_call:
+    inputs:
+      # Negative, so that a run without inputs (scheduled, manual) builds them.
+      skip-flatpak:
+        description: Skip the Flatpak builds, which take hours (a release does)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -219,6 +226,16 @@ jobs:
       - name: Check, install, start and remove the Qt package
         shell: bash
         run: .github/ci/build_arch_package.sh --check solid-viewer-qt-git
+
+  # The Flatpaks of packaging/flatpak/, built on a runner and not in the CI image: they need
+  # flatpak-builder and the Flatpak runtimes. flatpak.yml does the work and caches its state.
+  flatpak:
+    name: Flatpaks
+    needs: guard
+    if: needs.guard.outputs.run == 'true' && !inputs.skip-flatpak
+    permissions:
+      contents: read
+    uses: ./.github/workflows/flatpak.yml # zizmor: ignore[self-repository] actionlint rejects $/
 
   # No frontend and no Python: an unsanitized interpreter cannot load a sanitized libsolid.
   # LeakSanitizer stays on, with the suppressions of cmake/lsan.supp.

@@ -22,10 +22,11 @@ How Solid is checked, built and released with GitHub Actions. For the applicatio
 | Workflow | Runs when | What it does |
 | --- | --- | --- |
 | [`ci.yml`](.github/workflows/ci.yml) | Pull request, push to `main`, manually | Lints and, in parallel, builds and tests the GTK and Qt frontends |
-| [`nightly.yml`](.github/workflows/nightly.yml) | Every day at 03:00 UTC, manually | ASan + UBSan, install with the system Python, the Arch packages, Doxygen |
+| [`nightly.yml`](.github/workflows/nightly.yml) | Every day at 03:00 UTC, manually | ASan + UBSan, install with the system Python, the Arch packages, the Flatpaks, Doxygen |
 | [`release.yml`](.github/workflows/release.yml) | A `v*` tag is pushed | Checks the version, runs CI and Nightly, drafts a GitHub release |
 | [`arch-snapshot.yml`](.github/workflows/arch-snapshot.yml) | Mondays at 04:00 UTC, manually | Opens a pull request that moves the toolchain forward |
 | [`image.yml`](.github/workflows/image.yml) | Called by CI and Nightly | Builds and publishes the container image, if it does not exist yet |
+| [`flatpak.yml`](.github/workflows/flatpak.yml) | Called by Nightly, manually | Builds the GTK and Qt Flatpaks of `packaging/flatpak/` |
 
 ```mermaid
 flowchart LR
@@ -38,13 +39,14 @@ flowchart LR
     snapshot -- opens a pull request, you approve --> ci
     ci --> image[image.yml]
     nightly --> image
+    nightly --> flatpak[flatpak.yml]
 ```
 
 ### Files
 
 | Path | Role |
 | --- | --- |
-| `.github/workflows/` | The five workflows |
+| `.github/workflows/` | The six workflows |
 | `.github/ci/Dockerfile` | The container image that the jobs run in |
 | `.github/ci/check_tests.py` | The [test gate](#test-gate) |
 | `.github/ci/test-policy.toml` | What the gate requires and which skips it accepts |
@@ -121,6 +123,7 @@ runs.
 | `system-install` (GTK, Qt) | The build that users install: system Python and Arch's nanobind, no virtual environment. Runs the `install` tests. |
 | `asan-ubsan` | The C++ and install tests under AddressSanitizer, LeakSanitizer and UndefinedBehaviorSanitizer. No frontend and no Python. Leak suppressions are in `cmake/lsan.supp`. |
 | `arch-package` | The AUR packages of `packaging/arch/`: `.SRCINFO` up to date, `makepkg` from this commit, `namcap` (errors fail), the exact content of each package, no build path in it, that each frontend holds its own `libsolid.so.<N>` (which its binding needs) and depends on no other libsolid, then install, `solid --help`, validators, removal and nothing left. A clean chroot (see `packaging/arch/README.md`) is what proves the `makedepends` complete: the image has more installed. |
+| `flatpak` (GTK, Qt) | The Flatpaks of `packaging/flatpak/` ([`flatpak.yml`](.github/workflows/flatpak.yml)), built with `flatpak-builder` on the runner, not in the CI image: `check-sandbox.sh` runs in the installed application (numpy, pydantic, libsolid and the f3d stack load), the desktop entry and the metainfo are validated, `flatpak-builder-lint` runs (advisory: it checks Flathub's rules), and the bundle is kept for 7 days, its size in the job summary. The state of `flatpak-builder` is cached, keyed on the manifest and the Python dependencies of the frontend, the f3d modules and the patches (the build directories of the modules are left out): the f3d stack (VTK, OpenCASCADE, OpenUSD) is rebuilt only when they change, and a state that is not used for a week is evicted. A cold run takes hours and must fit in the 6 hours of a job; the state is also saved when the build fails, so that the next run continues, and the caches of both frontends count against the 10 GB of the repository. A release does not run this job (`skip-flatpak`). |
 | `doxygen` | `doxygen Doxyfile`, which fails on any warning. The HTML is uploaded as `doxygen-html`, kept for 7 days. |
 
 The `system-install` job exists because pull request builds use the project's virtual environment,
@@ -146,7 +149,7 @@ verify ──┬──> CI ───────┬──> draft release
      (`project(... VERSION)`), `pyproject.toml` and `uv.lock`;
    - the release date in `src/common/data/app.metainfo.xml.in` is not later than the date of the
      tagged commit.
-2. **CI** and **Nightly** run in full, without the Python or compiler caches.
+2. **CI** and **Nightly** run in full, without the Python or compiler caches. Nightly does not build the Flatpaks for a release (`skip-flatpak`).
 3. **`release`** creates a **draft** release with generated notes and two files:
    `solid-X.Y.Z.tar.gz` (the sources) and `SHA256SUMS`.
 
@@ -333,7 +336,8 @@ System packages are not Dependabot's job: they move with the [Arch snapshot](#we
 - **Throwaway XDG directories** under `.ci/` in the workspace, in those same jobs. The `doxygen`
   job needs neither.
 - **Caches.** Python downloads are cached, and compiled objects through `ccache`. Only `main`
-  saves the compiler cache; pull requests read it. Releases use no cache.
+  saves the compiler cache; pull requests read it. Releases use no cache. The Flatpak build state
+  has its own cache, saved by any run of `flatpak.yml` (a manual run on a branch too).
 - **Permissions.** Workflows can only read the repository, except where they must publish: the
   image (`packages: write`), the release draft (`contents: write`) and the snapshot pull request.
   No secret needs to be configured; the built-in `GITHUB_TOKEN` is enough.
