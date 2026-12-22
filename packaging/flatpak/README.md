@@ -236,8 +236,8 @@ by hand with a key of your own: see the top of `sign-bundles.sh` and `make-repo.
 For the day someone wants to submit one of them: `--filesystem=host` needs a justification;
 the manifest and the AI-generated parts of the application must be disclosed and the former must
 not be AI-written; the application must be built from source (the Python dependencies are wheels
-here); the runtime must be the latest; the metainfo needs screenshots and the other required
-fields; and only one of the two frontends can be submitted.
+here); the runtime must be the latest; the metainfo needs the other required fields (captions
+for the screenshots, for one); and only one of the two frontends can be submitted.
 
 ## License of the packaging
 
