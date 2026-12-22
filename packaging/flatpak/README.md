@@ -197,6 +197,12 @@ The first release needs these, and none of it is in the repository:
 A new key means every user has to add the repository again: a user's installation only accepts
 commits signed by the key it was given. Do not rotate it lightly.
 
+The key in use is `3E694D4DD41E2E7E02EE1CC13864A121105A7831` (ed25519, "Solid Official Flatpak
+Repository"), created on 2026-12-22, **with no expiry date**. That is deliberate: once a key has
+expired, every installation refuses what it signed, and extending it does not repair them (only a
+renewal before the date reaches them, on their next `flatpak update`), so a deadline would be a
+cliff for every user. The key changes only if it is compromised.
+
 ### Trying it before a release
 
 A manual run of `flatpak-publish.yml` does everything but the real key, the real release and the
