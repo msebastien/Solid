@@ -51,6 +51,24 @@ jobs:
           fi
           echo "code=$code" >> "$GITHUB_OUTPUT"
 
+  # Not behind `changes`: a documentation-only pull request is exactly where a key could be
+  # pasted. The repository is public, and only the public half of the Flatpak signing key is
+  # committed. Standard library only, so no image is needed.
+  no-private-key:
+    name: No private key
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Look for a private key in the tracked files
+        run: python3 -I .github/ci/check_no_private_key.py
+
   image:
     name: Image
     needs: changes
@@ -319,7 +337,7 @@ jobs:
   ci-ok:
     name: ci-ok
     if: always()
-    needs: [changes, image, lint, build-test]
+    needs: [changes, no-private-key, image, lint, build-test]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {}
