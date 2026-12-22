@@ -49,11 +49,12 @@ flowchart LR
 
 | Path | Role |
 | --- | --- |
-| `.github/workflows/` | The six workflows |
+| `.github/workflows/` | The seven workflows |
 | `.github/ci/Dockerfile` | The container image that the jobs run in |
 | `.github/ci/check_tests.py` | The [test gate](#test-gate) |
 | `.github/ci/test-policy.toml` | What the gate requires and which skips it accepts |
 | `.github/ci/test_check_tests.py` | Tests of the gate |
+| `.github/ci/check_no_private_key.py`, `.github/ci/test_check_no_private_key.py` | Fails the `no-private-key` job if a tracked file holds a private key (the repository is public; only the public half of the Flatpak signing key is committed) |
 | `.github/ci/build_arch_package.sh`, `.github/ci/check_arch_packages.sh` | Build, check, install, start and remove the Arch packages of `packaging/arch/` (Nightly job `arch-package`) |
 | `.github/dependabot.yml` | Weekly updates of the actions and the Python tools |
 
@@ -66,13 +67,20 @@ A new push to a pull request cancels the run that is still in progress for it.
 
 ```text
 changes ──> image ──┬──> lint ──────────────────┐
-                    └──> build-test (gtk, qt) ──┴──> ci-ok
+                    └──> build-test (gtk, qt) ──┤
+no-private-key ─────────────────────────────────┴──> ci-ok
 ```
 
 ### `changes`
 
 Decides whether there is anything to test. A pull request that only touches `*.md` files,
 `LICENSE` or `.agents/` skips all the other jobs. A push to `main` always runs everything.
+
+### `no-private-key`
+
+Always runs, even for a documentation-only pull request, which is where a key could be pasted by
+mistake. It runs `python3 -I .github/ci/check_no_private_key.py` on a plain runner (standard
+library only) and fails if a tracked file holds a private key.
 
 ### `image`
 
