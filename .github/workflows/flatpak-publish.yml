@@ -1,0 +1,191 @@
+# Puts the Flatpaks of a release on GitHub Pages, as a signed Flatpak repository that users add
+# with `flatpak remote-add`: publishing the draft release is what starts it (a prerelease, which
+# is not for `stable`, does not).
+#
+# The bundles come from the release, where release.yml attached them signed. The repository is
+# rebuilt from them each time (packaging/flatpak/make-repo.sh says why that is enough), signed
+# with the key of the flatpak-publish environment and checked by installing both applications
+# from it, as a user would. Pages replaces the whole site on each deployment.
+#
+# By hand (workflow_dispatch) it only tries the publication, with a key made for the run and the
+# bundles of an earlier run, and deploys nothing.
+name: Publish the Flatpaks
+
+on:
+  # `released`, not `published`: a prerelease that is promoted to a release fires `released` only,
+  # and publishing a prerelease fires nothing here (it is not for `stable`).
+  release:
+    types: [released]
+  workflow_dispatch:
+    inputs:
+      run-id:
+        description: Run of Flatpak, Nightly or Release whose bundles to try
+        required: true
+        type: string
+      branch:
+        description: Branch of those bundles (devel for a nightly run, stable for a release build)
+        required: true
+        default: devel
+        type: string
+
+permissions:
+  contents: read
+
+# Two publications at once would race for the one site, and a cancelled deployment leaves it as
+# it was: the second waits. A dry run has its own group: queued in the same one, it could replace
+# a publication that is waiting.
+concurrency:
+  group: flatpak-publish-${{ github.event_name }}
+  cancel-in-progress: false
+
+jobs:
+  site:
+    name: Build the repository
+    if: github.event_name == 'release'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    environment: flatpak-publish
+    permissions:
+      contents: read
+    env:
+      TAG: ${{ github.event.release.tag_name }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y curl flatpak gnupg ostree
+
+      # Ubuntu 24.04 forbids the unprivileged user namespaces that bubblewrap needs, and an
+      # installation runs its triggers in one.
+      - name: Allow user namespaces
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
+      # Both bundles, or nothing: a site with one application would leave the other one's users
+      # on an older release.
+      - name: Get the bundles of the release
+        run: |
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir bundles \
+            --pattern '*.flatpak' --pattern flatpak-SHA256SUMS
+          cd bundles
+          sha256sum --check flatpak-SHA256SUMS
+          version=${TAG#v}
+          for id in io.github.msebastien.Solid io.github.msebastien.Solid.Qt; do
+            test -f "$id-$version-x86_64.flatpak" || { echo "::error::the release $TAG has no $id-$version-x86_64.flatpak"; exit 1; }
+            # --check only reads the files that the list names: a bundle missing from it is not checked.
+            grep -qF " $id-$version-x86_64.flatpak" flatpak-SHA256SUMS || { echo "::error::flatpak-SHA256SUMS does not list $id-$version-x86_64.flatpak"; exit 1; }
+          done
+
+      # The secrets are visible to this step only, and the key is removed from the disk when it ends.
+      - name: Build and check the repository
+        env:
+          FLATPAK_GPG_PRIVATE_KEY: ${{ secrets.FLATPAK_GPG_PRIVATE_KEY }}
+          FLATPAK_GPG_KEY_ID: ${{ secrets.FLATPAK_GPG_KEY_ID }}
+        run: |
+          export GNUPGHOME="$RUNNER_TEMP/gnupg"
+          trap 'gpgconf --kill all; rm -rf "$GNUPGHOME"' EXIT
+          packaging/flatpak/import-key.sh
+          version=${TAG#v}
+          packaging/flatpak/make-repo.sh --version "$version" --out site --key-id "$FLATPAK_GPG_KEY_ID" \
+            --bundle "io.github.msebastien.Solid=bundles/io.github.msebastien.Solid-$version-x86_64.flatpak" \
+            --bundle "io.github.msebastien.Solid.Qt=bundles/io.github.msebastien.Solid.Qt-$version-x86_64.flatpak"
+          {
+            echo "### Flatpak repository $version"
+            echo
+            echo "- Size: $(du -sh site | cut -f1) of the 1 GB of GitHub Pages"
+            echo "- Refs: $(ostree --repo=site refs | tr '\n' ' ')"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # One day, so that "Re-run failed jobs" on an old run cannot deploy a site older than the
+      # live one: the version guard is in this job, not in `deploy`.
+      - name: Upload the site
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: site
+          retention-days: 1
+
+  # Pages gives a deployment ten minutes. The environment of this job is the one whose rules
+  # decide which refs may deploy: the tags of releases ("v*").
+  deploy:
+    name: Deploy to GitHub Pages
+    needs: site
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    permissions:
+      pages: write
+      id-token: write
+    steps:
+      - name: Deploy
+        id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+
+  # Everything but the real key, the real release and the deployment. The key is the one of the
+  # run: the real one is for the tags of releases, and a run from a branch cannot read it.
+  dry-run:
+    name: Try the publication
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      actions: read
+    env:
+      RUN_ID: ${{ inputs.run-id }}
+      BRANCH: ${{ inputs.branch }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y curl flatpak gnupg ostree
+
+      # Ubuntu 24.04 forbids the unprivileged user namespaces that bubblewrap needs, and an
+      # installation runs its triggers in one.
+      - name: Allow user namespaces
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
+      - name: Get the bundles of the run
+        run: gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" --dir bundles --pattern 'flatpak-*'
+
+      - name: Make a key for this run
+        run: |
+          export GNUPGHOME="$RUNNER_TEMP/gnupg"
+          install -d -m 700 "$GNUPGHOME"
+          gpg --batch --pinentry-mode loopback --passphrase '' \
+            --quick-generate-key "Solid dry run <dry-run@example.invalid>" default default never
+          gpg --list-keys --with-colons | awk -F: '$1 == "fpr" && !seen { print $10; seen = 1 }' > "$RUNNER_TEMP/key-id"
+          gpg --export "$(cat "$RUNNER_TEMP/key-id")" > "$RUNNER_TEMP/dry-run.gpg"
+
+      - name: Sign the bundles, then build and check the repository
+        run: |
+          export GNUPGHOME="$RUNNER_TEMP/gnupg"
+          key_id=$(cat "$RUNNER_TEMP/key-id")
+          gtk=io.github.msebastien.Solid
+          qt=io.github.msebastien.Solid.Qt
+          packaging/flatpak/sign-bundles.sh --version 0.0.0 --branch "$BRANCH" --out dist \
+            --key-id "$key_id" --public-key "$RUNNER_TEMP/dry-run.gpg" \
+            --bundle "$gtk=bundles/flatpak-gtk/$gtk.flatpak" \
+            --bundle "$qt=bundles/flatpak-qt/$qt.flatpak"
+          packaging/flatpak/make-repo.sh --version 0.0.0 --branch "$BRANCH" --out site --no-guard \
+            --key-id "$key_id" --public-key "$RUNNER_TEMP/dry-run.gpg" \
+            --bundle "$gtk=dist/$gtk-0.0.0-x86_64.flatpak" \
+            --bundle "$qt=dist/$qt-0.0.0-x86_64.flatpak"
+          {
+            echo "### Dry run of the publication"
+            echo
+            echo "- Size of the site: $(du -sh site | cut -f1) of the 1 GB of GitHub Pages"
+            echo "- Refs: $(ostree --repo=site refs | tr '\n' ' ')"
+          } >> "$GITHUB_STEP_SUMMARY"

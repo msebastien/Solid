@@ -13,8 +13,8 @@ be installed side by side. Both appear as "Solid" in a software centre.
 
 **These are not Flathub submissions.** Flathub accepts one build of an application and rejects the
 same application built with another toolkit, and it forbids AI-written content in a manifest. They
-are published from this project's own repository instead (see "Publishing", which is not set up
-yet). The Flathub rules that this repository does not follow are listed at the end.
+are published from this project's own repository instead (see "Publishing"). The Flathub rules that
+this repository does not follow are listed at the end.
 
 ## What is in the manifests
 
@@ -29,6 +29,8 @@ yet). The Flathub rules that this repository does not follow are listed at the e
   from the `llvm22` SDK extension and installed with the same `cmake --install` components as the
   Arch packages (`Runtime`, `Python`, `Application`).
 - `patches/`: a patch of OpenCASCADE 7.8.1 (an upstream fix for FreeType 2.13).
+- `repo.conf`, `common.sh`, `import-key.sh`, `sign-bundles.sh`, `make-repo.sh`: what a release does
+  to the bundles and to the repository (see "Publishing").
 
 `command: solid` is the installed launcher, which sets `GLIBC_TUNABLES` and `PYTHONPATH` before
 Python starts. Nothing else of the application needs the network, and none is requested.
@@ -118,7 +120,91 @@ The Nightly workflow builds both applications (`.github/workflows/flatpak.yml`),
 `check-exports.sh` on the build, installs each and runs `check-sandbox.sh` in it, validates the desktop entry and the metainfo, lints with
 `flatpak-builder-lint` (advisory), and keeps the bundle for 7 days with its size in the job summary.
 The build state is cached between runs, and saved even when a build fails, so that the next run
-starts from what was built. A release does not build the Flatpaks yet. See [CI.md](../../CI.md).
+starts from what was built. A release builds them the same way on the `stable` branch, then signs
+and publishes them (see "Publishing"). See [CI.md](../../CI.md).
+
+## Publishing
+
+The Flatpaks are published from a Flatpak repository of this project, served by GitHub Pages at
+`https://msebastien.github.io/Solid/` (the address is in `repo.conf`). A user adds it once and
+then updates like any other Flatpak:
+
+```sh
+flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+flatpak remote-add --user --if-not-exists solid https://msebastien.github.io/Solid/solid.flatpakrepo
+flatpak install --user solid io.github.msebastien.Solid       # or io.github.msebastien.Solid.Qt
+```
+
+Flathub supplies the runtime. A `.flatpakrepo` file has no key to name it (only a `.flatpakref`
+has: `RuntimeRepo=`), so without Flathub configured the install stops with "runtime not found".
+`flatpak install --from .../io.github.msebastien.Solid.flatpakref` adds it by itself.
+
+Each `v*` tag goes through these steps (details in [CI.md](../../CI.md)):
+
+1. `release.yml` first checks the secrets and the key (`import-key.sh`), then builds both
+   applications on the `stable` branch (`flatpak.yml`, with `release: true`). The build holds no
+   secret, so its bundles are not signed.
+2. `sign-flatpaks` signs them (`sign-bundles.sh`) with the key of the `flatpak-publish`
+   environment and makes the bundles that users can install: they name the key and the repository.
+   A bundle that names a key cannot be installed unless its commit is signed, which is why this
+   happens before the release has them. The draft release gets them, with `flatpak-SHA256SUMS`.
+3. **You publish the draft.** That starts `flatpak-publish.yml`, which checks the checksums,
+   rebuilds the repository from the two bundles, signs its summary (`make-repo.sh`), installs both
+   applications from it with the checks of a real client, and deploys it to GitHub Pages.
+
+The repository holds the latest release only, and is rebuilt from nothing each time. A bundle made
+in CI is a commit without a parent, so the former release would be unreachable and pruned anyway;
+rebuilding means that nothing already live is read, and so nothing live can be lost. Going back to
+an older release is a matter of installing its bundle from the GitHub release. `make-repo.sh`
+refuses to publish a version older than the one live (`version.txt`) and a site over 900 MB (GitHub
+Pages stops at 1 GB, and a deployment that takes more than 10 minutes fails). Both applications
+weigh about 380 MB in the repository. The soft limit of Pages on traffic is 100 GB a month, which
+a few hundred first installs reach: the bundles on the releases do not count against it.
+
+### One-time setup (by the maintainer)
+
+The first release needs these, and none of it is in the repository:
+
+1. **A signing key** dedicated to this repository, with no passphrase, because a CI job cannot
+   answer a prompt. A key like this is only as safe as the GitHub secret that holds it: keep an
+   offline backup, and nothing else.
+
+   ```sh
+   gpg --batch --pinentry-mode loopback --passphrase '' \
+     --quick-generate-key "Solid Flatpak repository" ed25519 sign never
+   gpg --list-keys                                        # the fingerprint of the key
+   gpg --export FINGERPRINT > packaging/flatpak/solid-flatpak.gpg
+   gpg --armor --export-secret-keys FINGERPRINT           # the private key, for the secret below
+   ```
+
+   Commit `solid-flatpak.gpg`. It must be the **binary** export (not `--armor`): it goes into the
+   bundles and into the `.flatpakrepo` and `.flatpakref` files. `release.yml` stops at its first
+   job if the file is missing, and both scripts stop if the secret key is not the committed one.
+2. **The secrets**: in *Settings, Environments, flatpak-publish*, add `FLATPAK_GPG_PRIVATE_KEY` (the
+   armored private key) and `FLATPAK_GPG_KEY_ID` (the fingerprint). Under *Deployment branches and
+   tags*, allow the tags `v*` only: the jobs that read the key run from a tag.
+3. **GitHub Pages**: in *Settings, Pages*, set the source to *GitHub Actions*. In *Settings,
+   Environments, github-pages*, add the tag rule `v*` to the deployment branches and tags: the
+   default allows `main` only, which refuses the deployment of a release.
+
+A new key means every user has to add the repository again: a user's installation only accepts
+commits signed by the key it was given. Do not rotate it lightly.
+
+### Trying it before a release
+
+A manual run of `flatpak-publish.yml` does everything but the real key, the real release and the
+deployment: it signs with a key made for the run, builds the repository and installs both
+applications from it, and reports its size. It takes the bundles of an earlier run:
+
+```sh
+gh workflow run flatpak.yml --ref main -f release=true     # the bundles, on the stable branch
+gh run list --workflow flatpak.yml --limit 1               # the id of that run, once it is done
+gh workflow run flatpak-publish.yml --ref main -f run-id=ID -f branch=stable
+```
+
+(`-f branch=devel`, the default, takes the bundles of a Nightly run.) The scripts can also be run
+by hand with a key of your own: see the top of `sign-bundles.sh` and `make-repo.sh`, and their
+`--public-key`, `--url` and `--branch` options for a test.
 
 ## Known limits
 

@@ -23,10 +23,11 @@ How Solid is checked, built and released with GitHub Actions. For the applicatio
 | --- | --- | --- |
 | [`ci.yml`](.github/workflows/ci.yml) | Pull request, push to `main`, manually | Lints and, in parallel, builds and tests the GTK and Qt frontends |
 | [`nightly.yml`](.github/workflows/nightly.yml) | Every day at 03:00 UTC, manually | ASan + UBSan, install with the system Python, the Arch packages, the Flatpaks, Doxygen |
-| [`release.yml`](.github/workflows/release.yml) | A `v*` tag is pushed | Checks the version, runs CI and Nightly, drafts a GitHub release |
+| [`release.yml`](.github/workflows/release.yml) | A `v*` tag is pushed | Checks the version, runs CI and Nightly, builds and signs the Flatpaks, drafts a GitHub release |
+| [`flatpak-publish.yml`](.github/workflows/flatpak-publish.yml) | A release is published, manually (a dry run) | Puts the Flatpaks of the release on GitHub Pages as a signed repository |
 | [`arch-snapshot.yml`](.github/workflows/arch-snapshot.yml) | Mondays at 04:00 UTC, manually | Opens a pull request that moves the toolchain forward |
 | [`image.yml`](.github/workflows/image.yml) | Called by CI and Nightly | Builds and publishes the container image, if it does not exist yet |
-| [`flatpak.yml`](.github/workflows/flatpak.yml) | Called by Nightly, manually | Builds the GTK and Qt Flatpaks of `packaging/flatpak/` |
+| [`flatpak.yml`](.github/workflows/flatpak.yml) | Called by Nightly and Release, manually | Builds the GTK and Qt Flatpaks of `packaging/flatpak/` |
 
 ```mermaid
 flowchart LR
@@ -36,6 +37,8 @@ flowchart LR
     weekly([Weekly]) --> snapshot[arch-snapshot.yml]
     release --> ci
     release --> nightly
+    release --> flatpak
+    published([Release published]) --> publish[flatpak-publish.yml]
     snapshot -- opens a pull request, you approve --> ci
     ci --> image[image.yml]
     nightly --> image
@@ -123,7 +126,7 @@ runs.
 | `system-install` (GTK, Qt) | The build that users install: system Python and Arch's nanobind, no virtual environment. Runs the `install` tests. |
 | `asan-ubsan` | The C++ and install tests under AddressSanitizer, LeakSanitizer and UndefinedBehaviorSanitizer. No frontend and no Python. Leak suppressions are in `cmake/lsan.supp`. |
 | `arch-package` | The AUR packages of `packaging/arch/`: `.SRCINFO` up to date, `makepkg` from this commit, `namcap` (errors fail), the exact content of each package, no build path in it, that each frontend holds its own `libsolid.so.<N>` (which its binding needs) and depends on no other libsolid, then install, `solid --help`, validators, removal and nothing left. A clean chroot (see `packaging/arch/README.md`) is what proves the `makedepends` complete: the image has more installed. |
-| `flatpak` (GTK, Qt) | The Flatpaks of `packaging/flatpak/` ([`flatpak.yml`](.github/workflows/flatpak.yml)), built with `flatpak-builder` on the runner, not in the CI image: `check-sandbox.sh` runs in the installed application (numpy, pydantic, libsolid and the f3d stack load), the desktop entry and the metainfo are validated, `flatpak-builder-lint` runs (advisory: it checks Flathub's rules), and the bundle is kept for 7 days, its size in the job summary. The state of `flatpak-builder` is cached, keyed on the manifest and the Python dependencies of the frontend, the f3d modules and the patches (the build directories of the modules are left out): the f3d stack (VTK, OpenCASCADE, OpenUSD) is rebuilt only when they change, and a state that is not used for a week is evicted. A cold run takes hours and must fit in the 6 hours of a job; the state is also saved when the build fails, so that the next run continues, and the caches of both frontends count against the 10 GB of the repository. A release does not run this job (`skip-flatpak`). |
+| `flatpak` (GTK, Qt) | The Flatpaks of `packaging/flatpak/` ([`flatpak.yml`](.github/workflows/flatpak.yml)), built with `flatpak-builder` on the runner, not in the CI image: `check-sandbox.sh` runs in the installed application (numpy, pydantic, libsolid and the f3d stack load), the desktop entry and the metainfo are validated, `flatpak-builder-lint` runs (advisory: it checks Flathub's rules), and the bundle is kept for 7 days, its size in the job summary. The state of `flatpak-builder` is cached, keyed on the manifest and the Python dependencies of the frontend, the f3d modules and the patches (the build directories of the modules are left out): the f3d stack (VTK, OpenCASCADE, OpenUSD) is rebuilt only when they change, and a state that is not used for a week is evicted. A cold run takes hours and must fit in the 6 hours of a job; the state is also saved when the build fails, so that the next run continues, and the caches of both frontends count against the 10 GB of the repository. A release runs `flatpak.yml` itself, with `release: true` (the `stable` branch instead of `devel`), and Nightly skips its own job then (`skip-flatpak`). |
 | `doxygen` | `doxygen Doxyfile`, which fails on any warning. The HTML is uploaded as `doxygen-html`, kept for 7 days. |
 
 The `system-install` job exists because pull request builds use the project's virtual environment,
@@ -140,18 +143,32 @@ gh workflow run nightly.yml --ref <branch>
 Workflow: [`release.yml`](.github/workflows/release.yml), started by pushing a tag that begins with `v`.
 
 ```text
-verify ──┬──> CI ───────┬──> draft release
-         └──> Nightly ──┘
+verify ──┬──> CI ──────────────────────────────────────┬──> draft release
+         ├──> Nightly ─────────────────────────────────┤
+         └──> signing key ──> Flatpaks ──> sign Flatpaks ┘
 ```
 
 1. **`verify`** fails early unless:
    - the tag is `v` followed by the version, and that version is the same in `CMakeLists.txt`
      (`project(... VERSION)`), `pyproject.toml` and `uv.lock`;
    - the release date in `src/common/data/app.metainfo.xml.in` is not later than the date of the
-     tagged commit.
+     tagged commit;
+   - the public key of the Flatpak repository, `packaging/flatpak/solid-flatpak.gpg`, is committed.
 2. **CI** and **Nightly** run in full, without the Python or compiler caches. Nightly does not build the Flatpaks for a release (`skip-flatpak`).
-3. **`release`** creates a **draft** release with generated notes and two files:
-   `solid-X.Y.Z.tar.gz` (the sources) and `SHA256SUMS`.
+3. **`signing-key`** (environment `flatpak-publish`) checks at once that the secrets
+   `FLATPAK_GPG_PRIVATE_KEY` and `FLATPAK_GPG_KEY_ID` are set and that the key is the committed
+   public key (`packaging/flatpak/import-key.sh`), because a mistake would otherwise show after the
+   build.
+4. **`flatpak`** builds both Flatpaks on the `stable` branch, next to the tests. It takes minutes
+   if a nightly run of `main` built the same modules (a tag reads the caches of `main`), and hours
+   if not; a build that fails keeps its state for a re-run of the tag. It holds no secret.
+5. **`sign-flatpaks`** (environment `flatpak-publish`) signs the bundles with
+   `packaging/flatpak/sign-bundles.sh` and installs each as a user would, before keeping them. The
+   key is on its disk for that step only. If it fails after the build, re-run it in the run of the
+   tag: the unsigned bundles are kept for 7 days.
+6. **`release`** creates a **draft** release with generated notes and these files:
+   `solid-X.Y.Z.tar.gz` (the sources), `SHA256SUMS`, the two bundles
+   `io.github.msebastien.Solid[.Qt]-X.Y.Z-x86_64.flatpak` and `flatpak-SHA256SUMS`.
 
 No Python wheel is published: a wheel built on Arch Linux links the system libf3d and would not
 work elsewhere.
@@ -169,7 +186,8 @@ work elsewhere.
    git push origin v0.2.0
    ```
 
-5. When the workflow has finished, review the draft under **Releases** and publish it.
+5. When the workflow has finished, review the draft under **Releases** and publish it. That
+   starts `flatpak-publish.yml`, which puts the Flatpaks on GitHub Pages (below).
 
 If the run fails because of the sources, delete the tag, fix the problem through a pull request,
 and tag again:
@@ -181,6 +199,32 @@ git tag -d v0.2.0
 
 Pre-release tags such as `v0.2.0-rc1` do not pass `verify`, because they do not match the version
 in the files.
+
+### Publishing the Flatpaks
+
+Workflow: [`flatpak-publish.yml`](.github/workflows/flatpak-publish.yml), started when the draft
+release is published (the `released` event: a prerelease does not start it, and does when it is
+promoted). Only the release can reach the key and the deployment: a manual run is a dry run.
+
+1. **`site`** (environment `flatpak-publish`) downloads the two bundles and `flatpak-SHA256SUMS`
+   from the release, checks them, and runs `packaging/flatpak/make-repo.sh`. The script builds the
+   OSTree repository from the bundles, signs its summary, installs both applications from it with
+   the checks of a real client, refuses a version older than the one live and a site over 900 MB,
+   and writes the `.flatpakrepo`, the `.flatpakref` files and `index.html`. The site is uploaded
+   as the Pages artifact.
+2. **`deploy`** (environment `github-pages`) deploys it. Pages replaces the whole site, which is why
+   the repository is rebuilt from the bundles each time and not completed. A deployment gets 10
+   minutes.
+3. **`dry-run`** (manual, with the id of an earlier run of `flatpak.yml`, Nightly or Release)
+   does the work of `release.yml`'s signing and of `site` with a key made for the run, and stops
+   before the upload. It reports the size of the site. A dry run and a publication do not share a
+   queue, so that one cannot replace the other while it waits.
+
+The maintainer's one-time setup (the key, the secrets, Pages) is in
+[packaging/flatpak/README.md](packaging/flatpak/README.md#publishing). Two publications never
+overlap (the concurrency group is `flatpak-publish-release`). The version guard is in `site`, and the
+Pages artifact is kept one day: to retry a failed deployment, re-run the failed `deploy` job within
+that day, and never re-run an older run once a newer release is live.
 
 ## Weekly Arch snapshot
 
