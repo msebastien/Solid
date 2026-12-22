@@ -26,6 +26,66 @@ Both frontends offer the same features:
 - Translations through one gettext catalog, `translations/solid.pot`. French is the first
   language shipped.
 
+## Supported model formats
+
+Solid opens what libf3d 4 reads. The list is read from libf3d when Solid starts, so it follows the
+plugins of the installed f3d: this is what an f3d with all its plugins gives, which is the case of
+the Flatpaks and of Arch Linux's `f3d` package. Extensions are matched without regard to case. Raster
+images (PNG, JPEG, BMP, TGA, TIFF, HDR, EXR) are read by f3d too, but they are textures and HDRI
+environments here, and are not offered as models.
+
+**3D scenes and meshes**
+
+| Format | Extensions |
+| --- | --- |
+| glTF 2.0, also Draco-compressed | `.gltf` `.glb` |
+| Wavefront OBJ | `.obj` |
+| STL | `.stl` |
+| Polygon File Format (PLY) | `.ply` |
+| Autodesk FBX | `.fbx` |
+| COLLADA | `.dae` |
+| Autodesk 3D Studio | `.3ds` |
+| 3D Manufacturing Format (3MF) | `.3mf` |
+| Additive Manufacturing Format (AMF) | `.amf` |
+| Object File Format (OFF) | `.off` |
+| DirectX | `.x` |
+| AutoCAD DXF | `.dxf` |
+| VRML | `.wrl` `.vrml` |
+| Quake 1 MDL | `.mdl` |
+| Universal Scene Description (USD) | `.usd` `.usdc` `.usda` `.usdz` |
+| Alembic | `.abc` |
+| Draco | `.drc` |
+| CityGML | `.gml` |
+| Point cloud | `.pts` |
+| 3D Gaussian splats | `.splat` `.spz` |
+
+**CAD**
+
+| Format | Extensions |
+| --- | --- |
+| STEP | `.stp` `.step` `.stpnc` `.p21` `.210` |
+| IGES | `.igs` `.iges` |
+| Open CASCADE BRep | `.brep` |
+| Open CASCADE XBF | `.xbf` |
+| FreeCAD | `.fcstd` |
+
+**Scientific and volumetric data**
+
+| Format | Extensions |
+| --- | --- |
+| VTK legacy | `.vtk` |
+| VTK XML (unstructured grid, polygonal data, image data, rectilinear grid, structured grid, multiblock) | `.vtu` `.vtp` `.vti` `.vtr` `.vts` `.vtm` |
+| VTKHDF | `.vtkhdf` |
+| Exodus II | `.exo` `.ex2` `.e` `.g` |
+| NetCDF | `.nc` `.cdf` `.ncdf` |
+| DICOM | `.dcm` |
+| MetaImage | `.mha` `.mhd` |
+| Nrrd | `.nrrd` `.nhdr` |
+| OpenVDB | `.vdb` |
+
+A file whose content does not match its extension is refused with a message, and the model on screen
+stays. `f3d --list-readers` shows the readers of your installation (with the images).
+
 ## Repository layout
 
 | Path | Contents |
