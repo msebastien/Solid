@@ -1,6 +1,7 @@
 # The Flatpaks of packaging/flatpak/, built from the checkout that triggered the run: the GTK
-# application and the Qt one, in parallel. Called by nightly.yml; nothing here is published (a
-# release publishes by its own rules).
+# application and the Qt one, in parallel. Called by nightly.yml and, for a release, by
+# release.yml. Nothing here is signed or published: the bundles are kept as artifacts, which
+# release.yml signs and attaches to the draft, and flatpak-publish.yml puts on GitHub Pages.
 #
 # The f3d stack (VTK, OpenCASCADE, OpenUSD...) takes hours to build from scratch, so the state
 # directory of flatpak-builder is cached: it only rebuilds the modules whose definition changed.
@@ -9,7 +10,17 @@ name: Flatpak
 
 on:
   workflow_call:
+    inputs:
+      release:
+        description: Build for a release, on the stable branch instead of devel
+        type: boolean
+        default: false
   workflow_dispatch:
+    inputs:
+      release:
+        description: Build for a release, on the stable branch instead of devel
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -38,6 +49,8 @@ jobs:
       FRONTEND: ${{ matrix.frontend }}
       BUILD_DIR: build-flatpak/build-${{ matrix.frontend }}
       MANIFEST: packaging/flatpak/${{ matrix.app-id }}.yml
+      # The branch of the Flatpak ref, which a user's installation follows.
+      BRANCH: ${{ inputs.release && 'stable' || 'devel' }}
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -107,7 +120,7 @@ jobs:
         timeout-minutes: 320
         run: |
           packaging/flatpak/build.sh "$FRONTEND" --user --install-deps-from=flathub \
-            --default-branch=devel
+            --default-branch="$BRANCH"
 
       # A compiler killed by "signal 15" is usually the machine running out of memory.
       - name: Why did the build stop
@@ -116,8 +129,10 @@ jobs:
           free -h
           sudo dmesg 2>/dev/null | grep -iE "out of memory|oom-kill|killed process" | tail -n 20 || true
 
+      # Not for a release: a cache saved by a tag run is only readable by that tag, and would only
+      # take room from the states of main that the next nightly run and release read.
       - name: Save the build state
-        if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.cache.outputs.cache-hit != 'true' }}
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.cache.outputs.cache-hit != 'true' && !inputs.release }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -126,7 +141,9 @@ jobs:
           key: ${{ steps.state.outputs.key }}
 
       # Not when the run started from the exact key: a state that holds nothing new would only fill
-      # the 10 GB of the repository and evict the cache that is worth keeping.
+      # the 10 GB of the repository and evict the cache that is worth keeping. Also for a release,
+      # so that a re-run of the same tag resumes where the build stopped: after a failed release,
+      # delete these caches (gh cache list), which only that tag can read.
       - name: Save the partial build state
         if: ${{ !cancelled() && steps.build.outcome == 'failure' && steps.cache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -144,7 +161,7 @@ jobs:
       - name: Install the build and import the libraries
         run: |
           flatpak --user remote-add --if-not-exists --no-gpg-verify solid-local build-flatpak/repo
-          flatpak --user install -y solid-local "$APP_ID//devel"
+          flatpak --user install -y solid-local "$APP_ID//$BRANCH"
           flatpak run --command=sh "$APP_ID" "$PWD/packaging/flatpak/check-sandbox.sh"
 
       - name: Validate the desktop entry and the metainfo
@@ -155,7 +172,7 @@ jobs:
 
       - name: Make the bundle and record its size
         run: |
-          flatpak build-bundle build-flatpak/repo "build-flatpak/$APP_ID.flatpak" "$APP_ID" devel \
+          flatpak build-bundle build-flatpak/repo "build-flatpak/$APP_ID.flatpak" "$APP_ID" "$BRANCH" \
             --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo
           {
             echo "### $APP_ID"
