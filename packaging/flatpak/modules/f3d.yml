@@ -1,0 +1,331 @@
+# libf3d 4.0 and everything that it reads formats with. Neither runtime has any of it.
+#
+# Adapted from the manifest of f3d itself (github.com/flathub/io.github.f3d_app.f3d), which builds
+# the same VTK 9.7.2, f3d 4.0.1 and plugins as Arch's `f3d` package. What differs:
+# - no OSPRay (a prebuilt x86_64 binary: ray tracing is not a feature of Solid) and no f3d
+#   application: only libf3d, with its plugins embedded (F3D_PLUGINS_STATIC_BUILD is on by
+#   default), which is what libsolid links;
+# - Boost without its Python library: no binding is built (USD, OpenVDB, Alembic).
+#
+# A module file holds exactly one module, so the libraries are nested modules of F3D: they are
+# built first, in this order. Every source is pinned by hash or commit. The paths of the patches
+# are relative to this directory.
+name: F3D
+buildsystem: cmake-ninja
+builddir: true
+config-opts:
+  - -DBUILD_TESTING:BOOL=OFF
+  - -DF3D_BUILD_APPLICATION:BOOL=OFF
+  - -DF3D_MODULE_EXR:BOOL=ON
+  - -DF3D_PLUGIN_BUILD_ALEMBIC:BOOL=ON
+  - -DF3D_PLUGIN_BUILD_ASSIMP:BOOL=ON
+  - -DF3D_PLUGIN_BUILD_DRACO:BOOL=ON
+  - -DF3D_PLUGIN_BUILD_EXODUS:BOOL=ON
+  - -DF3D_PLUGIN_BUILD_OCCT:BOOL=ON
+  - -DF3D_PLUGIN_BUILD_USD:BOOL=ON
+  - -DF3D_PLUGIN_BUILD_VDB:BOOL=ON
+sources:
+  - type: archive
+    url: https://github.com/f3d-app/f3d/archive/refs/tags/v4.0.1.tar.gz
+    sha256: 336dd26581a0a9b0bf9e6e9c900e3f103cf6df58971cfd5bbaf6fa93cd285560
+modules:
+  # As in flathub/shared-modules (glew/glew.json): GLEW has no configure script.
+  - name: glew
+    no-autogen: true
+    make-args:
+      - GLEW_PREFIX=${FLATPAK_DEST}
+      - GLEW_DEST=${FLATPAK_DEST}
+      - LIBDIR=${FLATPAK_DEST}/lib
+      - CFLAGS.EXTRA:=${CFLAGS} -fPIC
+      - LDFLAGS.EXTRA=${LDFLAGS}
+    make-install-args:
+      - GLEW_PREFIX=${FLATPAK_DEST}
+      - GLEW_DEST=${FLATPAK_DEST}
+      - LIBDIR=${FLATPAK_DEST}/lib
+      - CFLAGS.EXTRA:=${CFLAGS} -fPIC
+      - LDFLAGS.EXTRA=${LDFLAGS}
+    cleanup:
+      - /include
+      - /lib/pkgconfig
+      - /lib/*.a
+    sources:
+      - type: archive
+        url: https://github.com/nigels-com/glew/releases/download/glew-2.3.1/glew-2.3.1.tgz
+        sha256: b64790f94b926acd7e8f84c5d6000a86cb43967bd1e688b03089079799c9e889
+
+  # Header-only, and removed again: only the build of the libraries below needs it. Its tests,
+  # demos and documentation are on by default (as the top-level project) and are not needed; its
+  # BLAS and LAPACK are Fortran code that nothing here uses. The tests also fail to configure
+  # with the CMake of freedesktop 26.08 (EigenTesting.cmake: separate_arguments).
+  - name: Eigen3
+    buildsystem: cmake-ninja
+    builddir: true
+    config-opts:
+      - -DBUILD_TESTING=OFF
+      - -DEIGEN_BUILD_TESTING=OFF
+      - -DEIGEN_BUILD_DEMOS=OFF
+      - -DEIGEN_BUILD_DOC=OFF
+      - -DEIGEN_BUILD_BLAS=OFF
+      - -DEIGEN_BUILD_LAPACK=OFF
+    cleanup:
+      - '*'
+    sources:
+      - type: archive
+        url: https://gitlab.com/libeigen/eigen/-/archive/5.0.1/eigen-5.0.1.tar.bz2
+        sha256: e4de6b08f33fd8b8985d2f204381408c660bffa6170ac65b68ae1bd3cd575c0a
+
+  - name: hdf5
+    buildsystem: cmake-ninja
+    builddir: true
+    config-opts:
+      - -DCMAKE_BUILD_TYPE=RelWithDebInfo
+      - -DBUILD_TESTING:BOOL=OFF
+      - -DHDF5_BUILD_EXAMPLES:BOOL=OFF
+    cleanup:
+      - /share/hdf5_examples
+    sources:
+      - type: archive
+        url: https://github.com/HDFGroup/hdf5/archive/refs/tags/2.3.0.tar.gz
+        sha256: 573b08cf98e95254bf6782e5278f9a8fed32fb7d9d0d5cb94c984e2afd9ed8d9
+
+  - name: TBB
+    buildsystem: cmake
+    builddir: true
+    config-opts:
+      - -DTBB_TEST=OFF
+      - -DTBB_EXAMPLES=OFF
+      - -DCMAKE_POLICY_VERSION_MINIMUM=3.5
+    sources:
+      - type: archive
+        url: https://github.com/oneapi-src/oneTBB/archive/v2021.9.0.tar.gz
+        sha256: 1ce48f34dada7837f510735ff1172f6e2c261b09460e3bf773b49791d247d24e
+
+  - name: Boost
+    buildsystem: simple
+    build-commands:
+      - ./bootstrap.sh --prefix=/app --with-libraries=iostreams,filesystem,system,date_time,regex,program_options
+      - ./b2 headers
+      - ./b2 -j$FLATPAK_BUILDER_N_JOBS install variant=release cxxstd=17 --layout=system
+    sources:
+      - type: archive
+        url: https://archives.boost.io/release/1.83.0/source/boost_1_83_0.tar.gz
+        sha256: c0685b68dd44cc46574cce86c4e17c0f611b15e195be9848dfd0769a0a207628
+
+  # Built against the zstd, lz4 and zlib of the runtime. By default blosc carries older copies of
+  # them, and its shared library exports their symbols: the dynamic linker then resolved calls
+  # inside the runtime's libzstd (Mesa's shader cache) to blosc's zstd, mixing two versions, and
+  # the application died with "free(): invalid size".
+  - name: blosc
+    buildsystem: cmake-ninja
+    builddir: true
+    config-opts:
+      - -DCMAKE_POLICY_VERSION_MINIMUM=3.5
+      - -DPREFER_EXTERNAL_ZSTD:BOOL=ON
+      - -DPREFER_EXTERNAL_LZ4:BOOL=ON
+      - -DPREFER_EXTERNAL_ZLIB:BOOL=ON
+      - -DBUILD_STATIC:BOOL=OFF
+      - -DBUILD_TESTS:BOOL=OFF
+      - -DBUILD_BENCHMARKS:BOOL=OFF
+      - -DBUILD_FUZZERS:BOOL=OFF
+    sources:
+      - type: git
+        url: https://github.com/Blosc/c-blosc.git
+        tag: v1.21.7
+        commit: 34c47e36ac3edcb1954d0eab9c38d7efd8816e7c
+
+  - name: openvdb
+    buildsystem: cmake-ninja
+    builddir: true
+    config-opts:
+      - -DOPENVDB_CORE_STATIC:BOOL=OFF
+      - -DOPENVDB_BUILD_BINARIES:BOOL=OFF
+    sources:
+      - type: git
+        url: https://github.com/AcademySoftwareFoundation/openvdb.git
+        tag: v13.0.0
+        commit: 7c03e1f084873cd1b3422c7ff7aec6ee681b3b38
+
+  # Which of VTK's modules to build is f3d's choice: its readers and what its rendering needs.
+  - name: VTK
+    buildsystem: cmake-ninja
+    builddir: true
+    config-opts:
+      - -DCMAKE_INSTALL_PREFIX=/app
+      - -DCMAKE_MODULE_PATH=/app/lib/cmake/OpenVDB
+      - -DBUILD_SHARED_LIBS=ON
+      - -DOpenGL_GL_PREFERENCE=GLVND
+      - -DVTK_ENABLE_LOGGING=OFF
+      - -DVTK_ENABLE_WRAPPING=OFF
+      - -DVTK_BUILD_TESTING=OFF
+      - -DVTK_LEGACY_REMOVE=ON
+      - -DVTK_VERSIONED_INSTALL=OFF
+      - -DVTK_GROUP_ENABLE_StandAlone=DEFAULT
+      - -DVTK_GROUP_ENABLE_Rendering=YES
+      - -DVTK_MODULE_ENABLE_VTK_CommonSystem=YES
+      - -DVTK_MODULE_ENABLE_VTK_FiltersGeneral=YES
+      - -DVTK_MODULE_ENABLE_VTK_FiltersGeometry=YES
+      - -DVTK_MODULE_ENABLE_VTK_ImagingCore=YES
+      - -DVTK_MODULE_ENABLE_VTK_ImagingHybrid=YES
+      - -DVTK_MODULE_ENABLE_VTK_InteractionStyle=YES
+      - -DVTK_MODULE_ENABLE_VTK_InteractionWidgets=YES
+      - -DVTK_MODULE_ENABLE_VTK_IOCityGML=YES
+      - -DVTK_MODULE_ENABLE_VTK_IOExodus=YES
+      - -DVTK_MODULE_ENABLE_VTK_IOGeometry=YES
+      - -DVTK_MODULE_ENABLE_VTK_IOImage=YES
+      - -DVTK_MODULE_ENABLE_VTK_IOImport=YES
+      - -DVTK_MODULE_ENABLE_VTK_IOParallel=YES
+      - -DVTK_MODULE_ENABLE_VTK_IOPLY=YES
+      - -DVTK_MODULE_ENABLE_VTK_IOXML=YES
+      - -DVTK_MODULE_ENABLE_VTK_IONetCDF:STRING=YES
+      - -DVTK_MODULE_ENABLE_VTK_IOHDF:STRING=YES
+      - -DVTK_MODULE_ENABLE_VTK_IOOpenVDB:STRING=YES
+      - -DVTK_MODULE_ENABLE_VTK_TestingCore=YES
+      - -DVTK_SMP_IMPLEMENTATION_TYPE=TBB
+      - -DVTK_SMP_ENABLE_SEQUENTIAL=OFF
+      - -DVTK_SMP_ENABLE_STDTHREAD=OFF
+      - -DVTK_SMP_ENABLE_TBB=ON
+    sources:
+      - type: archive
+        url: https://www.vtk.org/files/release/9.7/VTK-9.7.2.tar.gz
+        sha256: fecef55df5caec6298ce190024060a90ce3bb515033c0f18968b9ab5c12bf796
+
+  # OCCT looks for Tcl and Tk, as f3d's manifest provides them. Dropping both is a possible
+  # simplification, untried.
+  - name: tcl
+    buildsystem: autotools
+    subdir: unix
+    config-opts:
+      - --enable-threads
+      - --enable-shared
+    post-install:
+      - chmod 755 /app/lib/libtcl*.so
+    sources:
+      - type: archive
+        url: https://prdownloads.sourceforge.net/tcl/tcl8.6.15-src.tar.gz
+        sha256: 861e159753f2e2fbd6ec1484103715b0be56be3357522b858d3cbb5f893ffef1
+
+  - name: tk
+    buildsystem: autotools
+    subdir: unix
+    post-install:
+      - chmod +w ${FLATPAK_DEST}/lib/libtk*.so
+      - ln -sf /app/bin/wish8.6 /app/bin/wish
+    sources:
+      - type: archive
+        url: https://prdownloads.sourceforge.net/tcl/tk8.6.15-src.tar.gz
+        sha256: 550969f35379f952b3020f3ab7b9dd5bfd11c1ef7c9b7c6a75f5c49aca793fec
+
+  - name: Draco
+    buildsystem: cmake-ninja
+    builddir: true
+    build-options:
+      cflags: -fPIC
+      cxxflags: -fPIC
+    sources:
+      - type: archive
+        url: https://github.com/google/draco/archive/refs/tags/1.5.9.tar.gz
+        sha256: 5b84e0e212ccc7b03ace681760a65a66fe2481a5f54df65154cfc8f0cbb87148
+
+  - name: OCCT
+    buildsystem: cmake-ninja
+    config-opts:
+      - -D3RDPARTY_TK_INCLUDE_DIR:PATH=/app/include
+      - -DBUILD_MODULE_ApplicationFramework=OFF
+      - -DBUILD_MODULE_DataExchange=ON
+      - -DBUILD_MODULE_Draw=OFF
+      - -DBUILD_MODULE_FoundationClasses=OFF
+      - -DBUILD_MODULE_ModelingAlgorithms=OFF
+      - -DBUILD_MODULE_ModelingData=OFF
+      - -DBUILD_MODULE_Visualization=OFF
+      - -DBUILD_DOC_Overview=OFF
+      - -DCMAKE_POLICY_VERSION_MINIMUM=3.5
+    sources:
+      - type: git
+        url: https://github.com/Open-Cascade-SAS/OCCT
+        tag: V7_8_1
+        commit: bd2a789f15235755ce4d1a3b07379a2e062fdc2e
+      # FreeType 2.13 made the outline tags unsigned: an upstream OCCT fix, not yet in 7.8.1.
+      - type: patch
+        path: ../patches/freetype_use_unsigned_point_and_contour.patch
+
+  # ASSIMP_BUILD_MINIZIP: use its own copy. The PySide base app (Qt) leaves a minizip.pc in
+  # /app/lib/pkgconfig without the headers, which assimp trusts and then cannot compile against.
+  # No warnings as errors: the runtime's GCC is newer than the one that assimp is tested with.
+  - name: assimp
+    buildsystem: cmake-ninja
+    config-opts:
+      - -DASSIMP_BUILD_ASSIMP_TOOLS:BOOL=NO
+      - -DASSIMP_BUILD_TESTS:BOOL=NO
+      - -DASSIMP_BUILD_MINIZIP:BOOL=ON
+      - -DASSIMP_WARNINGS_AS_ERRORS:BOOL=OFF
+    sources:
+      - type: archive
+        url: https://github.com/assimp/assimp/archive/refs/tags/v6.0.6.tar.gz
+        sha256: 5f7ed412b76575621df0525a762b31da5874afff352b3a890c6308db4ac7204c
+
+  - name: Imath
+    buildsystem: cmake-ninja
+    config-opts:
+      - -DBUILD_TESTING:BOOL=OFF
+    sources:
+      - type: git
+        url: https://github.com/AcademySoftwareFoundation/Imath.git
+        tag: v3.2.3
+        commit: 5f27ba266d3ea1565e912570c30b5eafc89959f1
+
+  - name: Alembic
+    buildsystem: cmake-ninja
+    config-opts:
+      - -DUSE_TESTS:BOOL=OFF
+      - -DUSE_HDF5:BOOL=ON
+    cleanup:
+      - /bin/abc*
+    sources:
+      - type: archive
+        url: https://github.com/alembic/alembic/archive/refs/tags/1.8.13.tar.gz
+        sha256: cbef011ec3db5f5a003bde073660a34f245178a235d2c459d1bc302c1553eea7
+
+  - name: libdeflate
+    buildsystem: cmake-ninja
+    sources:
+      - type: archive
+        url: https://github.com/ebiggers/libdeflate/releases/download/v1.20/libdeflate-1.20.tar.gz
+        sha256: c52cf0239fd644d71c9e88613dd7431a5306ebee1280c5791c71ca264869250a
+
+  - name: openexr
+    buildsystem: cmake-ninja
+    sources:
+      - type: archive
+        url: https://github.com/AcademySoftwareFoundation/openexr/archive/refs/tags/v3.2.4.tar.gz
+        sha256: 81e6518f2c4656fdeaf18a018f135e96a96e7f66dbe1c1f05860dd94772176cc
+
+  - name: OpenSubdiv
+    buildsystem: cmake-ninja
+    sources:
+      - type: archive
+        url: https://github.com/PixarAnimationStudios/OpenSubdiv/archive/refs/tags/v3_6_0.tar.gz
+        sha256: bebfd61ab6657a4f4ff27845fb66a167d00395783bfbd253254d87447ed1d879
+
+  # PXR_INSTALL_LOCATION: USD finds its plugin descriptions next to its library, whatever the
+  # prefix. No jemalloc: it is not linked unless PXR_MALLOC_LIBRARY says so.
+  - name: openUSD
+    buildsystem: cmake-ninja
+    config-opts:
+      - -DPXR_BUILD_ALEMBIC_PLUGIN:BOOL=OFF
+      - -DPXR_BUILD_EMBREE_PLUGIN:BOOL=OFF
+      - -DPXR_BUILD_IMAGING:BOOL=OFF
+      - -DPXR_BUILD_MONOLITHIC:BOOL=ON
+      - -DPXR_BUILD_TESTS:BOOL=OFF
+      - -DPXR_BUILD_USD_IMAGING:BOOL=OFF
+      - -DPXR_ENABLE_PYTHON_SUPPORT:BOOL=OFF
+      - -DPXR_BUILD_EXAMPLES:BOOL=OFF
+      - -DPXR_BUILD_TUTORIALS:BOOL=OFF
+      - -DPXR_BUILD_USD_TOOLS:BOOL=OFF
+      - -DPXR_INSTALL_LOCATION:PATH=../lib/usd
+      - -DCMAKE_BUILD_TYPE=Release
+      - -DTBB_INCLUDE_DIRS=/app/include
+      - -DTBB_LIBRARIES=/app/lib/libtbb.so
+    sources:
+      - type: archive
+        url: https://github.com/PixarAnimationStudios/OpenUSD/archive/refs/tags/v25.05.01.tar.gz
+        sha256: f424e8db26e063a1b005423ee52142e75c38185bbd4b8126ef64173e906dd50f

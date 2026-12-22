@@ -74,3 +74,6 @@ docs/doxygen-internal/
 
 # Temporary catalog of the solid-pot target (moved over translations/solid.pot when it is done)
 translations/.*.pot
+
+# Flatpak builds (state, repository, build trees, exported sources)
+/build-flatpak/
