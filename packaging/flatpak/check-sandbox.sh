@@ -11,6 +11,14 @@
 # The application can read this file because it may read the host (host:ro).
 set -eu
 
+# The loader of a Flatpak application searches /app/lib and not /app/lib64: a library that lands
+# there is built, then missing when the application runs.
+if [ -e /app/lib64 ]; then
+    echo "error: /app/lib64 exists: some module installed its libraries there instead of /app/lib" >&2
+    find /app/lib64 -maxdepth 1 | head -n 20 >&2
+    exit 1
+fi
+
 launcher=${1:-/app/bin/solid}
 # shellcheck disable=SC2016 # `$d` is the sed command "delete to the end of the file"
 eval "$(sed '/^exec /,$d' "$launcher")"

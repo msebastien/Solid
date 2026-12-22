@@ -10,10 +10,16 @@
 # A module file holds exactly one module, so the libraries are nested modules of F3D: they are
 # built first, in this order. Every source is pinned by hash or commit. The paths of the patches
 # are relative to this directory.
+#
+# Every CMake module sets CMAKE_INSTALL_LIBDIR itself: flatpak-builder 1.4.12 passes `lib`, but the
+# 1.4.2 of Ubuntu 24.04 (the CI runner) does not, and OpenVDB, hdf5 and the others then install
+# into /app/lib64, which neither the loader of the application nor VTK's search path
+# (CMAKE_MODULE_PATH below) looks into.
 name: F3D
 buildsystem: cmake-ninja
 builddir: true
 config-opts:
+  - -DCMAKE_INSTALL_LIBDIR:PATH=lib
   - -DBUILD_TESTING:BOOL=OFF
   - -DF3D_BUILD_APPLICATION:BOOL=OFF
   - -DF3D_MODULE_EXR:BOOL=ON
@@ -61,6 +67,7 @@ modules:
     buildsystem: cmake-ninja
     builddir: true
     config-opts:
+      - -DCMAKE_INSTALL_LIBDIR:PATH=lib
       - -DBUILD_TESTING=OFF
       - -DEIGEN_BUILD_TESTING=OFF
       - -DEIGEN_BUILD_DEMOS=OFF
@@ -78,6 +85,7 @@ modules:
     buildsystem: cmake-ninja
     builddir: true
     config-opts:
+      - -DCMAKE_INSTALL_LIBDIR:PATH=lib
       - -DCMAKE_BUILD_TYPE=RelWithDebInfo
       - -DBUILD_TESTING:BOOL=OFF
       - -DHDF5_BUILD_EXAMPLES:BOOL=OFF
@@ -92,6 +100,7 @@ modules:
     buildsystem: cmake
     builddir: true
     config-opts:
+      - -DCMAKE_INSTALL_LIBDIR:PATH=lib
       - -DTBB_TEST=OFF
       - -DTBB_EXAMPLES=OFF
       - -DCMAKE_POLICY_VERSION_MINIMUM=3.5
@@ -119,6 +128,7 @@ modules:
     buildsystem: cmake-ninja
     builddir: true
     config-opts:
+      - -DCMAKE_INSTALL_LIBDIR:PATH=lib
       - -DCMAKE_POLICY_VERSION_MINIMUM=3.5
       - -DPREFER_EXTERNAL_ZSTD:BOOL=ON
       - -DPREFER_EXTERNAL_LZ4:BOOL=ON
@@ -140,6 +150,7 @@ modules:
     buildsystem: cmake-ninja
     builddir: true
     config-opts:
+      - -DCMAKE_INSTALL_LIBDIR:PATH=lib
       - -DOPENVDB_CORE_STATIC:BOOL=OFF
       - -DOPENVDB_BUILD_BINARIES:BOOL=OFF
       - -DCMAKE_JOB_POOLS:STRING=heavy=2
@@ -155,6 +166,7 @@ modules:
     buildsystem: cmake-ninja
     builddir: true
     config-opts:
+      - -DCMAKE_INSTALL_LIBDIR:PATH=lib
       - -DCMAKE_INSTALL_PREFIX=/app
       - -DCMAKE_MODULE_PATH=/app/lib/cmake/OpenVDB
       - -DBUILD_SHARED_LIBS=ON
@@ -226,6 +238,8 @@ modules:
     build-options:
       cflags: -fPIC
       cxxflags: -fPIC
+    config-opts:
+      - -DCMAKE_INSTALL_LIBDIR:PATH=lib
     sources:
       - type: archive
         url: https://github.com/google/draco/archive/refs/tags/1.5.9.tar.gz
@@ -234,6 +248,7 @@ modules:
   - name: OCCT
     buildsystem: cmake-ninja
     config-opts:
+      - -DCMAKE_INSTALL_LIBDIR:PATH=lib
       - -D3RDPARTY_TK_INCLUDE_DIR:PATH=/app/include
       - -DBUILD_MODULE_ApplicationFramework=OFF
       - -DBUILD_MODULE_DataExchange=ON
@@ -259,6 +274,7 @@ modules:
   - name: assimp
     buildsystem: cmake-ninja
     config-opts:
+      - -DCMAKE_INSTALL_LIBDIR:PATH=lib
       - -DASSIMP_BUILD_ASSIMP_TOOLS:BOOL=NO
       - -DASSIMP_BUILD_TESTS:BOOL=NO
       - -DASSIMP_BUILD_MINIZIP:BOOL=ON
@@ -271,6 +287,7 @@ modules:
   - name: Imath
     buildsystem: cmake-ninja
     config-opts:
+      - -DCMAKE_INSTALL_LIBDIR:PATH=lib
       - -DBUILD_TESTING:BOOL=OFF
     sources:
       - type: git
@@ -281,6 +298,7 @@ modules:
   - name: Alembic
     buildsystem: cmake-ninja
     config-opts:
+      - -DCMAKE_INSTALL_LIBDIR:PATH=lib
       - -DUSE_TESTS:BOOL=OFF
       - -DUSE_HDF5:BOOL=ON
     cleanup:
@@ -292,6 +310,8 @@ modules:
 
   - name: libdeflate
     buildsystem: cmake-ninja
+    config-opts:
+      - -DCMAKE_INSTALL_LIBDIR:PATH=lib
     sources:
       - type: archive
         url: https://github.com/ebiggers/libdeflate/releases/download/v1.20/libdeflate-1.20.tar.gz
@@ -299,6 +319,8 @@ modules:
 
   - name: openexr
     buildsystem: cmake-ninja
+    config-opts:
+      - -DCMAKE_INSTALL_LIBDIR:PATH=lib
     sources:
       - type: archive
         url: https://github.com/AcademySoftwareFoundation/openexr/archive/refs/tags/v3.2.4.tar.gz
@@ -306,6 +328,8 @@ modules:
 
   - name: OpenSubdiv
     buildsystem: cmake-ninja
+    config-opts:
+      - -DCMAKE_INSTALL_LIBDIR:PATH=lib
     sources:
       - type: archive
         url: https://github.com/PixarAnimationStudios/OpenSubdiv/archive/refs/tags/v3_6_0.tar.gz
@@ -316,6 +340,7 @@ modules:
   - name: openUSD
     buildsystem: cmake-ninja
     config-opts:
+      - -DCMAKE_INSTALL_LIBDIR:PATH=lib
       - -DPXR_BUILD_ALEMBIC_PLUGIN:BOOL=OFF
       - -DPXR_BUILD_EMBREE_PLUGIN:BOOL=OFF
       - -DPXR_BUILD_IMAGING:BOOL=OFF
