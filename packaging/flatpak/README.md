@@ -166,20 +166,27 @@ a few hundred first installs reach: the bundles on the releases do not count aga
 The first release needs these, and none of it is in the repository:
 
 1. **A signing key** dedicated to this repository, with no passphrase, because a CI job cannot
-   answer a prompt. A key like this is only as safe as the GitHub secret that holds it: keep an
-   offline backup, and nothing else.
+   answer a prompt. The key has two halves, and only one of them is ever committed:
+
+   | | Command | Goes to |
+   | --- | --- | --- |
+   | **Public** key | `gpg --export FINGERPRINT` | **Committed** as `packaging/flatpak/solid-flatpak.gpg`. It is public by design: it goes into the bundles and into the `.flatpakrepo` and `.flatpakref` files, and every installation checks signatures against it. |
+   | **Private** key | `gpg --armor --export-secret-keys FINGERPRINT` | **Never committed**: only the GitHub secret `FLATPAK_GPG_PRIVATE_KEY` (below), and an offline backup. |
 
    ```sh
    gpg --batch --pinentry-mode loopback --passphrase '' \
      --quick-generate-key "Solid Flatpak repository" ed25519 sign never
    gpg --list-keys                                        # the fingerprint of the key
-   gpg --export FINGERPRINT > packaging/flatpak/solid-flatpak.gpg
-   gpg --armor --export-secret-keys FINGERPRINT           # the private key, for the secret below
+   gpg --export FINGERPRINT > packaging/flatpak/solid-flatpak.gpg   # PUBLIC: commit this file
+   gpg --armor --export-secret-keys FINGERPRINT           # PRIVATE: paste it in the secret, nowhere else
    ```
 
-   Commit `solid-flatpak.gpg`. It must be the **binary** export (not `--armor`): it goes into the
-   bundles and into the `.flatpakrepo` and `.flatpakref` files. `release.yml` stops at its first
-   job if the file is missing, and both scripts stop if the secret key is not the committed one.
+   The public file must be the **binary** export (no `--armor`). A private key committed by
+   mistake is caught: the `no-private-key` job of a pull request fails on a tracked private key
+   (`.github/ci/check_no_private_key.py`), and the scripts refuse to sign or publish with one in
+   that file, since it would end up on the public site. Once pushed, though, a key stays in the
+   history: revoke it and make another. `release.yml` stops at its first job if the public file is
+   missing, and the scripts stop if the secret key is not the committed one.
 2. **The secrets**: in *Settings, Environments, flatpak-publish*, add `FLATPAK_GPG_PRIVATE_KEY` (the
    armored private key) and `FLATPAK_GPG_KEY_ID` (the fingerprint). Under *Deployment branches and
    tags*, allow the tags `v*` only: the jobs that read the key run from a tag.
