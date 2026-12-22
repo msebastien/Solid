@@ -1,0 +1,91 @@
+# The GTK4 + libadwaita frontend of Solid, as a Flatpak. See README.md.
+#
+# The Qt frontend is io.github.msebastien.Solid.Qt.yml. The two are separate applications with
+# separate IDs, and they can be installed side by side. Keep the `solid` module and the finish-args
+# identical in both.
+id: io.github.msebastien.Solid
+runtime: org.gnome.Platform
+runtime-version: '51'
+sdk: org.gnome.Sdk
+# The bundle of a release holds the application only: a separate Locale extension would drop the
+# French translation from it.
+separate-locales: false
+command: solid
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.llvm22
+finish-args:
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  # Models are only read, never written. The portals give access to the one file that the user
+  # picks, but nothing gives access to the other models of its folder (the arrow keys of the
+  # viewer) or to the files that a model refers to (.mtl, .bin, textures): see README.md.
+  - --filesystem=host:ro
+cleanup:
+  - /include
+  - /lib/cmake
+  - /lib/pkgconfig
+  - /share/cmake
+  - /share/doc
+  - /man
+  - /share/man
+  # Programs of the dependencies, which Solid never runs: only /bin/solid is needed.
+  - /bin/bfr_*
+  - /bin/custom*.sh
+  - /bin/draco_*
+  - /bin/env.sh
+  - /bin/ExpToCasExe*
+  - /bin/exr*
+  - /bin/f2py
+  - /bin/far_*
+  - /bin/h5*
+  - /bin/hbr_*
+  - /bin/libdeflate-*
+  - /bin/numpy-config
+  - /bin/shiboken6*
+  - /bin/sqlite3_analyzer
+  - /bin/tclsh*
+  - /bin/tutorials
+  - /bin/vtkProbeOpenGLVersion
+  - /bin/wish*
+  - '*.a'
+  - '*.la'
+  # Only needed to build the binding, which links it statically.
+  - /lib/python3.14/site-packages/nanobind*
+build-options:
+  # No debug files: a bundle of a release carries no .Debug extension, and the libraries of the
+  # f3d stack would make the build directory huge. Remove both lines to debug a crash.
+  strip: true
+  no-debuginfo: true
+modules:
+  - python-deps-cp314.yml
+
+  - modules/f3d.yml
+
+  - name: solid
+    buildsystem: simple
+    build-options:
+      # The project is built with clang (AGENTS.md); the libraries above use the runtime's GCC.
+      append-path: /usr/lib/sdk/llvm22/bin
+      prepend-ld-library-path: /usr/lib/sdk/llvm22/lib
+      env:
+        CC: clang
+        CXX: clang++
+    build-commands:
+      - cmake -B build -S . -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=${FLATPAK_DEST} -DSOLID_BUILD_PYTHON=ON -DSOLID_FRONTEND=gtk -DSOLID_APP_ID=${FLATPAK_ID}
+      - cmake --build build
+      # The runtime library, the Python package and the application; not the headers.
+      - cmake --install build --component Runtime
+      - cmake --install build --component Python
+      - cmake --install build --component Application
+      # Nobody can write __pycache__ below /app when the application runs. The default check of the
+      # source's modification time would fail: the files that Flatpak deploys do not keep it.
+      - python3 -m compileall -q -o 0 -o 1 --invalidation-mode unchecked-hash ${FLATPAK_DEST}/lib/${FLATPAK_ID}/python ${FLATPAK_DEST}/share/${FLATPAK_ID}/python
+      - install -Dm644 LICENSE -t ${FLATPAK_DEST}/share/licenses/${FLATPAK_ID}/
+      # nanobind is linked statically into the binding: its license ships with the application.
+      - install -Dm644 ${FLATPAK_DEST}/lib/python3.14/site-packages/nanobind-*.dist-info/licenses/LICENSE ${FLATPAK_DEST}/share/licenses/${FLATPAK_ID}/LICENSE.nanobind
+    sources:
+      # The working tree, exported by build.sh: run the build through it.
+      - type: dir
+        path: ../../build-flatpak/source
