@@ -1,0 +1,175 @@
+# The Flatpaks of packaging/flatpak/, built from the checkout that triggered the run: the GTK
+# application and the Qt one, in parallel. Called by nightly.yml; nothing here is published (a
+# release publishes by its own rules).
+#
+# The f3d stack (VTK, OpenCASCADE, OpenUSD...) takes hours to build from scratch, so the state
+# directory of flatpak-builder is cached: it only rebuilds the modules whose definition changed.
+# A cold run must fit in the 6 hours of a job.
+name: Flatpak
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: flatpak-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  flatpak:
+    name: Flatpak (${{ matrix.frontend }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - frontend: gtk
+            app-id: io.github.msebastien.Solid
+            python: cp314
+          - frontend: qt
+            app-id: io.github.msebastien.Solid.Qt
+            python: cp313
+    env:
+      APP_ID: ${{ matrix.app-id }}
+      FRONTEND: ${{ matrix.frontend }}
+      BUILD_DIR: build-flatpak/build-${{ matrix.frontend }}
+      MANIFEST: packaging/flatpak/${{ matrix.app-id }}.yml
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The runner image keeps tens of gigabytes of toolchains that this job never uses.
+      - name: Make room
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - name: Install flatpak-builder
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y appstream desktop-file-utils flatpak flatpak-builder
+
+      # Ubuntu 24.04 forbids the unprivileged user namespaces that bubblewrap needs.
+      - name: Allow user namespaces
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
+      - name: Add Flathub
+        run: |
+          flatpak remote-add --user --if-not-exists flathub \
+            https://dl.flathub.org/repo/flathub.flatpakrepo
+
+      # The state is keyed on what defines the modules. A change of the f3d stack, the
+      # dependencies or a manifest starts from the closest older state (restore-keys), which still
+      # holds the modules that did not change. The Solid module itself rebuilds on every run.
+      #
+      # actions/cache saves only when the job succeeds, and a cold build that fails or times out
+      # would then be lost, hours of work each night. So the state is saved by hand: under the key
+      # when the build succeeded and did not start from that exact key, and under a "partial" name
+      # (the next run starts from it) when it failed. The key covers the manifest, the Python
+      # dependencies of the frontend and the f3d modules, not the other frontend's files. The
+      # build directories of the modules (state/build, half of the state) are left out: a module
+      # whose result is restored is never built again.
+      - name: Name the build state
+        id: state
+        env:
+          HASH: ${{ hashFiles(format('packaging/flatpak/{0}.yml', matrix.app-id), format('packaging/flatpak/python-deps-{0}.yml', matrix.python), 'packaging/flatpak/modules/*', 'packaging/flatpak/patches/*') }}
+        run: echo "key=flatpak-$FRONTEND-$HASH" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the build state
+        id: cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            build-flatpak/state
+            !build-flatpak/state/build
+          key: ${{ steps.state.outputs.key }}
+          restore-keys: |
+            ${{ steps.state.outputs.key }}-partial-
+            flatpak-${{ matrix.frontend }}-
+
+      # build.sh exports the checkout as the source of the manifest, and keeps the state and the
+      # repository in build-flatpak/.
+      # Shorter than the job, so that the steps that save the state still run after a timeout.
+      - name: Build
+        id: build
+        timeout-minutes: 320
+        run: |
+          packaging/flatpak/build.sh "$FRONTEND" --user --install-deps-from=flathub \
+            --default-branch=devel
+
+      - name: Save the build state
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            build-flatpak/state
+            !build-flatpak/state/build
+          key: ${{ steps.state.outputs.key }}
+
+      # Not when the run started from the exact key: a state that holds nothing new would only fill
+      # the 10 GB of the repository and evict the cache that is worth keeping.
+      - name: Save the partial build state
+        if: ${{ !cancelled() && steps.build.outcome == 'failure' && steps.cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            build-flatpak/state
+            !build-flatpak/state/build
+          key: ${{ steps.state.outputs.key }}-partial-${{ github.run_id }}
+
+      # A bundled copy of zstd, lz4 or zlib corrupts the heap of the runtime's own libraries.
+      - name: Check that no bundled library exports compression symbols
+        run: packaging/flatpak/check-exports.sh "$BUILD_DIR/files/lib"
+
+      # Inside the installed application (packaging/flatpak/check-sandbox.sh says why).
+      - name: Install the build and import the libraries
+        run: |
+          flatpak --user remote-add --if-not-exists --no-gpg-verify solid-local build-flatpak/repo
+          flatpak --user install -y solid-local "$APP_ID//devel"
+          flatpak run --command=sh "$APP_ID" "$PWD/packaging/flatpak/check-sandbox.sh"
+
+      - name: Validate the desktop entry and the metainfo
+        run: |
+          files="$BUILD_DIR/files"
+          desktop-file-validate "$files/share/applications/$APP_ID.desktop"
+          appstreamcli validate --no-net "$files/share/metainfo/$APP_ID.metainfo.xml"
+
+      - name: Make the bundle and record its size
+        run: |
+          flatpak build-bundle build-flatpak/repo "build-flatpak/$APP_ID.flatpak" "$APP_ID" devel \
+            --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo
+          {
+            echo "### $APP_ID"
+            echo
+            echo "- Bundle: $(du -h "build-flatpak/$APP_ID.flatpak" | cut -f1)"
+            echo "- Installed files: $(du -sh "$BUILD_DIR/files" | cut -f1)"
+            echo
+            echo "Largest directories of /app:"
+            echo
+            echo '```'
+            du -h --max-depth=2 "$BUILD_DIR/files" | sort -rh | head -15
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # Advisory: the linter is written for Flathub, whose rules (for example on --filesystem=host)
+      # this repository does not follow. Read the result for what it says about the rest.
+      - name: Lint the manifest and the repository
+        continue-on-error: true
+        run: |
+          flatpak install --user -y flathub org.flatpak.Builder
+          flatpak run --command=flatpak-builder-lint org.flatpak.Builder manifest "$MANIFEST"
+          flatpak run --command=flatpak-builder-lint org.flatpak.Builder repo build-flatpak/repo
+
+      - name: Keep the bundle
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: flatpak-${{ matrix.frontend }}
+          path: build-flatpak/${{ matrix.app-id }}.flatpak
+          retention-days: 7
+          overwrite: true
