@@ -1,4 +1,29 @@
-# Solid
+<p align="center">
+  <img src="src/common/data/icons/solid.svg" alt="Solid logo" width="128" height="128">
+</p>
+
+<h1 align="center">Solid</h1>
+
+<p align="center">
+  <strong>A native 3D model viewer for GNOME and KDE</strong>
+</p>
+
+<p align="center">
+  <a href="https://github.com/msebastien/Solid/actions/workflows/ci.yml"><img alt="CI status" src="https://github.com/msebastien/Solid/actions/workflows/ci.yml/badge.svg?branch=main"></a>
+  <a href="https://github.com/msebastien/Solid/actions/workflows/nightly.yml"><img alt="Nightly build status" src="https://github.com/msebastien/Solid/actions/workflows/nightly.yml/badge.svg?branch=main"></a>
+  <a href="https://github.com/msebastien/Solid/blob/main/pyproject.toml"><img alt="Version in development" src="https://img.shields.io/badge/dynamic/toml?url=https%3A%2F%2Fraw.githubusercontent.com%2Fmsebastien%2FSolid%2Fmain%2Fpyproject.toml&amp;query=%24.project.version&amp;prefix=v&amp;label=in%20development&amp;color=orange"></a>
+  <a href="https://github.com/msebastien/Solid/releases"><img alt="Latest release" src="https://img.shields.io/github/v/release/msebastien/Solid?include_prereleases&amp;sort=semver&amp;label=latest%20release"></a>
+</p>
+
+<p align="center">
+  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/github/license/msebastien/Solid"></a>
+  <img alt="Platform: Linux" src="https://img.shields.io/badge/platform-Linux-informational?logo=linux&amp;logoColor=white">
+  <img alt="C++23" src="https://img.shields.io/badge/C%2B%2B-23-00599C?logo=cplusplus&amp;logoColor=white">
+  <img alt="Python 3.12+" src="https://img.shields.io/badge/Python-3.12%2B-3776AB?logo=python&amp;logoColor=white">
+  <a href="https://f3d.app"><img alt="Powered by libf3d 4" src="https://img.shields.io/badge/libf3d-4.0%2B-8A2BE2"></a>
+  <img alt="GTK4 and libadwaita" src="https://img.shields.io/badge/GTK4-libadwaita-4A86CF?logo=gnome&amp;logoColor=white">
+  <img alt="Qt6 and Kirigami" src="https://img.shields.io/badge/Qt6-Kirigami-1D99F3?logo=kde&amp;logoColor=white">
+</p>
 
 Solid is a native 3D model viewer powered by libf3d 4.0. It loads and renders meshes in real
 time, and lets you orbit around a model with the mouse or touch. It is designed to blend into
