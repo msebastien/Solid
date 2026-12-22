@@ -133,12 +133,17 @@ modules:
         tag: v1.21.7
         commit: 34c47e36ac3edcb1954d0eab9c38d7efd8816e7c
 
+  # At most two files at a time, whatever -j says: each of its template instantiations takes
+  # several GB of memory, and a build on a 16 GB GitHub runner (4 jobs) or on a 27 GB machine with
+  # the default 12 jobs was killed ("Child process killed by signal 15") in the middle of it.
   - name: openvdb
     buildsystem: cmake-ninja
     builddir: true
     config-opts:
       - -DOPENVDB_CORE_STATIC:BOOL=OFF
       - -DOPENVDB_BUILD_BINARIES:BOOL=OFF
+      - -DCMAKE_JOB_POOLS:STRING=heavy=2
+      - -DCMAKE_JOB_POOL_COMPILE:STRING=heavy
     sources:
       - type: git
         url: https://github.com/AcademySoftwareFoundation/openvdb.git
