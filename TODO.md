@@ -17,7 +17,7 @@ The signed bundles in the release and the repository on GitHub Pages (`ci/flatpa
 - [ ] Watch what only the first publication shows: the deployment inside the 10 minutes that Pages allows (thousands of small objects, no static deltas), and whether the `version.txt?t=` request of the version guard bypasses the CDN cache. If the deployment times out, publish the bundles only and fix the repository afterwards.
 - [ ] On a clean machine, install both apps from the published `.flatpakref` files with Flathub as the only other remote (the runtime then comes from `RuntimeRepo`, which no check has covered: all self-checks use `--no-deps`), and open a model in each, and click the Homepage or issue link of the About page in each (the OpenURI portal). After the next release, check that `flatpak update` picks it up.
 - [ ] Update the wording "the repository goes online when `v0.1.0` is published" in `README.md` and `packaging/flatpak/README.md`.
-- [ ] Delete the stale partial `flatpak-builder` states that the failed runs left in the cache of the repository (about 4.7 GiB of the 10 GiB quota): `gh cache list --repo msebastien/Solid`, then `gh cache delete ID`.
+- [x] Delete the stale partial `flatpak-builder` states that the failed runs left in the cache of the repository (about 4.7 GiB of the 10 GiB quota): `gh cache list --repo msebastien/Solid`, then `gh cache delete ID`.
 
 ### Arch packages in the GitHub release
 
